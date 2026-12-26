@@ -1,0 +1,661 @@
+import { signal, Text, View } from "nsh";
+import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
+import { Button, Input } from "nsh/base";
+import { useMergedState } from "../_hooks";
+import { PopupOverlay } from "../_internal";
+import { renderNode } from "../_utils/render";
+import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { cx, mergeStyles } from "../_utils/style";
+import type { PaginationLocale as BasePaginationLocale } from "../../locale/interface";
+import { useToken } from "../../theme";
+import { normalizeSize, useConfig, useLocale } from "../config-provider";
+import { Icon } from "../icon";
+
+export type PaginationLocale = Partial<BasePaginationLocale>;
+export type PaginationPosition = "top" | "bottom" | "both";
+export type PaginationSize = "default" | "small" | "medium" | "middle" | "large";
+
+export interface PaginationOnChangeInfo {
+  type?: "page" | "prev" | "next" | "jump-prev" | "jump-next" | "page-size" | "quick-jumper";
+}
+
+export interface PaginationSemanticClassNames {
+  root?: string;
+  item?: string;
+}
+
+export interface PaginationSemanticStyles {
+  root?: StyleProp<ViewStyle>;
+  item?: StyleProp<ViewStyle>;
+}
+
+export type PaginationClassNamesType = SemanticClassNamesType<PaginationProps, keyof PaginationSemanticClassNames>;
+export type PaginationStylesType = SemanticStylesType<PaginationProps, keyof PaginationSemanticStyles>;
+
+export type ItemRenderFn = (
+  page: number,
+  type: "page" | "prev" | "next" | "jump-prev" | "jump-next",
+  originalElement: JSX.Element,
+) => JSX.Element;
+
+export interface PaginationSizeChangerProps {
+  value: number;
+  disabled: boolean;
+  onChange?: (value: number) => void;
+  class?: string;
+}
+
+export interface PaginationEmits {
+  change: (page: number, pageSize: number, info?: PaginationOnChangeInfo) => void;
+  showSizeChange: (current: number, size: number) => void;
+}
+
+export interface PaginationEmitsProps {
+  onChange?: PaginationEmits["change"];
+  onShowSizeChange?: PaginationEmits["showSizeChange"];
+}
+
+export interface PaginationProps extends PaginationEmitsProps {
+  prefixCls?: string;
+  class?: string;
+  rootClass?: string;
+  style?: StyleProp<ViewStyle>;
+  classes?: PaginationClassNamesType;
+  styles?: PaginationStylesType;
+  current?: number;
+  defaultCurrent?: number;
+  total?: number;
+  pageSize?: number;
+  defaultPageSize?: number;
+  pageSizeOptions?: (string | number)[];
+  showSizeChanger?: boolean | Record<string, unknown>;
+  totalBoundaryShowSizeChanger?: number;
+  showQuickJumper?: boolean | { goButton?: JSX.Element };
+  showTotal?: (total: number, range: [number, number]) => JSX.Element;
+  showLessItems?: boolean;
+  simple?: boolean | { readOnly?: boolean };
+  size?: PaginationSize;
+  disabled?: boolean;
+  hideOnSinglePage?: boolean;
+  align?: "start" | "center" | "end";
+  showTitle?: boolean;
+  itemRender?: ItemRenderFn;
+  prevIcon?: JSX.Element;
+  nextIcon?: JSX.Element;
+  jumpPrevIcon?: JSX.Element;
+  jumpNextIcon?: JSX.Element;
+  locale?: PaginationLocale;
+}
+
+export type PaginationConfig = Omit<PaginationProps, "rootClass"> & {
+  position?: PaginationPosition;
+};
+
+export type InternalPaginationProps = PaginationProps;
+
+type PageToken =
+  | { kind: "page"; page: number }
+  | { kind: "jump-prev"; target: number }
+  | { kind: "jump-next"; target: number };
+
+function buildPageList(current: number, totalPages: number, showLessItems: boolean): PageToken[] {
+  const buffer = showLessItems ? 1 : 2;
+  const jumpStep = showLessItems ? 3 : 5;
+  const maxFull = 3 + buffer * 2;
+
+  if (totalPages <= maxFull) {
+    return Array.from({ length: totalPages }, (_, i) => ({ kind: "page", page: i + 1 }));
+  }
+
+  let left = Math.max(1, current - buffer);
+  let right = Math.min(totalPages, current + buffer);
+
+  if (current - 1 <= buffer) {
+    right = 1 + buffer * 2;
+  }
+  if (totalPages - current <= buffer) {
+    left = totalPages - buffer * 2;
+  }
+
+  const out: PageToken[] = [];
+  if (left > 1) {
+    out.push({ kind: "page", page: 1 });
+    if (left > 2) {
+      out.push({ kind: "jump-prev", target: Math.max(1, current - jumpStep) });
+    }
+  }
+  for (let p = left; p <= right; p += 1) {
+    out.push({ kind: "page", page: p });
+  }
+  if (right < totalPages) {
+    if (right < totalPages - 1) {
+      out.push({ kind: "jump-next", target: Math.min(totalPages, current + jumpStep) });
+    }
+    out.push({ kind: "page", page: totalPages });
+  }
+  return out;
+}
+
+export function Pagination(props: PaginationProps): JSX.Element {
+  const { componentSize } = useConfig();
+  const globalLocale = useLocale();
+  const { token } = useToken();
+
+  const jumpInput = signal("");
+  const simpleInput = signal<string | null>(null);
+  const sizeOpen = signal(false);
+  const jumpPrevHover = signal(false);
+  const jumpNextHover = signal(false);
+  let sizeAnchor: ViewRef | null = null;
+
+  const [rawPageSize, setPageSize] = useMergedState<number>(10, {
+    value: () => props.pageSize,
+    defaultValue: () => props.defaultPageSize,
+  });
+
+  const total = () => Math.max(0, props.total ?? 0);
+  const pageSize = () => Math.max(1, rawPageSize());
+  const totalPages = () => Math.max(1, Math.ceil(total() / pageSize()));
+
+  const [rawCurrent, setCurrent] = useMergedState<number>(1, {
+    value: () => props.current,
+    defaultValue: () => props.defaultCurrent,
+  });
+
+  const current = () => Math.min(Math.max(1, rawCurrent()), totalPages());
+
+  const mergedLocale = (): BasePaginationLocale => ({
+    ...globalLocale().Pagination,
+    ...(props.locale ?? {}),
+  });
+
+  const sizeKey = () => {
+    const s = props.size === "default" ? "middle" : (props.size ?? componentSize());
+    return normalizeSize(s);
+  };
+
+  const itemSize = () =>
+    sizeKey() === "small"
+      ? token().controlHeightSM
+      : sizeKey() === "large"
+        ? token().controlHeightLG
+        : token().controlHeight;
+  const fontSize = () => (sizeKey() === "small" ? token().fontSizeSM : sizeKey() === "large" ? token().fontSizeLG : token().fontSize);
+  const gap = () => (sizeKey() === "small" ? 4 : 8);
+
+  const semantic = () => resolveSemantic(props, props.classes, props.styles);
+
+  const pageSizeOptions = (): number[] => {
+    const opts = props.pageSizeOptions ?? [10, 20, 50, 100];
+    return opts.map((o) => Number(o)).filter((n) => Number.isFinite(n) && n > 0);
+  };
+
+  const showSizeChanger = () => {
+    if (props.showSizeChanger !== undefined) return Boolean(props.showSizeChanger);
+    return total() > (props.totalBoundaryShowSizeChanger ?? 50);
+  };
+
+  const goTo = (nextPage: number, type: PaginationOnChangeInfo["type"] = "page") => {
+    if (props.disabled) return;
+    const clamped = Math.min(Math.max(1, Math.floor(nextPage)), totalPages());
+    if (clamped !== current()) {
+      setCurrent(clamped);
+      props.onChange?.(clamped, pageSize(), { type });
+    }
+  };
+
+  const handlePageSizeChange = (nextSize: number) => {
+    sizeOpen.set(false);
+    if (props.disabled || nextSize === pageSize()) return;
+    const newTotalPages = Math.max(1, Math.ceil(total() / nextSize));
+    const nextPage = Math.min(current(), newTotalPages);
+    setPageSize(nextSize);
+    setCurrent(nextPage);
+    props.onShowSizeChange?.(nextPage, nextSize);
+    props.onChange?.(nextPage, nextSize, { type: "page-size" });
+  };
+
+  const commitJump = (raw: string, type: "quick-jumper" | "page") => {
+    const num = parseInt(raw.trim(), 10);
+    if (Number.isFinite(num)) {
+      goTo(num, type);
+    }
+    jumpInput.set("");
+    simpleInput.set(null);
+  };
+
+  const itemBaseStyle = (active = false, disabled = false): ViewStyle => ({
+    minWidth: itemSize(),
+    height: itemSize(),
+    paddingHorizontal: sizeKey() === "small" ? 4 : 6,
+    borderRadius: token().borderRadius,
+    borderWidth: active ? 1 : 0,
+    borderColor: active
+      ? disabled
+        ? token().colorBorderDisabled
+        : token().colorPrimary
+      : "transparent",
+    backgroundColor: active
+      ? disabled
+        ? token().colorBgContainerDisabled
+        : token().colorBgContainer
+      : "transparent",
+    alignItems: "center",
+    justifyContent: "center",
+    cursor: disabled ? "not-allowed" : "pointer",
+  });
+
+  const justifyContent = () => {
+    if (props.align === "center") return "center";
+    if (props.align === "end") return "flex-end";
+    return "flex-start";
+  };
+
+  const wrapItemRender = (
+    page: number,
+    type: "page" | "prev" | "next" | "jump-prev" | "jump-next",
+    el: JSX.Element,
+  ) => (props.itemRender ? props.itemRender(page, type, el) : el);
+
+  const range = (): [number, number] => {
+    const t = total();
+    if (t === 0) return [0, 0];
+    return [(current() - 1) * pageSize() + 1, Math.min(t, current() * pageSize())];
+  };
+
+  const prevDisabled = () => Boolean(props.disabled || current() <= 1);
+  const nextDisabled = () => Boolean(props.disabled || current() >= totalPages());
+
+  const prevBtn = () => {
+    const iconEl =
+      props.prevIcon !== undefined
+        ? renderNode(props.prevIcon)
+        : <Icon name="left" size={12} color={prevDisabled() ? token().colorTextDisabled : token().colorText} />;
+    return (
+      <Button
+        disabled={prevDisabled()}
+        accessibilityLabel={mergedLocale().prev_page}
+        onPress={() => goTo(current() - 1, "prev")}
+        class={semantic().classes.item}
+        style={mergeStyles(itemBaseStyle(false, prevDisabled()), semantic().styles.item)}
+        hoverStyle={prevDisabled() ? undefined : { backgroundColor: token().colorBgTextHover }}
+      >
+        {wrapItemRender(Math.max(1, current() - 1), "prev", iconEl)}
+      </Button>
+    );
+  };
+
+  const nextBtn = () => {
+    const iconEl =
+      props.nextIcon !== undefined
+        ? renderNode(props.nextIcon)
+        : <Icon name="right" size={12} color={nextDisabled() ? token().colorTextDisabled : token().colorText} />;
+    return (
+      <Button
+        disabled={nextDisabled()}
+        accessibilityLabel={mergedLocale().next_page}
+        onPress={() => goTo(current() + 1, "next")}
+        class={semantic().classes.item}
+        style={mergeStyles(itemBaseStyle(false, nextDisabled()), semantic().styles.item)}
+        hoverStyle={nextDisabled() ? undefined : { backgroundColor: token().colorBgTextHover }}
+      >
+        {wrapItemRender(Math.min(totalPages(), current() + 1), "next", iconEl)}
+      </Button>
+    );
+  };
+
+  const isSimple = () => Boolean(props.simple);
+  const simpleReadOnly = () =>
+    typeof props.simple === "object" && props.simple !== null && Boolean(props.simple.readOnly);
+
+  const shouldHide = () => Boolean(props.hideOnSinglePage && totalPages() <= 1);
+
+  return (
+    <If when={!shouldHide()}>
+      <View
+        class={cx(
+          props.rootClass,
+          props.class,
+          semantic().classes.root,
+        )}
+        style={mergeStyles(
+          {
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: justifyContent(),
+            gap: gap(),
+          },
+          semantic().styles.root,
+          props.style,
+        )}
+      >
+        <If when={props.showTotal}>
+          {() => (
+            <View style={{ marginRight: 4 }}>
+              {renderNode(props.showTotal!(total(), range()), {
+                color: props.disabled ? token().colorTextDisabled : token().colorText,
+                fontSize: fontSize(),
+              })}
+            </View>
+          )}
+        </If>
+
+        <If when={isSimple()}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            {prevBtn()}
+            <If when={simpleReadOnly()}>
+              <Text style={{ color: token().colorText, fontSize: fontSize() }}>{String(current())}</Text>
+            </If>
+            <If when={!simpleReadOnly()}>
+              <Input
+                value={simpleInput() !== null ? simpleInput()! : String(current())}
+                disabled={props.disabled}
+                keyboardType="numeric"
+                onChange={(e) => simpleInput.set(e.value.replace(/[^0-9]/g, ""))}
+                onSubmit={(e) => commitJump(e.text, "page")}
+                onBlur={() => {
+                  const v = simpleInput();
+                  if (v !== null) commitJump(v, "page");
+                }}
+                style={{
+                  width: 44,
+                  height: itemSize(),
+                  textAlign: "center",
+                  paddingHorizontal: 4,
+                  borderRadius: token().borderRadius,
+                  borderWidth: 1,
+                  borderColor: token().colorBorder,
+                  backgroundColor: props.disabled ? token().colorBgContainerDisabled : token().colorBgContainer,
+                  color: props.disabled ? token().colorTextDisabled : token().colorText,
+                  fontSize: fontSize(),
+                }}
+              />
+            </If>
+            <Text style={{ color: token().colorTextDescription, fontSize: fontSize() }}>/</Text>
+            <Text style={{ color: token().colorText, fontSize: fontSize() }}>{String(totalPages())}</Text>
+            {nextBtn()}
+          </View>
+        </If>
+
+        <If when={!isSimple()}>
+          <>
+            {prevBtn()}
+
+            <Each
+              of={buildPageList(current(), totalPages(), Boolean(props.showLessItems))}
+              key={(tok) => (tok.kind === "page" ? `p-${tok.page}` : tok.kind)}
+            >
+              {(tok) => {
+                const t = tok();
+                if (t.kind === "jump-prev") {
+                  return (
+                    <Button
+                      disabled={props.disabled}
+                      accessibilityLabel={props.showLessItems ? mergedLocale().prev_3 : mergedLocale().prev_5}
+                      onPress={() => {
+                        const cur = tok();
+                        goTo(cur.kind === "jump-prev" ? cur.target : Math.max(1, current() - (props.showLessItems ? 3 : 5)), "jump-prev");
+                      }}
+                      onMouseEnter={() => jumpPrevHover.set(true)}
+                      onMouseLeave={() => jumpPrevHover.set(false)}
+                      class={semantic().classes.item}
+                      style={mergeStyles(itemBaseStyle(false, props.disabled), semantic().styles.item)}
+                    >
+                      {() => {
+                        const cur = tok();
+                        const target = cur.kind === "jump-prev" ? cur.target : t.target;
+                        const iconEl =
+                          props.jumpPrevIcon !== undefined
+                            ? renderNode(props.jumpPrevIcon)
+                            : jumpPrevHover() && !props.disabled
+                              ? <Icon name="double-left" size={12} color={token().colorPrimary} />
+                              : <Text style={{ color: token().colorTextDescription, fontSize: fontSize(), letterSpacing: 2 }}>•••</Text>;
+                        return wrapItemRender(target, "jump-prev", iconEl);
+                      }}
+                    </Button>
+                  );
+                }
+                if (t.kind === "jump-next") {
+                  return (
+                    <Button
+                      disabled={props.disabled}
+                      accessibilityLabel={props.showLessItems ? mergedLocale().next_3 : mergedLocale().next_5}
+                      onPress={() => {
+                        const cur = tok();
+                        goTo(cur.kind === "jump-next" ? cur.target : Math.min(totalPages(), current() + (props.showLessItems ? 3 : 5)), "jump-next");
+                      }}
+                      onMouseEnter={() => jumpNextHover.set(true)}
+                      onMouseLeave={() => jumpNextHover.set(false)}
+                      class={semantic().classes.item}
+                      style={mergeStyles(itemBaseStyle(false, props.disabled), semantic().styles.item)}
+                    >
+                      {() => {
+                        const cur = tok();
+                        const target = cur.kind === "jump-next" ? cur.target : t.target;
+                        const iconEl =
+                          props.jumpNextIcon !== undefined
+                            ? renderNode(props.jumpNextIcon)
+                            : jumpNextHover() && !props.disabled
+                              ? <Icon name="double-right" size={12} color={token().colorPrimary} />
+                              : <Text style={{ color: token().colorTextDescription, fontSize: fontSize(), letterSpacing: 2 }}>•••</Text>;
+                        return wrapItemRender(target, "jump-next", iconEl);
+                      }}
+                    </Button>
+                  );
+                }
+                const active = () => current() === t.page;
+                const textEl = (
+                  <Text
+                    style={{
+                      color: props.disabled
+                        ? token().colorTextDisabled
+                        : active()
+                          ? token().colorPrimary
+                          : token().colorText,
+                      fontSize: fontSize(),
+                      fontWeight: active() ? 600 : 400,
+                    }}
+                  >
+                    {String(t.page)}
+                  </Text>
+                );
+                return (
+                  <Button
+                    disabled={props.disabled}
+                    selected={active()}
+                    onPress={() => goTo(t.page, "page")}
+                    class={semantic().classes.item}
+                    style={mergeStyles(itemBaseStyle(active(), props.disabled), semantic().styles.item)}
+                    hoverStyle={
+                      props.disabled || active() ? undefined : { backgroundColor: token().colorBgTextHover }
+                    }
+                  >
+                    {wrapItemRender(t.page, "page", textEl)}
+                  </Button>
+                );
+              }}
+            </Each>
+
+            {nextBtn()}
+
+            <If when={showSizeChanger()}>
+              <View style={{ marginLeft: 4 }}>
+                <View
+                  ref={(el) => {
+                    sizeAnchor = el;
+                  }}
+                >
+                  <Button
+                    disabled={props.disabled}
+                    hasPopup
+                    expanded={sizeOpen()}
+                    onPress={() => {
+                      if (!props.disabled) sizeOpen.set(!sizeOpen());
+                    }}
+                    style={{
+                      height: itemSize(),
+                      paddingHorizontal: 10,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 6,
+                      borderRadius: token().borderRadius,
+                      borderWidth: 1,
+                      borderColor: sizeOpen() ? token().colorPrimary : token().colorBorder,
+                      backgroundColor: props.disabled ? token().colorBgContainerDisabled : token().colorBgContainer,
+                      cursor: props.disabled ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: props.disabled ? token().colorTextDisabled : token().colorText,
+                        fontSize: fontSize(),
+                      }}
+                    >
+                      {`${pageSize()} ${mergedLocale().items_per_page}`}
+                    </Text>
+                    <Icon
+                      name={sizeOpen() ? "up" : "down"}
+                      size={11}
+                      color={props.disabled ? token().colorTextDisabled : token().colorTextDescription}
+                    />
+                  </Button>
+                </View>
+
+                <PopupOverlay
+                  open={sizeOpen() && !props.disabled}
+                  anchor={sizeAnchor}
+                  placement="bottomLeft"
+                  offset={4}
+                  onPressOutside={() => sizeOpen.set(false)}
+                  onCancel={() => sizeOpen.set(false)}
+                  style={{
+                    minWidth: 112,
+                    backgroundColor: token().colorBgElevated,
+                    borderRadius: token().borderRadiusLG,
+                    borderWidth: 1,
+                    borderColor: token().colorBorderSecondary,
+                    boxShadow: token().boxShadowSecondary,
+                    paddingVertical: 4,
+                    paddingHorizontal: 4,
+                  }}
+                >
+                  <Each of={pageSizeOptions()} key={(opt) => String(opt)}>
+                    {(opt) => {
+                      const selected = () => opt() === pageSize();
+                      return (
+                        <Button
+                          selected={selected()}
+                          onPress={() => handlePageSizeChange(opt())}
+                          style={{
+                            paddingHorizontal: 10,
+                            paddingVertical: 6,
+                            borderRadius: token().borderRadius,
+                            backgroundColor: selected() ? token().controlItemBgActive : "transparent",
+                            alignItems: "flex-start",
+                            cursor: "pointer",
+                          }}
+                          hoverStyle={
+                            selected() ? undefined : { backgroundColor: token().controlItemBgHover }
+                          }
+                        >
+                          <Text
+                            style={{
+                              color: selected() ? token().colorPrimary : token().colorText,
+                              fontSize: fontSize(),
+                              fontWeight: selected() ? 500 : 400,
+                            }}
+                          >
+                            {`${opt()} ${mergedLocale().items_per_page}`}
+                          </Text>
+                        </Button>
+                      );
+                    }}
+                  </Each>
+                </PopupOverlay>
+              </View>
+            </If>
+
+            <If when={props.showQuickJumper}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
+                  marginLeft: 4,
+                }}
+              >
+                <Text
+                  style={{
+                    color: props.disabled ? token().colorTextDisabled : token().colorText,
+                    fontSize: fontSize(),
+                  }}
+                >
+                  {mergedLocale().jump_to}
+                </Text>
+                <Input
+                  value={jumpInput()}
+                  disabled={props.disabled}
+                  keyboardType="numeric"
+                  onChange={(e) => jumpInput.set(e.value.replace(/[^0-9]/g, ""))}
+                  onSubmit={(e) => commitJump(e.text, "quick-jumper")}
+                  onBlur={() => commitJump(jumpInput(), "quick-jumper")}
+                  style={{
+                    width: 48,
+                    height: itemSize(),
+                    textAlign: "center",
+                    paddingHorizontal: 6,
+                    borderRadius: token().borderRadius,
+                    borderWidth: 1,
+                    borderColor: token().colorBorder,
+                    backgroundColor: props.disabled ? token().colorBgContainerDisabled : token().colorBgContainer,
+                    color: props.disabled ? token().colorTextDisabled : token().colorText,
+                    fontSize: fontSize(),
+                  }}
+                />
+                <Text
+                  style={{
+                    color: props.disabled ? token().colorTextDisabled : token().colorText,
+                    fontSize: fontSize(),
+                  }}
+                >
+                  {mergedLocale().page}
+                </Text>
+                <If
+                  when={
+                    typeof props.showQuickJumper === "object" &&
+                    props.showQuickJumper !== null &&
+                    props.showQuickJumper.goButton !== undefined
+                  }
+                >
+                  <Button
+                    disabled={props.disabled}
+                    onPress={() => commitJump(jumpInput(), "quick-jumper")}
+                    style={{
+                      height: itemSize(),
+                      paddingHorizontal: 8,
+                      borderRadius: token().borderRadius,
+                      borderWidth: 1,
+                      borderColor: token().colorBorder,
+                      backgroundColor: token().colorBgContainer,
+                      justifyContent: "center",
+                      alignItems: "center",
+                      cursor: props.disabled ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    {renderNode(
+                      (props.showQuickJumper as { goButton?: JSX.Element }).goButton,
+                      { color: token().colorText, fontSize: fontSize() },
+                    )}
+                  </Button>
+                </If>
+              </View>
+            </If>
+          </>
+        </If>
+      </View>
+    </If>
+  );
+}
+
+export default Pagination;
