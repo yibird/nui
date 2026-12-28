@@ -57,6 +57,8 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
+const RGB_RE = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/;
+
 export function parseColorToRgb(input: string): RGB {
   const raw = (input || "#000000").trim().toLowerCase();
   const s = NAMED_COLORS[raw] ?? raw;
@@ -86,7 +88,7 @@ export function parseColorToRgb(input: string): RGB {
     }
   }
 
-  const rgbMatch = s.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/);
+  const rgbMatch = s.match(RGB_RE);
   if (rgbMatch) {
     let a = 1;
     if (rgbMatch[4] !== undefined) {

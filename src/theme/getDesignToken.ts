@@ -75,7 +75,7 @@ function formatAliasTokens(map: MapToken): AliasToken {
       : "0 6px 16px 0 rgba(0, 0, 0, 0.08), 0 3px 6px -4px rgba(0, 0, 0, 0.12), 0 9px 28px 8px rgba(0, 0, 0, 0.05)",
     boxShadowTertiary: isDark
       ? "0 1px 2px 0 rgba(0, 0, 0, 0.24), 0 1px 6px -1px rgba(0, 0, 0, 0.2), 0 2px 4px 0 rgba(0, 0, 0, 0.2)"
-      : "0 1px 2px 0 rgba(0, 0, 0, 0.03), 0 1px 6px -1px rgba(0, 0, 0, 0.02), 0 2px 4px 0 rgba(0, 0, 0, 0.02)",
+      : "0 1px 2px 0 rgba(0, 0, 0, 0.05), 0 1px 6px -1px rgba(0, 0, 0, 0.03), 0 2px 4px 0 rgba(0, 0, 0, 0.03)",
     boxShadowCard: isDark
       ? "0 1px 2px -2px rgba(0, 0, 0, 0.4), 0 3px 6px 0 rgba(0, 0, 0, 0.32), 0 5px 12px 4px rgba(0, 0, 0, 0.24)"
       : "0 1px 2px -2px rgba(0, 0, 0, 0.16), 0 3px 6px 0 rgba(0, 0, 0, 0.12), 0 5px 12px 4px rgba(0, 0, 0, 0.09)",
@@ -104,6 +104,8 @@ function formatAliasTokens(map: MapToken): AliasToken {
   };
 }
 
+const SEED_KEYS = Object.keys(seedToken);
+
 export function getDesignToken(config?: ThemeConfig): GlobalToken {
   const mergedSeed = {
     ...seedToken,
@@ -131,9 +133,9 @@ export function getDesignToken(config?: ThemeConfig): GlobalToken {
   // Strip seed keys before merging overrides so derived dark/compact seed values aren't reverted
   if (config?.token) {
     const overrideTokens: Record<string, unknown> = { ...config.token };
-    Object.keys(seedToken).forEach((k) => {
-      delete overrideTokens[k];
-    });
+    for (let i = 0; i < SEED_KEYS.length; i += 1) {
+      delete overrideTokens[SEED_KEYS[i]!];
+    }
     return { ...alias, ...overrideTokens } as GlobalToken;
   }
   return alias;

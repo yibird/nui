@@ -294,16 +294,20 @@ function genColorMapToken(
   };
 }
 
+const PRESET_COLOR_KEYS = Object.keys(defaultPresetColors) as Array<keyof typeof defaultPresetColors>;
+
 function buildPresetPalettesMap(token: SeedToken, isDark: boolean): ColorPalettes {
   const out: Record<string, string> = {};
-  (Object.keys(defaultPresetColors) as Array<keyof typeof defaultPresetColors>).forEach((key) => {
+  for (let idx = 0; idx < PRESET_COLOR_KEYS.length; idx += 1) {
+    const key = PRESET_COLOR_KEYS[idx]!;
     const base = token[key] || defaultPresetColors[key];
     const colors = generatePalette(base, isDark ? { theme: "dark" } : undefined);
-    colors.forEach((c, i) => {
+    for (let i = 0; i < colors.length; i += 1) {
+      const c = colors[i]!;
       out[`${key}-${i + 1}`] = c;
       out[`${key}${i + 1}`] = c;
-    });
-  });
+    }
+  }
   return out as ColorPalettes;
 }
 
