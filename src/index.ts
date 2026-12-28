@@ -33,7 +33,17 @@ export {
 export { zhCN, enUS, type Locale, type PaginationLocale, type DatePickerLocale, type TimePickerLocale, type CalendarLocale } from "./locale";
 
 // Hooks & Utils
-export { useMergedState, useBreakpoint, useResponsive } from "./components/_hooks";
+export {
+  useMergedState,
+  useBreakpoint,
+  useResponsive,
+  useFloating,
+  useThrottle,
+  useDebounce,
+  type FloatingTriggerType,
+  type UseFloatingOptions,
+  type UseFloatingReturn,
+} from "./components/_hooks";
 export {
   renderNode,
   isNil,
@@ -68,6 +78,14 @@ export {
   RESPONSIVE_ARRAY,
   matchBreakpoints,
   resolveResponsiveValue,
+  computeFloatingPosition,
+  mapAntdPlacement,
+  unmapAntdPlacement,
+  oppositePlacement,
+  getTransformOrigin,
+  resolveFloatingSurfaceColors,
+  throttle,
+  debounce,
   type SemanticClassNames,
   type SemanticStyles,
   type SemanticClassNamesType,
@@ -85,6 +103,15 @@ export {
   type TreeFieldNames,
   type TreeNodeBase,
   type CheckedStrategy,
+  type AntdPlacement,
+  type FloatingRect,
+  type FloatingSize,
+  type ComputeFloatingPositionOptions,
+  type ComputedFloatingPosition,
+  type ThrottleOptions,
+  type ThrottledFunction,
+  type DebounceOptions,
+  type DebouncedFunction,
 } from "./components/_utils";
 
 // Foundation Components
@@ -885,6 +912,7 @@ export {
   useFormInstance,
   useWatch,
   useFormItemInputContext,
+  useInjectFormItemContext,
   type ValidateStatus,
   type InternalNamePath,
   type NamePath,
@@ -981,18 +1009,37 @@ export {
   type FilterValue as TableFilterValue,
   type DataIndex as TableDataIndex,
   type RowSelectionType,
+  type FixedType as TableFixedType,
+  type TableLocale,
   type ColumnFilterItem,
   type SelectionItem,
   type SelectionItemEntry,
+  type FilterConfirmProps,
+  type FilterClearProps,
+  type FilterDropdownProps,
+  type CellAttributes as TableCellAttributes,
   type ColumnType as TableColumnType,
   type ColumnGroupType as TableColumnGroupType,
   type ColumnsType as TableColumnsType,
   type TableRowSelection,
+  type ExpandIconProps as TableExpandIconProps,
   type ExpandableConfig,
+  type TablePaginationPlacement,
+  type TablePaginationLegacyPosition,
   type TablePaginationConfig,
   type SorterResult as TableSorterResult,
+  type TableStickyConfig,
+  type TableScrollConfig,
+  type TableCustomComponent,
+  type TableComponents,
+  type TableSemanticClasses,
+  type TableSemanticStyles,
   type TableSemanticName,
+  type TableHeaderCellSlotProps,
+  type TableBodyCellSlotProps,
+  type TableComponentToken,
   type TableProps,
+  type TableSummaryProps,
 } from "./components/table";
 export {
   Tabs,
@@ -1069,4 +1116,4 @@ export {
   type DirectoryTreeProps,
 } from "./components/tree";
 
-export const version = "1.0.0";
+export const version = "0.0.1";

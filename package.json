@@ -1,8 +1,9 @@
 {
   "name": "nui",
-  "version": "1.0.0",
+  "version": "0.0.1",
   "description": "Ant Design (antdv-next) parity UI component library for Native Shell (NSH).",
   "type": "module",
+  "sideEffects": ["./tests/**", "./site/**"],
   "license": "MIT",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
@@ -15,14 +16,20 @@
   },
   "files": [
     "src",
-    "README.md"
+    "assets",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
   ],
   "scripts": {
-    "dev": "nsh dev",
-    "run": "nsh run",
-    "run:web": "nsh run --target web",
+    "dev": "nsh run --target web site",
+    "docs:dev": "nsh run --target web site",
+    "docs:dev:native": "nsh dev site",
+    "docs:build": "nsh package --target web site",
+    "docs:bundle": "nsh build site",
+    "docs:check": "nsh check site",
+    "docs:test": "nsh test site",
     "check": "nsh check",
-    "build": "nsh build",
     "test": "nsh test"
   }
 }
