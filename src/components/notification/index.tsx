@@ -1,13 +1,17 @@
-import { Animated, cleanup, createAnimatedValue, Easing, effect, Overlay, signal, View } from "nsh";
+import { Animated, cleanup, createAnimatedValue, effect, Overlay, signal, View } from "nsh";
 import type { JSX, Signal, StyleProp, TextStyle, ViewStyle } from "nsh";
 import { Button } from "nsh/base";
+import { EASE_IN_OUT } from "../_utils/motion";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { appOverlayHooks } from "../app";
 import { useLocale } from "../config-provider";
-import { Icon, type IconName } from "../icon";
+import { CheckCircleFilledIcon, CloseCircleFilledIcon, CloseIcon, ExclamationCircleFilledIcon, InfoCircleFilledIcon } from "../_icons";
+import type { ArgsProps, NotificationConfig, NotificationInstance, NotificationPlacement, NotificationSemanticClassNames, NotificationSemanticStyles } from "./types";
+
+export type { NotificationPlacement, NotificationIconType, NotificationSemanticClassNames, NotificationSemanticStyles, NotificationClassNamesType, NotificationStylesType, NotificationClosableType, ArgsProps, NotificationConfig, NotificationInstance } from "./types";
 
 export const NotificationPlacements = [
   "top",
@@ -17,100 +21,6 @@ export const NotificationPlacements = [
   "bottomLeft",
   "bottomRight",
 ] as const;
-
-export type NotificationPlacement = (typeof NotificationPlacements)[number];
-export type NotificationIconType = "success" | "info" | "error" | "warning";
-
-export interface NotificationSemanticClassNames {
-  list?: string;
-  listContent?: string;
-  wrapper?: string;
-  root?: string;
-  title?: string;
-  description?: string;
-  actions?: string;
-  icon?: string;
-  section?: string;
-  close?: string;
-  progress?: string;
-}
-
-export interface NotificationSemanticStyles {
-  list?: StyleProp<ViewStyle>;
-  listContent?: StyleProp<ViewStyle>;
-  wrapper?: StyleProp<ViewStyle>;
-  root?: StyleProp<ViewStyle>;
-  title?: StyleProp<TextStyle>;
-  description?: StyleProp<TextStyle>;
-  actions?: StyleProp<ViewStyle>;
-  icon?: StyleProp<ViewStyle>;
-  section?: StyleProp<ViewStyle>;
-  close?: StyleProp<ViewStyle>;
-  progress?: StyleProp<ViewStyle>;
-}
-
-export type NotificationClassNamesType = SemanticClassNamesType<ArgsProps, keyof NotificationSemanticClassNames>;
-export type NotificationStylesType = NotificationSemanticStyles | ((info: { props: ArgsProps }) => NotificationSemanticStyles);
-
-export type NotificationClosableType =
-  | boolean
-  | {
-      closeIcon?: JSX.Element;
-      disabled?: boolean;
-      "aria-label"?: string;
-      onClose?: () => void;
-    };
-
-export interface ArgsProps {
-  title?: JSX.Element;
-  /** @deprecated please use `title` instead */
-  message?: JSX.Element;
-  description?: JSX.Element;
-  actions?: JSX.Element;
-  /** @deprecated please use `actions` instead */
-  btn?: JSX.Element;
-  key?: string | number;
-  onClose?: () => void;
-  duration?: number | false;
-  showProgress?: boolean;
-  pauseOnHover?: boolean;
-  icon?: JSX.Element;
-  placement?: NotificationPlacement;
-  style?: StyleProp<ViewStyle>;
-  class?: string;
-  classes?: NotificationClassNamesType;
-  styles?: NotificationStylesType;
-  readonly type?: NotificationIconType;
-  onClick?: () => void;
-  closeIcon?: JSX.Element;
-  closable?: NotificationClosableType;
-  role?: "alert" | "status";
-}
-
-export interface NotificationConfig {
-  top?: number;
-  bottom?: number;
-  prefixCls?: string;
-  placement?: NotificationPlacement;
-  maxCount?: number;
-  rtl?: boolean;
-  duration?: number | false;
-  showProgress?: boolean;
-  pauseOnHover?: boolean;
-  closeIcon?: JSX.Element;
-  closable?: NotificationClosableType;
-  classes?: NotificationClassNamesType;
-  styles?: NotificationStylesType;
-}
-
-export interface NotificationInstance {
-  success: (args: ArgsProps) => void;
-  error: (args: ArgsProps) => void;
-  info: (args: ArgsProps) => void;
-  warning: (args: ArgsProps) => void;
-  open: (args: ArgsProps) => void;
-  destroy: (key?: string | number) => void;
-}
 
 interface InternalNotificationItem extends ArgsProps {
   _key: string;
@@ -176,7 +86,7 @@ function createNotificationController(store: NotificationStore): NotificationIns
       showProgress: args.showProgress !== undefined ? args.showProgress : cfg.showProgress,
       pauseOnHover: args.pauseOnHover !== undefined ? args.pauseOnHover : (cfg.pauseOnHover ?? true),
       closeIcon: args.closeIcon !== undefined ? args.closeIcon : cfg.closeIcon,
-      closable: args.closable !== undefined ? args.closable : cfg.closable,
+      closable: args.closable !== undefined && args.closable !== null ? args.closable : cfg.closable,
     };
 
     if (existingIdx >= 0) {
@@ -224,39 +134,35 @@ function NotificationCard(props: {
 
   const initOffsetX = () => {
     const p = props.item()._placement;
-    if (p === "topLeft" || p === "bottomLeft") return -32;
-    if (p === "topRight" || p === "bottomRight") return 32;
+    if (p === "topLeft" || p === "bottomLeft") return -64;
+    if (p === "topRight" || p === "bottomRight") return 64;
     return 0;
   };
   const initOffsetY = () => {
     const p = props.item()._placement;
-    if (p === "top") return -24;
-    if (p === "bottom") return 24;
+    if (p === "top") return -64;
+    if (p === "bottom") return 64;
     return 0;
   };
 
-  const opacity = createAnimatedValue(0);
-  const tx = createAnimatedValue(initOffsetX());
-  const ty = createAnimatedValue(initOffsetY());
+  const useMotion = token().motion !== false;
+  const initX = initOffsetX();
+  const initY = initOffsetY();
+  const opacity = createAnimatedValue(useMotion ? 0 : 1);
+  const tx = createAnimatedValue(useMotion ? initX : 0);
+  const ty = createAnimatedValue(useMotion ? initY : 0);
   const progressAnim = createAnimatedValue(1);
 
-  Animated.parallel([
-    Animated.timing(opacity, {
-      toValue: 1,
-      duration: 240,
-      easing: Easing.bezier(0.215, 0.61, 0.355, 1),
-    }),
-    Animated.timing(tx, {
-      toValue: 0,
-      duration: 240,
-      easing: Easing.bezier(0.215, 0.61, 0.355, 1),
-    }),
-    Animated.timing(ty, {
-      toValue: 0,
-      duration: 240,
-      easing: Easing.bezier(0.215, 0.61, 0.355, 1),
-    }),
-  ]).start();
+  const enterAnim = useMotion
+    ? (() => {
+        const enterAnims = [Animated.timing(opacity, { toValue: 1, duration: 200, easing: EASE_IN_OUT })];
+        if (initX !== 0) enterAnims.push(Animated.timing(tx, { toValue: 0, duration: 200, easing: EASE_IN_OUT }));
+        if (initY !== 0) enterAnims.push(Animated.timing(ty, { toValue: 0, duration: 200, easing: EASE_IN_OUT }));
+        return enterAnims.length === 1 ? enterAnims[0] : Animated.parallel(enterAnims);
+      })()
+    : null;
+  enterAnim?.start();
+  cleanup(() => enterAnim?.stop());
 
   let timer: number | undefined;
   let progressRunning: ReturnType<typeof Animated.timing> | undefined;
@@ -293,7 +199,7 @@ function NotificationCard(props: {
 
   cleanup(stopTimer);
 
-  const iconMeta = (): { name: IconName; color: string } => {
+  const iconMeta = (): { name: "check-circle-filled" | "exclamation-circle-filled" | "close-circle-filled" | "info-circle-filled"; color: string } => {
     const t = token();
     switch (props.item().type) {
       case "success":
@@ -314,10 +220,18 @@ function NotificationCard(props: {
     const it = props.item();
     if (it._closing) {
       stopTimer();
-      Animated.parallel([
-        Animated.timing(opacity, { toValue: 0, duration: 180, easing: "easeIn" }),
-        Animated.timing(tx, { toValue: initOffsetX(), duration: 180, easing: "easeIn" }),
-      ]).start();
+      const exitX = initOffsetX();
+      const exitY = initOffsetY();
+      if (token().motion === false) {
+        opacity.set(0);
+        tx.set(exitX);
+        ty.set(exitY);
+        return;
+      }
+      const exitAnims = [Animated.timing(opacity, { toValue: 0, duration: 200, easing: EASE_IN_OUT })];
+      if (exitX !== 0) exitAnims.push(Animated.timing(tx, { toValue: exitX, duration: 200, easing: EASE_IN_OUT }));
+      if (exitY !== 0) exitAnims.push(Animated.timing(ty, { toValue: exitY, duration: 200, easing: EASE_IN_OUT }));
+      (exitAnims.length === 1 ? exitAnims[0] : Animated.parallel(exitAnims)).start();
       return;
     }
     if (it._version !== trackedVersion) {
@@ -384,7 +298,7 @@ function NotificationCard(props: {
           borderRadius: token().borderRadiusLG,
           paddingVertical: 20,
           paddingHorizontal: 24,
-          boxShadow: token().boxShadowSecondary,
+          boxShadow: token().boxShadow,
           borderWidth: token().isDark ? token().lineWidth : 0,
           borderColor: token().colorBorderSecondary,
           position: "relative",
@@ -407,7 +321,15 @@ function NotificationCard(props: {
             {props.item().icon !== undefined ? (
               renderNode(props.item().icon, { fontSize: 24, color: iconMeta().color })
             ) : (
-              <Icon name={iconMeta().name} size={24} color={iconMeta().color} />
+              (() => {
+                const m = iconMeta();
+                switch (m.name) {
+                  case "check-circle-filled": return <CheckCircleFilledIcon size={24} color={m.color} />;
+                  case "exclamation-circle-filled": return <ExclamationCircleFilledIcon size={24} color={m.color} />;
+                  case "close-circle-filled": return <CloseCircleFilledIcon size={24} color={m.color} />;
+                  default: return <InfoCircleFilledIcon size={24} color={m.color} />;
+                }
+              })()
             )}
           </View>
         </If>
@@ -458,7 +380,7 @@ function NotificationCard(props: {
                   justifyContent: "flex-end",
                   alignItems: "center",
                   gap: token().marginXS,
-                  marginTop: token().marginXS,
+                  marginTop: token().marginSM,
                 },
                 sem().styles.actions,
               )}
@@ -483,14 +405,16 @@ function NotificationCard(props: {
           style={mergeStyles(
             {
               position: "absolute",
-              top: 18,
-              right: 18,
+              top: 20,
+              right: 24,
               width: 22,
               height: 22,
               borderRadius: token().borderRadiusSM,
               alignItems: "center",
               justifyContent: "center",
               cursor: "pointer",
+              transitionProperty: "background-color",
+              transitionDuration: 200,
             },
             sem().styles.close,
           )}
@@ -500,7 +424,7 @@ function NotificationCard(props: {
           ) : closableCfg()?.closeIcon !== undefined ? (
             renderNode(closableCfg()?.closeIcon, { color: token().colorIcon, fontSize: token().fontSize })
           ) : (
-            <Icon name="close" size={token().fontSizeIcon} color={token().colorIcon} />
+            <CloseIcon size={token().fontSizeIcon} color={token().colorIcon} />
           )}
         </Button>
       </If>
@@ -511,11 +435,12 @@ function NotificationCard(props: {
           style={mergeStyles(
             {
               position: "absolute",
-              left: 0,
-              right: 0,
+              left: 8,
+              right: 8,
               bottom: 0,
               height: 2,
-              backgroundColor: token().colorFillSecondary,
+              borderRadius: token().borderRadiusLG,
+              backgroundColor: token().colorFillTertiary,
               overflow: "hidden",
             },
             sem().styles.progress,
@@ -594,7 +519,7 @@ function ScopedNotificationContainer(props: { store: NotificationStore }): JSX.E
           left: 0,
           right: 0,
           bottom: 0,
-          zIndex: 1060,
+          zIndex: 2050,
           pointerEvents: "box-none",
         }}
       >

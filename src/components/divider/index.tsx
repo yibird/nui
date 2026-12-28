@@ -1,51 +1,12 @@
 import { computed, View } from "nsh";
 import type { JSX, StyleProp, TextStyle, ViewStyle } from "nsh";
 import { isEmptyNode, renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles, parseSize } from "../_utils/style";
 import { useToken } from "../../theme";
-import type { SizeType } from "../config-provider";
+import type { DividerVariant, TitlePlacement, DividerProps } from "./types";
 
-export type DividerOrientation = "horizontal" | "vertical";
-export type DividerVariant = "dashed" | "dotted" | "solid";
-export type TitlePlacement = "left" | "right" | "center" | "start" | "end";
-export type DividerSemanticName = "root" | "rail" | "content";
-
-export interface DividerSemanticClassNames {
-  root?: string;
-  rail?: string;
-  content?: string;
-}
-
-export interface DividerSemanticStyles {
-  root?: StyleProp<ViewStyle>;
-  rail?: StyleProp<ViewStyle>;
-  content?: StyleProp<TextStyle | ViewStyle>;
-}
-
-export type DividerClassNamesType = SemanticClassNamesType<DividerProps, DividerSemanticName>;
-export type DividerStylesType = SemanticStylesType<DividerProps, DividerSemanticName, ViewStyle | TextStyle>;
-
-export interface DividerProps {
-  /** @deprecated Please use `orientation` */
-  type?: DividerOrientation;
-  orientation?: DividerOrientation;
-  vertical?: boolean;
-  titlePlacement?: TitlePlacement;
-  /** @deprecated Please use `styles.content` */
-  orientationMargin?: string | number;
-  dashed?: boolean;
-  variant?: DividerVariant;
-  size?: SizeType;
-  plain?: boolean;
-  classes?: DividerClassNamesType;
-  styles?: DividerStylesType;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  testID?: string;
-  children?: JSX.Element;
-}
+export type { DividerOrientation, DividerVariant, TitlePlacement, DividerSemanticName, DividerSemanticClassNames, DividerSemanticStyles, DividerClassNamesType, DividerStylesType, DividerProps } from "./types";
 
 export function Divider(props: DividerProps): JSX.Element {
   const { token } = useToken();
@@ -84,7 +45,7 @@ export function Divider(props: DividerProps): JSX.Element {
           style={mergeStyles(
             {
               width: 0,
-              minHeight: 14,
+              minHeight: 13,
               alignSelf: "center",
               marginHorizontal: token().marginXS,
               borderLeftWidth: token().lineWidth,
@@ -194,8 +155,8 @@ export function Divider(props: DividerProps): JSX.Element {
                   class={sem().classes.content}
                   style={mergeStyles(
                     {
-                      paddingLeft: leftIsShort() && customMargin() === 0 ? 0 : token().padding,
-                      paddingRight: rightIsShort() && customMargin() === 0 ? 0 : token().padding,
+                      paddingLeft: leftIsShort() && customMargin() === 0 ? 0 : (props.plain ? token().fontSize : token().fontSizeLG),
+                      paddingRight: rightIsShort() && customMargin() === 0 ? 0 : (props.plain ? token().fontSize : token().fontSizeLG),
                       flexShrink: 0,
                     },
                     sem().styles.content as StyleProp<ViewStyle>,

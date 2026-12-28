@@ -1,82 +1,14 @@
-import { Animated, Canvas, cleanup, createAnimatedValue, Easing, effect, View } from "nsh";
-import type { JSX, StyleProp, TextStyle, ViewStyle } from "nsh";
+import { Animated, Canvas, cleanup, computed, createAnimatedValue, effect, View } from "nsh";
+import type { JSX, StyleProp, TextStyle } from "nsh";
+import { EASE_OUT_QUINT } from "../_utils/motion";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { clamp, cx, mergeStyles, parseSize } from "../_utils/style";
 import { useToken } from "../../theme";
-import { Icon } from "../icon";
+import { CheckCircleFilledIcon, CheckIcon, CloseCircleFilledIcon, CloseIcon } from "../_icons";
+import type { ProgressType, ProgressStatus, GapPosition, ProgressGradient, ProgressSemanticClassNames, ProgressSemanticStyles, ProgressProps } from "./types";
 
-export type ProgressType = "line" | "circle" | "dashboard";
-export type ProgressStatus = "normal" | "exception" | "active" | "success";
-export type ProgressSize = "small" | "medium" | "default";
-export type GapPlacement = "top" | "bottom" | "start" | "end";
-export type GapPosition = "top" | "bottom" | "left" | "right";
-export type StringGradients = Record<string, string>;
-
-export interface FromToGradients {
-  from: string;
-  to: string;
-}
-
-export type ProgressGradient = { direction?: string } & (StringGradients | FromToGradients);
-
-export interface SuccessProps {
-  percent?: number;
-  strokeColor?: string;
-}
-
-export interface PercentPositionType {
-  align?: "start" | "center" | "end";
-  type?: "inner" | "outer";
-}
-
-export interface ProgressSemanticClassNames {
-  root?: string;
-  body?: string;
-  rail?: string;
-  track?: string;
-  indicator?: string;
-}
-
-export interface ProgressSemanticStyles {
-  root?: StyleProp<ViewStyle>;
-  body?: StyleProp<ViewStyle>;
-  rail?: StyleProp<ViewStyle>;
-  track?: StyleProp<ViewStyle>;
-  indicator?: StyleProp<TextStyle>;
-}
-
-export type ProgressClassNamesType = SemanticClassNamesType<ProgressProps, keyof ProgressSemanticClassNames>;
-export type ProgressStylesType = ProgressSemanticStyles | ((info: { props: ProgressProps }) => ProgressSemanticStyles);
-
-export interface ProgressProps {
-  type?: ProgressType;
-  percent?: number;
-  success?: SuccessProps;
-  format?: (percent?: number, successPercent?: number) => JSX.Element;
-  status?: ProgressStatus;
-  showInfo?: boolean;
-  strokeWidth?: number;
-  strokeLinecap?: "butt" | "square" | "round";
-  strokeColor?: string | string[] | ProgressGradient;
-  /** @deprecated Please use `railColor` instead */
-  trailColor?: string;
-  railColor?: string;
-  /** @deprecated Please use `size` instead */
-  width?: number;
-  size?: number | [number | string, number] | ProgressSize | { width?: number; height?: number };
-  steps?: number | { count: number; gap: number };
-  gapDegree?: number;
-  gapPlacement?: GapPlacement;
-  gapPosition?: GapPosition;
-  percentPosition?: PercentPositionType;
-  rounding?: (step: number) => number;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: ProgressClassNamesType;
-  styles?: ProgressStylesType;
-}
+export type { ProgressType, ProgressStatus, ProgressSize, GapPlacement, GapPosition, StringGradients, FromToGradients, ProgressGradient, SuccessProps, PercentPositionType, ProgressSemanticClassNames, ProgressSemanticStyles, ProgressClassNamesType, ProgressStylesType, ProgressProps } from "./types";
 
 interface ParsedStop {
   offset: number;
@@ -136,10 +68,10 @@ function resolveGapPosition(props: ProgressProps): GapPosition {
 
 export function Progress(props: ProgressProps): JSX.Element {
   const { token } = useToken();
-  const sem = (): { classes: ProgressSemanticClassNames; styles: ProgressSemanticStyles } => ({
+  const sem = computed((): { classes: ProgressSemanticClassNames; styles: ProgressSemanticStyles } => ({
     classes: resolveSemantic(props, props.classes).classes,
     styles: typeof props.styles === "function" ? props.styles({ props }) : (props.styles ?? {}),
-  });
+  }));
 
   const type = (): ProgressType => props.type ?? "line";
   const rawPercent = () => clamp(props.percent ?? 0, 0, 100);
@@ -159,7 +91,7 @@ export function Progress(props: ProgressProps): JSX.Element {
   const activeShimmerX = createAnimatedValue(0);
   let shimmerLoop: ReturnType<typeof Animated.loop> | undefined;
   effect(() => {
-    const isActiveLine = type() === "line" && status() === "active" && !props.steps;
+    const isActiveLine = type() === "line" && status() === "active" && !props.steps && token().motion !== false;
     if (shimmerLoop) {
       shimmerLoop.stop();
       shimmerLoop = undefined;
@@ -170,7 +102,7 @@ export function Progress(props: ProgressProps): JSX.Element {
         Animated.timing(activeShimmerX, {
           toValue: 1,
           duration: 2400,
-          easing: Easing.bezier(0.23, 1, 0.32, 1),
+          easing: EASE_OUT_QUINT,
         }),
       );
       shimmerLoop.start();
@@ -240,23 +172,15 @@ export function Progress(props: ProgressProps): JSX.Element {
     }
 
     if (s === "exception") {
-      return (
-        <Icon
-          name={isCircle ? "close" : "close-circle-filled"}
-          size={isCircle ? Math.max(16, Math.round(resolvedCircleSize() * 0.28)) : isSmall() ? 12 : 14}
-          color={isInner ? t.colorWhite : t.colorError}
-        />
-      );
+      const sz = isCircle ? Math.max(16, Math.round(resolvedCircleSize() * 0.28)) : isSmall() ? 12 : 14;
+      const col = isInner ? t.colorWhite : t.colorError;
+      return isCircle ? <CloseIcon size={sz} color={col} /> : <CloseCircleFilledIcon size={sz} color={col} />;
     }
 
     if (s === "success") {
-      return (
-        <Icon
-          name={isCircle ? "check" : "check-circle-filled"}
-          size={isCircle ? Math.max(16, Math.round(resolvedCircleSize() * 0.28)) : isSmall() ? 12 : 14}
-          color={isInner ? t.colorWhite : t.colorSuccess}
-        />
-      );
+      const sz = isCircle ? Math.max(16, Math.round(resolvedCircleSize() * 0.28)) : isSmall() ? 12 : 14;
+      const col = isInner ? t.colorWhite : t.colorSuccess;
+      return isCircle ? <CheckIcon size={sz} color={col} /> : <CheckCircleFilledIcon size={sz} color={col} />;
     }
 
     return renderNode(
@@ -331,6 +255,8 @@ export function Progress(props: ProgressProps): JSX.Element {
                     height: h,
                     borderRadius: lineCap() === "round" ? h / 2 : 0,
                     backgroundColor: stepColor(idx()),
+                    transitionProperty: "background-color",
+                    transitionDuration: 300,
                   },
                   sem().styles.rail,
                 )}
@@ -396,6 +322,9 @@ export function Progress(props: ProgressProps): JSX.Element {
                 alignItems:
                   posAlign === "start" ? "flex-start" : posAlign === "center" ? "center" : "flex-end",
                 paddingHorizontal: isInner ? 6 : 0,
+                transitionProperty: "all",
+                transitionDuration: 300,
+                transitionTimingFunction: "cubic-bezier(0.78, 0.14, 0.15, 0.86)",
               },
               sem().styles.track,
             )}
@@ -432,8 +361,8 @@ export function Progress(props: ProgressProps): JSX.Element {
                   right: 0,
                   backgroundColor: "rgba(255,255,255,0.3)",
                   opacity: activeShimmerX.interpolate({
-                    inputRange: [0, 0.25, 0.7, 1],
-                    outputRange: [0.1, 0.45, 0.12, 0],
+                    inputRange: [0, 0.2, 0.7, 1],
+                    outputRange: [0.1, 0.5, 0.12, 0],
                   }),
                   transform: [
                     {

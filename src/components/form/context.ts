@@ -1,4 +1,5 @@
 import { context } from "nsh";
+import type { JSX } from "nsh";
 
 export type ValidateStatus = "" | "success" | "warning" | "error" | "validating";
 
@@ -9,6 +10,8 @@ export interface FormItemInputContextValue {
   status: () => ValidateStatus;
   hasFeedback: () => boolean;
   isFormItemInput: () => boolean;
+  feedbackIcon?: () => JSX.Element;
+  registerFeedbackHost?: () => () => void;
   onFieldChange?: (value: unknown) => void;
   onFieldBlur?: () => void;
 }

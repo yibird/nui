@@ -1,28 +1,13 @@
 import { computed, Image, View } from "nsh";
-import type { ImageStyle, JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
+import type { ImageStyle, JSX, StyleProp, ViewStyle } from "nsh";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { parseColorToRgb, rgbToHex, useToken } from "../../theme";
 import { useLocale } from "../config-provider";
+import type { EmptyProps } from "./types";
 
-export type EmptySemanticName = "root" | "image" | "description" | "footer";
-
-export interface EmptyProps {
-  image?: JSX.Element;
-  imageStyle?: StyleProp<ViewStyle & ImageStyle>;
-  description?: JSX.Element;
-  classes?: SemanticClassNamesType<EmptyProps, EmptySemanticName>;
-  styles?: SemanticStylesType<EmptyProps, EmptySemanticName>;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  children?: JSX.Element;
-}
-
-export interface EmptyRef {
-  nativeElement?: ViewRef;
-}
+export type { EmptySemanticName, EmptyProps, EmptyRef } from "./types";
 
 /**
  * Blend a potentially translucent foreground color over a solid background
@@ -40,6 +25,19 @@ function blendOverBg(fg: string, bg: string): string {
   });
 }
 
+const DEFAULT_EMPTY_CACHE = new Map<string, string>();
+const SIMPLE_EMPTY_CACHE = new Map<string, string>();
+const EMPTY_SVG_CACHE_MAX = 16;
+
+function setBoundedCache(cache: Map<string, string>, key: string, value: string): string {
+  if (cache.size >= EMPTY_SVG_CACHE_MAX) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, value);
+  return value;
+}
+
 function buildDefaultEmptySvg(
   panelBgColor: string,
   borderColor: string,
@@ -47,6 +45,9 @@ function buildDefaultEmptySvg(
   shadowColor: string,
   iconColor: string,
 ): string {
+  const key = `${panelBgColor}|${borderColor}|${detailColor}|${shadowColor}|${iconColor}`;
+  const cached = DEFAULT_EMPTY_CACHE.get(key);
+  if (cached) return cached;
   const svg =
     `<svg width="184" height="152" viewBox="0 0 184 152" xmlns="http://www.w3.org/2000/svg">` +
     `<g fill="none" fill-rule="evenodd">` +
@@ -61,7 +62,7 @@ function buildDefaultEmptySvg(
     `<circle cx="20.7" cy="3.2" r="2.8"/>` +
     `<path d="M5.7 5.6H0L2.9.7zM9.3.7h5v5h-5z"/>` +
     `</g></g></svg>`;
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+  return setBoundedCache(DEFAULT_EMPTY_CACHE, key, `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`);
 }
 
 function buildSimpleEmptySvg(
@@ -69,6 +70,9 @@ function buildSimpleEmptySvg(
   shadowColor: string,
   contentColor: string,
 ): string {
+  const key = `${borderColor}|${shadowColor}|${contentColor}`;
+  const cached = SIMPLE_EMPTY_CACHE.get(key);
+  if (cached) return cached;
   const svg =
     `<svg width="64" height="41" viewBox="0 0 64 41" xmlns="http://www.w3.org/2000/svg">` +
     `<g transform="translate(0 1)" fill="none" fill-rule="evenodd">` +
@@ -77,7 +81,7 @@ function buildSimpleEmptySvg(
     `<path d="M55 12.76L44.854 1.258C44.367.474 43.656 0 42.907 0H21.093c-.749 0-1.46.474-1.947 1.257L9 12.761V22h46v-9.24z"/>` +
     `<path d="M41.613 15.931c0-1.605.994-2.93 2.227-2.931H55v18.137C55 33.26 53.68 35 52.05 35h-40.1C10.32 35 9 33.259 9 31.137V13h11.16c1.233 0 2.227 1.323 2.227 2.928v.022c0 1.605 1.005 2.901 2.237 2.901h14.752c1.232 0 2.237-1.308 2.237-2.913v-.007z" fill="${contentColor}"/>` +
     `</g></g></svg>`;
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+  return setBoundedCache(SIMPLE_EMPTY_CACHE, key, `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`);
 }
 
 function DefaultEmptyImage(): JSX.Element {
@@ -119,7 +123,7 @@ function SimpleEmptyImage(): JSX.Element {
       src={src()}
       style={{
         width: 64,
-        height: 41,
+        height: 40,
         objectFit: "contain",
       }}
     />
@@ -175,7 +179,7 @@ function EmptyBase(props: EmptyProps): JSX.Element {
         {
           alignItems: "center",
           justifyContent: "center",
-          paddingVertical: isSimple() ? token().marginLG : token().marginXL,
+          paddingVertical: isSimple() ? token().marginXL : token().marginXL,
           paddingHorizontal: token().padding,
           gap: 8,
         },
@@ -218,7 +222,7 @@ function EmptyBase(props: EmptyProps): JSX.Element {
       <If when={props.children !== undefined && props.children !== null && props.children !== false}>
         <View
           class={sem().classes.footer}
-          style={mergeStyles({ marginTop: token().marginXS }, sem().styles.footer)}
+          style={mergeStyles({ marginTop: token().margin }, sem().styles.footer)}
         >
           {props.children}
         </View>

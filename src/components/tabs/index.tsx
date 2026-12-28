@@ -1,84 +1,19 @@
-import { Animated, createAnimatedValue, Easing, effect, Scroll, signal, View } from "nsh";
-import type { JSX, StyleProp, TextStyle, ViewStyle } from "nsh";
+import { Animated, cleanup, computed, createAnimatedValue, effect, Scroll, signal, View } from "nsh";
+import type { JSX, TextStyle, ViewStyle } from "nsh";
 import { useMergedState } from "../_hooks";
+import { EASE_IN_OUT } from "../_utils/motion";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
-import { normalizeSize, useConfig, type SizeType } from "../config-provider";
-import { Icon, IconColorContext } from "../icon";
+import { normalizeSize, useConfig } from "../config-provider";
+import { CloseIcon, IconColorContext, PlusIcon } from "../_icons";
 import { useToken } from "../../theme";
+import type { TabsType, Tab, TabItem, TabPaneProps, TabsProps } from "./types";
 
-export type TabsType = "line" | "card" | "editable-card";
-export type TabPosition = "top" | "right" | "bottom" | "left";
-export type TabPlacement = "top" | "end" | "bottom" | "start" | "left" | "right";
-export type TabsSemanticName = "root" | "item" | "indicator" | "body" | "content" | "header" | "remove";
-
-export interface Tab {
-  key: string;
-  label?: JSX.Element;
-  icon?: JSX.Element;
-  content?: JSX.Element;
-  children?: JSX.Element;
-  disabled?: boolean;
-  closable?: boolean;
-  closeIcon?: JSX.Element;
-  forceRender?: boolean;
-  destroyOnHidden?: boolean;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-}
-
-export type TabItem = Tab & Record<string, unknown>;
-
-export interface TabPaneProps {
-  tab?: JSX.Element;
-  tabKey?: string;
-  icon?: JSX.Element;
-  disabled?: boolean;
-  closable?: boolean;
-  closeIcon?: JSX.Element;
-  forceRender?: boolean;
-  destroyOnHidden?: boolean;
-  destroyInactiveTabPane?: boolean;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-  children?: JSX.Element;
-}
+export type { TabsType, TabPosition, TabPlacement, TabsSemanticName, Tab, TabItem, TabPaneProps, TabsProps, TabsRef } from "./types";
 
 export function TabPane(props: TabPaneProps): JSX.Element {
   return <View class={props.class} style={props.style}>{props.children}</View>;
-}
-
-export interface TabsProps<Item extends Tab = TabItem> {
-  items?: Item[];
-  activeKey?: string;
-  defaultActiveKey?: string;
-  type?: TabsType;
-  size?: SizeType;
-  tabPlacement?: TabPlacement;
-  tabPosition?: TabPosition;
-  centered?: boolean;
-  hideAdd?: boolean;
-  addIcon?: JSX.Element;
-  removeIcon?: JSX.Element;
-  tabBarGutter?: number;
-  tabBarExtraContent?: JSX.Element | { left?: JSX.Element; right?: JSX.Element };
-  destroyOnHidden?: boolean;
-  destroyInactiveTabPane?: boolean;
-  indicator?: { size?: number | ((origin: number) => number); align?: "start" | "center" | "end" };
-  onChange?: (activeKey: string) => void;
-  onTabClick?: (key: string) => void;
-  onEdit?: (targetKey: string | "add", action: "add" | "remove") => void;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<TabsProps<Item>, TabsSemanticName>;
-  styles?: SemanticStylesType<TabsProps<Item>, TabsSemanticName>;
-  children?: JSX.Element;
-}
-
-export interface TabsRef {
-  nativeElement?: unknown;
 }
 
 interface TabRect {
@@ -106,8 +41,15 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
   const inkOffset = createAnimatedValue(0);
   const inkSize = signal(0);
   let hasAnimatedOnce = false;
+  let lastInkOffset: number | undefined;
+  let activeInkAnim: { stop: () => void } | null = null;
 
-  const semantic = () => resolveSemantic(props, props.classes, props.styles);
+  cleanup(() => {
+    activeInkAnim?.stop();
+    activeInkAnim = null;
+  });
+
+  const semantic = computed(() => resolveSemantic(props, props.classes, props.styles));
   const size = () => normalizeSize(props.size ?? cfg.componentSize());
   const tabType = (): TabsType => props.type ?? "line";
 
@@ -125,15 +67,26 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
   const destroyHidden = () => Boolean(props.destroyOnHidden ?? props.destroyInactiveTabPane);
 
   const tabPadding = () => {
+    const t = token();
     const s = size();
-    if (s === "small") return isCard() ? { paddingVertical: 5, paddingHorizontal: 12 } : { paddingVertical: 6, paddingHorizontal: 0 };
-    if (s === "large") return isCard() ? { paddingVertical: 10, paddingHorizontal: 16 } : { paddingVertical: 12, paddingHorizontal: 0 };
-    return isCard() ? { paddingVertical: 7, paddingHorizontal: 14 } : { paddingVertical: 10, paddingHorizontal: 0 };
+    if (s === "small") {
+      return isCard()
+        ? { paddingVertical: 4, paddingHorizontal: 8 }
+        : { paddingVertical: t.isCompact ? 4 : 8, paddingHorizontal: 0 };
+    }
+    if (s === "large") {
+      return isCard()
+        ? { paddingVertical: 11, paddingHorizontal: 16 }
+        : { paddingVertical: t.isCompact ? 8 : 16, paddingHorizontal: 0 };
+    }
+    return isCard()
+      ? { paddingVertical: t.isCompact ? 6.5 : 8, paddingHorizontal: t.isCompact ? 8 : 16 }
+      : { paddingVertical: t.isCompact ? 8 : 12, paddingHorizontal: 0 };
   };
 
   const tabFontSize = () => (size() === "large" ? token().fontSizeLG : token().fontSize);
 
-  const gutter = () => props.tabBarGutter ?? (isCard() ? 2 : 28);
+  const gutter = () => props.tabBarGutter ?? (isCard() ? 2 : isVertical() ? 16 : 32);
 
   const extraLeft = () => {
     const extra = props.tabBarExtraContent;
@@ -171,15 +124,20 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
     const targetOffset = startBase + alignOffset;
 
     inkSize.set(Math.max(0, len));
-    if (!hasAnimatedOnce) {
+    if (!hasAnimatedOnce || token().motion === false) {
       inkOffset.set(targetOffset);
+      lastInkOffset = targetOffset;
       hasAnimatedOnce = true;
-    } else {
-      Animated.timing(inkOffset, {
+    } else if (lastInkOffset === undefined || Math.abs(lastInkOffset - targetOffset) > 0.5) {
+      lastInkOffset = targetOffset;
+      activeInkAnim?.stop();
+      const anim = Animated.timing(inkOffset, {
         toValue: targetOffset,
-        duration: 240,
-        easing: Easing.bezier(0.645, 0.045, 0.355, 1),
-      }).start();
+        duration: 300,
+        easing: EASE_IN_OUT,
+      });
+      activeInkAnim = anim;
+      anim.start();
     }
   });
 
@@ -208,8 +166,11 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
           width: 2,
           height: inkSize(),
           backgroundColor: token().colorPrimary,
-          borderRadius: 1,
+          borderRadius: 0,
           transform: [{ translateY: inkOffset }],
+          transitionProperty: "all",
+          transitionDuration: 300,
+          transitionTimingFunction: "cubic-bezier(0.645, 0.045, 0.355, 1)",
         };
       }
       return {
@@ -219,8 +180,11 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
         height: 2,
         width: inkSize(),
         backgroundColor: token().colorPrimary,
-        borderRadius: 1,
+        borderRadius: 0,
         transform: [{ translateX: inkOffset }],
+        transitionProperty: "all",
+        transitionDuration: 300,
+        transitionTimingFunction: "cubic-bezier(0.645, 0.045, 0.355, 1)",
       };
     };
 
@@ -248,30 +212,41 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
             };
             const labelStyle = (): TextStyle => ({
               fontSize: tabFontSize(),
-              fontWeight: isActive() ? "500" : "400",
+              lineHeight: size() === "large" ? 24 : 22,
+              fontWeight: "400",
               color: fgColor(),
+              transitionProperty: "color",
+              transitionDuration: 200,
             });
 
             const cardStyle: () => ViewStyle = () => {
               if (!isCard()) return {};
               const activeBg = token().colorBgContainer;
               const inactiveBg = token().colorFillAlter;
+              const r = size() === "small" ? token().borderRadius : token().borderRadiusLG;
+              const cardH =
+                size() === "small"
+                  ? token().controlHeightSM + (token().isCompact ? 7 : 8)
+                  : size() === "large"
+                    ? token().controlHeightLG + 8
+                    : token().controlHeight + (token().isCompact ? 7 : 8);
               return {
+                minHeight: cardH,
                 backgroundColor: isActive() ? activeBg : inactiveBg,
                 borderWidth: 1,
                 borderColor: token().colorBorderSecondary,
-                borderBottomWidth: 1,
-                borderTopWidth: 1,
+                borderBottomWidth: placement() === "top" && isActive() ? 0 : 1,
+                borderTopWidth: placement() === "bottom" && isActive() ? 0 : 1,
                 borderBottomColor:
                   placement() === "top" && isActive() ? activeBg : token().colorBorderSecondary,
                 borderTopColor:
                   placement() === "bottom" && isActive() ? activeBg : token().colorBorderSecondary,
-                marginBottom: placement() === "top" && isActive() ? -1 : 0,
-                marginTop: placement() === "bottom" && isActive() ? -1 : 0,
-                borderTopLeftRadius: placement() !== "bottom" ? token().borderRadiusLG : 0,
-                borderTopRightRadius: placement() !== "bottom" ? token().borderRadiusLG : 0,
-                borderBottomLeftRadius: placement() === "bottom" ? token().borderRadiusLG : 0,
-                borderBottomRightRadius: placement() === "bottom" ? token().borderRadiusLG : 0,
+                borderTopLeftRadius: placement() !== "bottom" ? r : 0,
+                borderTopRightRadius: placement() !== "bottom" ? r : 0,
+                borderBottomLeftRadius: placement() === "bottom" ? r : 0,
+                borderBottomRightRadius: placement() === "bottom" ? r : 0,
+                transitionProperty: "all",
+                transitionDuration: 200,
               };
             };
 
@@ -307,7 +282,7 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
                     cursor: isDis() ? undefined : "pointer",
                   },
                   tabPadding(),
-                  isVertical() ? { paddingHorizontal: 16, paddingVertical: 8 } : undefined,
+                  isVertical() ? { paddingHorizontal: 24, paddingVertical: 8 } : undefined,
                   cardStyle(),
                   semantic().styles.item,
                   tab().style,
@@ -331,10 +306,10 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
                     }}
                     style={mergeStyles(
                       {
-                        marginLeft: 2,
+                        marginLeft: 8,
+                        marginRight: -4,
                         alignItems: "center",
                         justifyContent: "center",
-                        opacity: 0.65,
                         cursor: "pointer",
                       },
                       semantic().styles.remove,
@@ -342,7 +317,7 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
                   >
                     <If
                       when={tab().closeIcon !== undefined || props.removeIcon !== undefined}
-                      else={<Icon name="close" size={11} color={token().colorTextSecondary} />}
+                      else={<CloseIcon size={12} color={token().colorIcon} />}
                     >
                       {renderNode(tab().closeIcon ?? props.removeIcon)}
                     </If>
@@ -360,27 +335,32 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
             hoverStyle={{ backgroundColor: token().colorFillTertiary }}
             style={{
               alignSelf: "stretch",
-              minWidth: size() === "small" ? 28 : size() === "large" ? 40 : 34,
+              minWidth:
+                size() === "small"
+                  ? token().controlHeightSM + 8
+                  : size() === "large"
+                    ? token().controlHeightLG + 8
+                    : token().controlHeight + 8,
               minHeight:
                 size() === "small"
-                  ? token().controlHeightSM
+                  ? token().controlHeightSM + 8
                   : size() === "large"
-                    ? token().controlHeightLG
-                    : token().controlHeight,
-              paddingHorizontal: size() === "small" ? 8 : size() === "large" ? 12 : 10,
+                    ? token().controlHeightLG + 8
+                    : token().controlHeight + 8,
+              paddingHorizontal: 8,
               alignItems: "center",
               justifyContent: "center",
-              borderTopLeftRadius: placement() !== "bottom" ? token().borderRadiusLG : 0,
-              borderTopRightRadius: placement() !== "bottom" ? token().borderRadiusLG : 0,
-              borderBottomLeftRadius: placement() === "bottom" ? token().borderRadiusLG : 0,
-              borderBottomRightRadius: placement() === "bottom" ? token().borderRadiusLG : 0,
+              borderTopLeftRadius: placement() !== "bottom" ? (size() === "small" ? token().borderRadius : token().borderRadiusLG) : 0,
+              borderTopRightRadius: placement() !== "bottom" ? (size() === "small" ? token().borderRadius : token().borderRadiusLG) : 0,
+              borderBottomLeftRadius: placement() === "bottom" ? (size() === "small" ? token().borderRadius : token().borderRadiusLG) : 0,
+              borderBottomRightRadius: placement() === "bottom" ? (size() === "small" ? token().borderRadius : token().borderRadiusLG) : 0,
               borderWidth: 1,
               borderColor: token().colorBorderSecondary,
               backgroundColor: token().colorBgContainer,
               cursor: "pointer",
             }}
           >
-            <If when={props.addIcon !== undefined} else={<Icon name="plus" size={13} color={token().colorText} />}>
+            <If when={props.addIcon !== undefined} else={<PlusIcon size={13} color={token().colorText} />}>
               {renderNode(props.addIcon)}
             </If>
           </View>
@@ -438,7 +418,22 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
   };
 
   const renderBody = () => (
-    <View class={semantic().classes.body} style={mergeStyles({ flex: 1 }, semantic().styles.body)}>
+    <View
+      class={semantic().classes.body}
+      style={mergeStyles(
+        {
+          flex: 1,
+          paddingLeft: placement() === "left" ? 24 : 0,
+          paddingRight: placement() === "right" ? 24 : 0,
+          borderLeftWidth: placement() === "left" ? 1 : 0,
+          borderRightWidth: placement() === "right" ? 1 : 0,
+          borderColor: token().colorBorder,
+          marginLeft: placement() === "left" ? -1 : 0,
+          marginRight: placement() === "right" ? -1 : 0,
+        },
+        semantic().styles.body,
+      )}
+    >
       <If when={items().length > 0} else={props.children}>
         <Each of={items()} key={(it) => it.key}>
           {(tab) => {

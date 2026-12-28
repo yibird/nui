@@ -1,93 +1,17 @@
-import { Animated, cleanup, computed, context, createAnimatedValue, Easing, effect, signal, View } from "nsh";
+import { Animated, cleanup, computed, context, createAnimatedValue, effect, signal, View } from "nsh";
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import { useMergedState } from "../_hooks";
+import { EASE_IN_OUT } from "../_utils/motion";
 import { genUid, renderNode } from "../_utils/render";
-import {
-  resolveSemantic,
-  type SemanticClassNames,
-  type SemanticClassNamesType,
-  type SemanticStyles,
-  type SemanticStylesType,
-} from "../_utils/semantic";
+import { resolveSemantic, type SemanticClassNames, type SemanticStyles } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
-import { normalizeSize, useConfig, type SizeType } from "../config-provider";
-import { Icon } from "../icon";
+import { normalizeSize, useConfig } from "../config-provider";
+import { RightIcon } from "../_icons";
+import type { CollapsibleType, ExpandIconPlacement, CollapseSemanticName, CollapsePanelInfo, CollapseProps, CollapsePanelProps } from "./types";
 
-export type CollapsibleType = "header" | "icon" | "disabled";
-export type ExpandIconPlacement = "start" | "end";
-
-export type CollapseSemanticName = "root" | "header" | "title" | "body" | "icon";
-
-export interface CollapsePanelInfo {
-  isActive?: boolean;
-  header?: JSX.Element;
-  showArrow?: boolean;
-  forceRender?: boolean;
-  extra?: JSX.Element;
-  collapsible?: CollapsibleType;
-}
-
-export interface CollapseItemType {
-  key?: string | number;
-  label?: JSX.Element;
-  children?: JSX.Element;
-  content?: JSX.Element;
-  extra?: JSX.Element;
-  showArrow?: boolean;
-  collapsible?: CollapsibleType;
-  forceRender?: boolean;
-  headerClass?: string;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: Partial<SemanticClassNames<CollapseSemanticName>>;
-  styles?: Partial<SemanticStyles<CollapseSemanticName>>;
-}
-
-export interface CollapseProps {
-  activeKey?: Array<string | number> | string | number;
-  defaultActiveKey?: Array<string | number> | string | number;
-  accordion?: boolean;
-  destroyOnHidden?: boolean;
-  bordered?: boolean;
-  ghost?: boolean;
-  collapsible?: CollapsibleType;
-  expandIcon?: (panelProps: CollapsePanelInfo) => JSX.Element;
-  expandIconPlacement?: ExpandIconPlacement;
-  /** @deprecated Alias for `expandIconPlacement` */
-  expandIconPosition?: ExpandIconPlacement;
-  size?: SizeType;
-  items?: CollapseItemType[];
-  labelRender?: (params: { item: CollapseItemType; index: number }) => JSX.Element;
-  contentRender?: (params: { item: CollapseItemType; index: number }) => JSX.Element;
-  onChange?: (keys: string[]) => void;
-  classes?: SemanticClassNamesType<CollapseProps, CollapseSemanticName>;
-  styles?: SemanticStylesType<CollapseProps, CollapseSemanticName>;
-  prefixCls?: string;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  children?: JSX.Element;
-}
-
-export interface CollapsePanelProps {
-  key?: string | number;
-  panelKey?: string | number;
-  itemKey?: string | number;
-  id?: string;
-  header?: JSX.Element;
-  showArrow?: boolean;
-  forceRender?: boolean;
-  extra?: JSX.Element;
-  collapsible?: CollapsibleType;
-  classes?: Partial<SemanticClassNames<CollapseSemanticName>>;
-  styles?: Partial<SemanticStyles<CollapseSemanticName>>;
-  prefixCls?: string;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-  children?: JSX.Element;
-}
+export type { CollapsibleType, ExpandIconPlacement, CollapseSemanticName, CollapsePanelInfo, CollapseItemType, CollapseProps, CollapsePanelProps } from "./types";
 
 interface CollapseContextValue {
   isActive: (key: string) => boolean;
@@ -150,23 +74,107 @@ function CollapseItemView(props: {
   const showArrow = () => props.showArrow !== false;
   const iconPlacement = () => ctx.expandIconPlacement();
 
+  const hasOpened = signal(active());
+  const bodyVisible = signal(active());
   const rotateAnim = createAnimatedValue(active() ? 90 : 0);
   const contentOpacity = createAnimatedValue(active() ? 1 : 0);
+  const contentSlideY = createAnimatedValue(active() ? 0 : -6);
+  let animGen = 0;
+  let activeAnim: { stop: () => void } | null = null;
+
+  cleanup(() => {
+    animGen += 1;
+    activeAnim?.stop();
+    activeAnim = null;
+  });
 
   effect(() => {
     const open = active();
-    const ease = Easing.bezier(0.645, 0.045, 0.355, 1);
-    Animated.timing(rotateAnim, { toValue: open ? 90 : 0, duration: 200, easing: ease }).start();
-    Animated.timing(contentOpacity, { toValue: open ? 1 : 0, duration: 200, easing: ease }).start();
+    const gen = ++animGen;
+    activeAnim?.stop();
+    const useMotion = token().motion !== false;
+    if (open) {
+      hasOpened.set(true);
+      bodyVisible.set(true);
+      if (!useMotion) {
+        rotateAnim.set(90);
+        contentOpacity.set(1);
+        contentSlideY.set(0);
+        activeAnim = null;
+        return;
+      }
+      const anim = Animated.parallel([
+        Animated.timing(rotateAnim, { toValue: 90, duration: 300, easing: EASE_IN_OUT }),
+        Animated.timing(contentOpacity, { toValue: 1, duration: 200, easing: EASE_IN_OUT }),
+        Animated.timing(contentSlideY, { toValue: 0, duration: 200, easing: EASE_IN_OUT }),
+      ]);
+      activeAnim = anim;
+      anim.start();
+    } else {
+      if (!useMotion) {
+        rotateAnim.set(0);
+        contentOpacity.set(0);
+        contentSlideY.set(-6);
+        activeAnim = null;
+        bodyVisible.set(false);
+        return;
+      }
+      const anim = Animated.parallel([
+        Animated.timing(rotateAnim, { toValue: 0, duration: 300, easing: EASE_IN_OUT }),
+        Animated.timing(contentOpacity, { toValue: 0, duration: 200, easing: EASE_IN_OUT }),
+        Animated.timing(contentSlideY, { toValue: -6, duration: 200, easing: EASE_IN_OUT }),
+      ]);
+      activeAnim = anim;
+      anim.start(({ finished }) => {
+        if (finished && gen === animGen && !active()) {
+          activeAnim = null;
+          bodyVisible.set(false);
+        }
+      });
+    }
   });
 
-  const padV = () => {
+  const headerPad = () => {
+    const t = token();
     const s = ctx.size();
-    return s === "small" ? 8 : s === "large" ? 16 : 12;
+    const g = ctx.ghost();
+    if (s === "small") {
+      return {
+        paddingVertical: t.paddingXS,
+        paddingLeft: g ? 0 : iconPlacement() === "start" && showArrow() ? t.paddingXS : t.paddingSM,
+        paddingRight: g ? 0 : t.paddingSM,
+      };
+    }
+    if (s === "large") {
+      return {
+        paddingVertical: t.padding,
+        paddingLeft: g ? 0 : iconPlacement() === "start" && showArrow() ? t.padding : t.paddingLG,
+        paddingRight: g ? 0 : t.paddingLG,
+      };
+    }
+    return {
+      paddingVertical: t.paddingSM,
+      paddingLeft: g ? 0 : t.padding,
+      paddingRight: g ? 0 : t.padding,
+    };
   };
-  const padH = () => {
+  const bodyPad = () => {
+    const t = token();
     const s = ctx.size();
-    return ctx.ghost() ? 0 : s === "small" ? 12 : s === "large" ? 20 : 16;
+    if (ctx.ghost()) return { paddingVertical: t.paddingSM, paddingHorizontal: 0 };
+    if (!ctx.bordered()) {
+      const h = s === "small" ? t.paddingSM : s === "large" ? t.paddingLG : t.padding;
+      const b = s === "small" ? t.paddingSM : t.isCompact ? t.padding : h;
+      return { paddingTop: t.paddingXXS, paddingBottom: b, paddingHorizontal: h };
+    }
+    if (s === "small") return { paddingVertical: t.paddingSM, paddingHorizontal: t.paddingSM };
+    if (s === "large") return { paddingVertical: t.paddingLG, paddingHorizontal: t.paddingLG };
+    return { paddingVertical: t.padding, paddingHorizontal: t.isCompact ? t.paddingLG : t.padding };
+  };
+  const iconExtraStart = () => {
+    if (iconPlacement() !== "start" || ctx.ghost()) return 0;
+    const s = ctx.size();
+    return s === "small" ? 4 : s === "large" ? 8 : 0;
   };
 
   const handleHeaderPress = () => {
@@ -199,11 +207,7 @@ function CollapseItemView(props: {
           transform: [{ rotate: rotateAnim.interpolate({ inputRange: [0, 90], outputRange: ["0deg", "90deg"] }) }],
         }}
       >
-        <Icon
-          name="right"
-          size={12}
-          color={isDisabled() ? token().colorTextDisabled : token().colorTextSecondary}
-        />
+        <RightIcon size={12} color={isDisabled() ? token().colorTextDisabled : token().colorTextSecondary} />
       </View>
     );
 
@@ -215,10 +219,11 @@ function CollapseItemView(props: {
           class={cx(ctx.classes().icon, props.classes?.icon)}
           style={mergeStyles(
             {
+              height: ctx.size() === "large" ? 24 : 22,
               alignItems: "center",
               justifyContent: "center",
-              marginRight: iconPlacement() === "start" ? 10 : 0,
-              marginLeft: iconPlacement() === "end" ? 10 : 0,
+              marginRight: iconPlacement() === "start" ? 12 : 0,
+              marginLeft: iconPlacement() === "end" ? 12 : iconExtraStart(),
               cursor: isDisabled() ? "not-allowed" : "pointer",
             },
             ctx.styles().icon,
@@ -235,10 +240,11 @@ function CollapseItemView(props: {
         class={cx(ctx.classes().icon, props.classes?.icon)}
         style={mergeStyles(
           {
+            height: ctx.size() === "large" ? 24 : 22,
             alignItems: "center",
             justifyContent: "center",
-            marginRight: iconPlacement() === "start" ? 10 : 0,
-            marginLeft: iconPlacement() === "end" ? 10 : 0,
+            marginRight: iconPlacement() === "start" ? 12 : 0,
+            marginLeft: iconPlacement() === "end" ? 12 : iconExtraStart(),
           },
           ctx.styles().icon,
           props.styles?.icon,
@@ -250,9 +256,9 @@ function CollapseItemView(props: {
   };
 
   const shouldRenderBody = computed(() => {
-    if (active()) return true;
+    if (bodyVisible() || active()) return true;
     if (props.forceRender) return true;
-    return false;
+    return !ctx.destroyOnHidden() && hasOpened();
   });
 
   return (
@@ -277,12 +283,12 @@ function CollapseItemView(props: {
         style={mergeStyles(
           {
             flexDirection: "row",
-            alignItems: "center",
-            paddingVertical: padV(),
-            paddingHorizontal: padH(),
+            alignItems: "flex-start",
+            ...headerPad(),
             cursor: isDisabled() ? "not-allowed" : isIconOnly() ? "default" : "pointer",
-            opacity: isDisabled() ? 0.55 : 1,
             backgroundColor: ctx.ghost() || !ctx.bordered() ? "transparent" : token().colorFillAlter,
+            transitionProperty: "background-color",
+            transitionDuration: 300,
           },
           ctx.styles().header,
           props.styles?.header,
@@ -315,14 +321,14 @@ function CollapseItemView(props: {
           class={cx(ctx.classes().body, props.classes?.body)}
           style={mergeStyles(
             {
-              display: active() ? "flex" : "none",
+              display: bodyVisible() ? "flex" : "none",
               flexDirection: "column",
-              paddingVertical: padV(),
-              paddingHorizontal: padH(),
-              backgroundColor: ctx.ghost() ? "transparent" : token().colorBgContainer,
+              ...bodyPad(),
+              backgroundColor: ctx.ghost() || !ctx.bordered() ? "transparent" : token().colorBgContainer,
               borderTopWidth: ctx.ghost() || !ctx.bordered() ? 0 : 1,
-              borderTopColor: token().colorBorderSecondary,
+              borderTopColor: token().colorBorder,
               opacity: contentOpacity,
+              transform: [{ translateY: contentSlideY }],
             },
             ctx.styles().body,
             props.styles?.body,
@@ -402,8 +408,10 @@ function CollapseBase(props: CollapseProps): JSX.Element {
     return idx === -1 || idx === 0;
   };
 
+  const activeKeySet = computed(() => new Set(activeKeys()));
+
   const ctxValue: CollapseContextValue = {
-    isActive: (key) => activeKeys().includes(key),
+    isActive: (key) => activeKeySet().has(key),
     toggle: (key) => {
       const cur = activeKeys();
       const exists = cur.includes(key);

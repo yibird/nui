@@ -1,73 +1,18 @@
 import { Input as BaseInput } from "nsh/base";
-import { Scroll, Text, View, computed, signal } from "nsh";
-import type { Bounds, InputRef, InputStyle, JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
+import { Scroll, Text, View, cleanup, computed, signal } from "nsh";
+import type { Bounds, InputRef, InputStyle, JSX, StyleProp, ViewRef } from "nsh";
 import { useMergedState } from "../_hooks";
-import { PopupOverlay } from "../_internal";
+import { getControlFrameStyle, PopupOverlay, resolveControlFontSize, resolveControlHeight, resolveControlRadius, resolveControlStatus, resolveControlVariant } from "../_internal";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
-import { cx, mergeStyles } from "../_utils/style";
+import { resolveSemantic } from "../_utils/semantic";
+import { cx, escapeRegExp, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
-import { normalizeSize, useConfig, useLocale, type SizeType, type VariantType } from "../config-provider";
+import { normalizeSize, useConfig, useLocale, type VariantType } from "../config-provider";
 import { useFormItemInputContext, type ValidateStatus } from "../form/context";
-import { Icon } from "../icon";
+import { CloseCircleFilledIcon, LoadingIcon } from "../_icons";
+import type { MentionsOptionProps, MentionsConfig, MentionsEntity, MentionsProps } from "./types";
 
-export interface MentionsOptionProps {
-  value: string;
-  label?: JSX.Element;
-  content?: JSX.Element;
-  disabled?: boolean;
-  key?: string | number;
-  [k: string]: unknown;
-}
-
-export interface MentionsConfig {
-  prefix?: string | string[];
-  split?: string;
-}
-
-export interface MentionsEntity {
-  prefix: string;
-  value: string;
-}
-
-export type MentionSemanticName = "root" | "textarea" | "popup" | "suffix";
-
-export interface MentionsProps {
-  options?: MentionsOptionProps[];
-  prefix?: string | string[];
-  split?: string;
-  value?: string;
-  defaultValue?: string;
-  placeholder?: string;
-  rows?: number;
-  autoSize?: boolean | { minRows?: number; maxRows?: number };
-  allowClear?: boolean | { clearIcon?: JSX.Element };
-  disabled?: boolean;
-  readonly?: boolean;
-  loading?: boolean;
-  size?: SizeType;
-  variant?: VariantType;
-  /** @deprecated Use `variant` instead. */
-  bordered?: boolean;
-  status?: "" | "error" | "warning" | ValidateStatus;
-  placement?: "top" | "bottom";
-  notFoundContent?: JSX.Element;
-  filterOption?: false | ((input: string, option: MentionsOptionProps) => boolean);
-  labelRender?: (ctx: { option: MentionsOptionProps; index: number }) => JSX.Element;
-  popupRender?: (menu: JSX.Element) => JSX.Element;
-  rootClass?: string;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<MentionsProps, MentionSemanticName>;
-  styles?: SemanticStylesType<MentionsProps, MentionSemanticName, ViewStyle>;
-  onChange?: (value: string) => void;
-  onSelect?: (option: MentionsOptionProps, prefix: string) => void;
-  onSearch?: (text: string, prefix: string) => void;
-  onFocus?: () => void;
-  onBlur?: () => void;
-  onClear?: () => void;
-  children?: JSX.Element;
-}
+export type { MentionsOptionProps, MentionsConfig, MentionsEntity, MentionSemanticName, MentionsProps } from "./types";
 
 function getPrefixes(prefix?: string | string[]): string[] {
   if (!prefix) return ["@"];
@@ -104,8 +49,8 @@ export function getMentions(value: string, config?: MentionsConfig): MentionsEnt
   const split = config?.split ?? " ";
   const result: MentionsEntity[] = [];
   if (!value) return result;
-  const escaped = prefixes.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
-  const splitEsc = split ? split.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : "\\s";
+  const escaped = prefixes.map(escapeRegExp).join("|");
+  const splitEsc = split ? escapeRegExp(split) : "\\s";
   const re = new RegExp(`(?:^|\\s|${splitEsc})(${escaped})([^\\s${splitEsc}]+)`, "g");
   let match: RegExpExecArray | null;
   while ((match = re.exec(value)) !== null) {
@@ -130,12 +75,8 @@ function MentionsComponent(props: MentionsProps): JSX.Element {
   const split = () => props.split ?? " ";
   const mergedSize = () => normalizeSize(props.size ?? config.componentSize());
   const mergedDisabled = () => Boolean(props.disabled ?? config.componentDisabled());
-  const mergedVariant = (): VariantType => {
-    if (props.variant) return props.variant;
-    if (props.bordered === false) return "borderless";
-    return config.variant() ?? "outlined";
-  };
-  const mergedStatus = (): ValidateStatus => (props.status ? props.status : formCtx.status());
+  const mergedVariant = () => resolveControlVariant(props.variant, props.bordered, config.variant());
+  const mergedStatus = (): ValidateStatus => resolveControlStatus(props.status, formCtx.status());
 
   const isFormBound = () => formCtx.isFormItemInput() && Boolean(formCtx.name?.());
   const [mergedValue, setMergedValue] = useMergedState<string>("", {
@@ -160,6 +101,15 @@ function MentionsComponent(props: MentionsProps): JSX.Element {
   const triggerStart = signal(-1);
   let containerRef: ViewRef | null = null;
   let inputRef: InputRef | null = null;
+  let blurTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const clearBlurTimer = () => {
+    if (blurTimer !== undefined) {
+      clearTimeout(blurTimer);
+      blurTimer = undefined;
+    }
+  };
+  cleanup(clearBlurTimer);
 
   const filteredOptions = computed<MentionsOptionProps[]>(() => {
     const list = props.options ?? [];
@@ -217,31 +167,20 @@ function MentionsComponent(props: MentionsProps): JSX.Element {
     if (typeof props.autoSize === "object" && props.autoSize.minRows) return props.autoSize.minRows;
     return 1;
   };
-  const minHeight = () => {
-    const baseLine = mergedSize() === "small" ? 24 : mergedSize() === "large" ? 40 : 32;
-    return Math.max(baseLine, rows() * 22 + 10);
+  const maxRowsHeight = () => {
+    if (typeof props.autoSize === "object" && props.autoSize.maxRows) {
+      return Math.max(minHeight(), props.autoSize.maxRows * 22 + 10);
+    }
+    return undefined;
   };
-  const fontSize = () => (mergedSize() === "large" ? token().fontSizeLG : token().fontSize);
+  const minHeight = () => {
+    const baseLine = resolveControlHeight(mergedSize(), token());
+    return rows() > 1 ? Math.max(baseLine, rows() * 22 + 10) : baseLine;
+  };
+  const controlRadius = () => resolveControlRadius(mergedSize(), mergedVariant(), token());
+  const fontSize = () => resolveControlFontSize(mergedSize(), token());
 
   const canClear = () => Boolean(props.allowClear && !mergedDisabled() && mergedValue().length > 0);
-
-  const borderColor = () => {
-    const st = mergedStatus();
-    if (mergedVariant() === "borderless") return "transparent";
-    if (st === "error") return token().colorError;
-    if (st === "warning") return token().colorWarning;
-    if (focused()) return token().colorPrimary;
-    if (hovered() && !mergedDisabled()) return token().colorPrimaryHover;
-    if (mergedVariant() === "filled") return "transparent";
-    return token().colorBorder;
-  };
-
-  const bgColor = () => {
-    if (mergedDisabled()) return token().colorBgContainerDisabled;
-    if (mergedVariant() === "filled") return hovered() ? token().colorFillSecondary : token().colorFillTertiary;
-    if (mergedVariant() === "borderless" || mergedVariant() === "underlined") return "transparent";
-    return token().colorBgContainer;
-  };
 
   const popupAnchor = () => {
     const cb = caretBounds();
@@ -257,14 +196,12 @@ function MentionsComponent(props: MentionsProps): JSX.Element {
         class={semantic().classes.popup}
         style={mergeStyles(
           {
-            minWidth: 160,
-            maxHeight: 216,
+            minWidth: 108,
+            maxHeight: 258,
+            padding: 4,
             backgroundColor: token().colorBgElevated,
             borderRadius: token().borderRadiusLG,
             boxShadow: token().boxShadowSecondary,
-            borderWidth: 1,
-            borderStyle: "solid",
-            borderColor: token().colorBorderSecondary,
             overflow: "hidden",
           },
           semantic().styles.popup,
@@ -274,12 +211,12 @@ function MentionsComponent(props: MentionsProps): JSX.Element {
           when={!props.loading}
           else={
             <View style={{ padding: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }}>
-              <Icon name="loading" size={14} color={token().colorPrimary} spin />
+              <LoadingIcon size={14} color={token().colorPrimary} spin />
               <Text style={{ fontSize: token().fontSizeSM, color: token().colorTextSecondary }}>Loading...</Text>
             </View>
           }
         >
-          <Scroll style={{ maxHeight: 216, paddingVertical: 4 }}>
+          <Scroll style={{ maxHeight: 250 }}>
             <If
               when={filteredOptions().length > 0}
               else={
@@ -300,18 +237,26 @@ function MentionsComponent(props: MentionsProps): JSX.Element {
                     onPress={() => handleSelectOption(opt())}
                     hoverStyle={opt().disabled ? undefined : { backgroundColor: token().controlItemBgHover }}
                     style={{
+                      minWidth: 100,
                       paddingHorizontal: 12,
-                      paddingVertical: 6,
-                      minHeight: 32,
+                      paddingVertical: 5,
+                      minHeight: token().controlHeight,
+                      borderRadius: token().borderRadius,
                       justifyContent: "center",
-                      opacity: opt().disabled ? 0.5 : 1,
                       cursor: opt().disabled ? "not-allowed" : "pointer",
+                      transitionProperty: "background-color",
+                      transitionDuration: 300,
                     }}
                   >
                     {props.labelRender
-                      ? renderNode(props.labelRender({ option: opt(), index: idx() }), { fontSize: token().fontSize, color: token().colorText })
+                      ? renderNode(props.labelRender({ option: opt(), index: idx() }), {
+                          fontSize: token().fontSize,
+                          lineHeight: 22,
+                          color: opt().disabled ? token().colorTextDisabled : token().colorText,
+                        })
                       : renderNode(opt().label ?? opt().content ?? opt().value, {
                           fontSize: token().fontSize,
+                          lineHeight: 22,
                           color: opt().disabled ? token().colorTextDisabled : token().colorText,
                         })}
                   </View>
@@ -338,14 +283,11 @@ function MentionsComponent(props: MentionsProps): JSX.Element {
           flexDirection: "row",
           alignItems: rows() > 1 ? "flex-start" : "center",
           minHeight: minHeight(),
-          borderRadius: mergedVariant() === "underlined" ? 0 : token().borderRadius,
-          backgroundColor: bgColor(),
-          borderWidth: mergedVariant() === "underlined" ? 0 : 1,
-          borderBottomWidth: mergedVariant() === "borderless" ? 0 : 1,
-          borderStyle: "solid",
-          borderColor: borderColor(),
           position: "relative",
+          transitionProperty: "all",
+          transitionDuration: 200,
         },
+        getControlFrameStyle(token(), mergedVariant(), mergedStatus(), focused(), hovered(), mergedDisabled(), controlRadius()),
         props.style,
         semantic().styles.root,
       )}
@@ -361,6 +303,7 @@ function MentionsComponent(props: MentionsProps): JSX.Element {
         disabled={mergedDisabled()}
         readonly={props.readonly}
         onFocus={() => {
+          clearBlurTimer();
           focused.set(true);
           props.onFocus?.();
         }}
@@ -368,7 +311,11 @@ function MentionsComponent(props: MentionsProps): JSX.Element {
           focused.set(false);
           props.onBlur?.();
           formCtx.onFieldBlur?.();
-          setTimeout(() => measuring.set(false), 120);
+          clearBlurTimer();
+          blurTimer = setTimeout(() => {
+            blurTimer = undefined;
+            measuring.set(false);
+          }, 120);
         }}
         onSelectionChange={(e) => {
           cursorPos.set(e.end);
@@ -390,9 +337,10 @@ function MentionsComponent(props: MentionsProps): JSX.Element {
         style={mergeStyles(
           {
             flex: 1,
-            minHeight: minHeight(),
-            paddingHorizontal: 11,
-            paddingVertical: rows() > 1 ? 6 : 4,
+            minHeight: minHeight() - 2,
+            maxHeight: maxRowsHeight(),
+            paddingHorizontal: mergedSize() === "small" ? 7 : 11,
+            paddingVertical: rows() > 1 ? 6 : mergedSize() === "small" ? 0 : mergedSize() === "large" ? 7 : 4,
             fontSize: fontSize(),
             color: mergedDisabled() ? token().colorTextDisabled : token().colorText,
             backgroundColor: "transparent",
@@ -404,6 +352,7 @@ function MentionsComponent(props: MentionsProps): JSX.Element {
       <If when={canClear()}>
         <View
           class={semantic().classes.suffix}
+          accessibilityLabel="Clear"
           onPress={() => {
             setMergedValue("");
             props.onChange?.("");
@@ -412,12 +361,12 @@ function MentionsComponent(props: MentionsProps): JSX.Element {
             measuring.set(false);
           }}
           style={mergeStyles(
-            { paddingRight: 8, paddingTop: rows() > 1 ? 8 : 0, cursor: "pointer" },
+            { paddingRight: mergedSize() === "small" ? 7 : 11, paddingTop: rows() > 1 ? 8 : 0, cursor: "pointer" },
             semantic().styles.suffix,
           )}
         >
           {(typeof props.allowClear === "object" && props.allowClear.clearIcon) || (
-            <Icon name="close-circle-filled" size={14} color={token().colorTextQuaternary} />
+            <CloseCircleFilledIcon size={12} color={token().colorTextQuaternary} />
           )}
         </View>
       </If>
@@ -426,6 +375,8 @@ function MentionsComponent(props: MentionsProps): JSX.Element {
         open={measuring()}
         anchor={popupAnchor()}
         placement={props.placement === "top" ? "topLeft" : "bottomLeft"}
+        motion="slide"
+        duration={200}
         onPressOutside={() => measuring.set(false)}
         onCancel={() => measuring.set(false)}
       >

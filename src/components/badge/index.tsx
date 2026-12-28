@@ -1,59 +1,17 @@
-import { computed, Image, Text, View } from "nsh";
-import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
+import { Animated, cleanup, computed, createAnimatedValue, Easing, effect, Image, signal, Text, untracked, View } from "nsh";
+import type { JSX } from "nsh";
 import { ANTD_PRESET_COLOR_HEX, type AntdPresetColorKey } from "../_utils/color";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles, toNumber } from "../_utils/style";
 import { darkenHex, useToken } from "../../theme";
+import type { BadgeStatus, BadgeProps, RibbonPlacement, BadgeRibbonProps } from "./types";
 
-export type BadgeStatus = "success" | "processing" | "default" | "error" | "warning";
+export type { BadgeStatus, BadgeSemanticName, BadgeProps, BadgeRef, RibbonPlacement, RibbonSemanticName, BadgeRibbonProps, RibbonProps, BadgeRibbonRef } from "./types";
 
-export type BadgeSemanticName = "root" | "indicator";
-
-export interface BadgeProps {
-  count?: JSX.Element;
-  showZero?: boolean;
-  overflowCount?: number;
-  dot?: boolean;
-  scrollNumberPrefixCls?: string;
-  status?: BadgeStatus;
-  color?: AntdPresetColorKey | (string & {});
-  text?: JSX.Element;
-  size?: "default" | "small" | "middle" | "medium";
-  offset?: [number | string, number | string];
-  title?: string | null | false;
-  classes?: SemanticClassNamesType<BadgeProps, BadgeSemanticName>;
-  styles?: SemanticStylesType<BadgeProps, BadgeSemanticName>;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  children?: JSX.Element;
-}
-
-export interface BadgeRef {
-  nativeElement?: ViewRef;
-}
-
-export type RibbonPlacement = "start" | "end";
-export type RibbonSemanticName = "root" | "content" | "indicator";
-
-export interface BadgeRibbonProps {
-  text?: JSX.Element;
-  color?: AntdPresetColorKey | (string & {});
-  placement?: RibbonPlacement;
-  classes?: SemanticClassNamesType<BadgeRibbonProps, RibbonSemanticName>;
-  styles?: SemanticStylesType<BadgeRibbonProps, RibbonSemanticName>;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  children?: JSX.Element;
-}
-
-export type RibbonProps = BadgeRibbonProps;
-
-export interface BadgeRibbonRef {
-  nativeElement?: ViewRef;
-}
+const BADGE_EASE_OUT_BACK = Easing.bezier(0.12, 0.4, 0.29, 1.46);
+const BADGE_SCROLL_DURATION = 300;
+const BADGE_ZOOM_DURATION = 300;
 
 function resolveBadgeColor(
   color: string | undefined,
@@ -88,6 +46,130 @@ function isCustomCountNode(count: JSX.Element): boolean {
   if (count === null || count === undefined || typeof count === "boolean") return false;
   if (typeof count === "number" || typeof count === "string") return false;
   return true;
+}
+
+function parseNumericValue(raw: JSX.Element, display: string): number | null {
+  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+  const cleaned = display.endsWith("+") ? display.slice(0, -1) : display;
+  if (cleaned.trim() !== "" && /^\-?\d+(\.\d+)?$/.test(cleaned.trim())) {
+    const n = Number(cleaned);
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
+interface ScrollAnimState {
+  id: number;
+  from: string;
+  to: string;
+  direction: 1 | -1; // 1 = increment (scroll up, new enters from bottom), -1 = decrement (scroll down, new enters from top)
+}
+
+function ScrollNumberContent(props: {
+  text: string;
+  anim: ScrollAnimState | null;
+  slotHeight: number;
+  color: string;
+}): JSX.Element {
+  return (
+    <If
+      when={Boolean(props.anim)}
+      else={
+        <Text
+          style={{
+            fontSize: 12,
+            lineHeight: props.slotHeight,
+            color: props.color,
+            fontWeight: "400",
+            fontVariant: ["tabular-nums"],
+            textAlign: "center",
+            numberOfLines: 1,
+          }}
+        >
+          {props.text}
+        </Text>
+      }
+    >
+      <Each of={props.anim ? [props.anim] : []} key={(s) => s.id}>
+        {(stateAcc) => {
+          const state = stateAcc();
+          const toChars = state.to.split("");
+          const fromChars = state.from.split("");
+          const maxLen = Math.max(toChars.length, fromChars.length);
+          const padTo = Array.from({ length: maxLen }, (_, i) => toChars[i - (maxLen - toChars.length)] ?? "");
+          const padFrom = Array.from({ length: maxLen }, (_, i) => fromChars[i - (maxLen - fromChars.length)] ?? "");
+          const h = props.slotHeight;
+
+          const ty = createAnimatedValue(0);
+          const anim = Animated.timing(ty, {
+            toValue: state.direction === 1 ? -h : h,
+            duration: BADGE_SCROLL_DURATION,
+            easing: BADGE_EASE_OUT_BACK,
+          });
+          anim.start();
+          cleanup(() => anim.stop());
+
+          const textStyle = {
+            fontSize: 12,
+            lineHeight: h,
+            height: h,
+            color: props.color,
+            fontWeight: "400" as const,
+            fontVariant: ["tabular-nums" as const],
+            textAlign: "center" as const,
+            numberOfLines: 1,
+          };
+
+          return (
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", height: h }}>
+              <Each of={padTo.map((ch, idx) => ({ key: `${state.id}-${idx}`, to: ch, from: padFrom[idx] ?? "" }))} key={(d) => d.key}>
+                {(col) => {
+                  const changed = () => col().to !== col().from;
+                  return (
+                    <View
+                      style={{
+                        position: "relative",
+                        height: h,
+                        overflow: "hidden",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <If
+                        when={changed()}
+                        else={<Text style={textStyle}>{col().to}</Text>}
+                      >
+                        <View
+                          style={{
+                            position: "relative",
+                            alignItems: "center",
+                            transform: [{ translateY: ty }],
+                          }}
+                        >
+                          <Text style={textStyle}>{col().from || " "}</Text>
+                          <Text
+                            style={{
+                              ...textStyle,
+                              position: "absolute",
+                              top: state.direction === 1 ? h : -h,
+                              left: 0,
+                              right: 0,
+                            }}
+                          >
+                            {col().to || " "}
+                          </Text>
+                        </View>
+                      </If>
+                    </View>
+                  );
+                }}
+              </Each>
+            </View>
+          );
+        }}
+      </Each>
+    </If>
+  );
 }
 
 function BadgeBase(props: BadgeProps): JSX.Element {
@@ -152,6 +234,100 @@ function BadgeBase(props: BadgeProps): JSX.Element {
     () => !hasChildren() && hasStatusOrColor() && props.count === undefined && !props.dot,
   );
 
+  // Zoom in/out animation when indicator shows/hides (matches antZoomBadgeIn / antZoomBadgeOut).
+  const initialVisible = !isHidden();
+  const renderedVisible = signal(initialVisible);
+  const zoomScale = createAnimatedValue(initialVisible ? 1 : 0);
+  const zoomOpacity = createAnimatedValue(initialVisible ? 1 : 0);
+  let lastHidden = isHidden();
+  let zoomSeq = 0;
+
+  effect(() => {
+    const hidden = isHidden();
+    if (hidden === lastHidden) return;
+    lastHidden = hidden;
+    zoomSeq += 1;
+    const seq = zoomSeq;
+
+    if (token().motion === false) {
+      renderedVisible.set(!hidden);
+      zoomScale.set(hidden ? 0 : 1);
+      zoomOpacity.set(hidden ? 0 : 1);
+      return;
+    }
+
+    if (!hidden) {
+      renderedVisible.set(true);
+      zoomScale.set(0);
+      zoomOpacity.set(0);
+      Animated.parallel([
+        Animated.timing(zoomScale, { toValue: 1, duration: BADGE_ZOOM_DURATION, easing: BADGE_EASE_OUT_BACK }),
+        Animated.timing(zoomOpacity, { toValue: 1, duration: 200, easing: Easing.out(Easing.quad) }),
+      ]).start();
+    } else {
+      Animated.parallel([
+        Animated.timing(zoomScale, { toValue: 0, duration: BADGE_ZOOM_DURATION, easing: BADGE_EASE_OUT_BACK }),
+        Animated.timing(zoomOpacity, { toValue: 0, duration: 200, easing: Easing.in(Easing.quad) }),
+      ]).start(() => {
+        if (seq === zoomSeq && untracked(isHidden)) {
+          renderedVisible.set(false);
+        }
+      });
+    }
+  });
+
+  // ScrollNumber digit animation whenever displayCount changes (matches antdv-next).
+  const scrollAnim = signal<ScrollAnimState | null>(null);
+  let lastText = displayCount();
+  let lastNum = parseNumericValue(props.count, lastText);
+  let scrollSeq = 0;
+  let scrollTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearScrollTimer = () => {
+    if (scrollTimer !== null) {
+      clearTimeout(scrollTimer);
+      scrollTimer = null;
+    }
+  };
+  cleanup(clearScrollTimer);
+
+  effect(() => {
+    const nextText = displayCount();
+    const nextNum = parseNumericValue(props.count, nextText);
+    const hidden = isHidden();
+    const isDot = Boolean(props.dot);
+    if (nextText === lastText) return;
+
+    const prevText = lastText;
+    const prevNum = lastNum;
+    lastText = nextText;
+    lastNum = nextNum;
+
+    if (hidden || isDot || token().motion === false || isCustomCountNode(props.count) || prevText === "" || nextText === "") {
+      clearScrollTimer();
+      scrollAnim.set(null);
+      return;
+    }
+
+    const direction: 1 | -1 =
+      prevNum !== null && nextNum !== null
+        ? nextNum >= prevNum
+          ? 1
+          : -1
+        : 1;
+
+    clearScrollTimer();
+    scrollSeq += 1;
+    const seq = scrollSeq;
+    scrollAnim.set({ id: seq, from: prevText, to: nextText, direction });
+    scrollTimer = setTimeout(() => {
+      scrollTimer = null;
+      if (seq === scrollSeq) {
+        scrollAnim.set(null);
+      }
+    }, BADGE_SCROLL_DURATION + 20);
+  });
+
   const renderIndicator = (): JSX.Element => {
     if (isCustomCountNode(props.count)) {
       return (
@@ -167,6 +343,10 @@ function BadgeBase(props: BadgeProps): JSX.Element {
                   zIndex: 1,
                 }
               : undefined,
+            {
+              opacity: zoomOpacity,
+              transform: [{ scale: zoomScale }],
+            },
             sem().styles.indicator,
           )}
         >
@@ -193,6 +373,8 @@ function BadgeBase(props: BadgeProps): JSX.Element {
               top: hasChildren() ? offsetY() - d / 2 : undefined,
               right: hasChildren() ? -offsetX() - d / 2 : undefined,
               zIndex: hasChildren() ? 1 : undefined,
+              opacity: zoomOpacity,
+              transform: [{ scale: zoomScale }],
             },
             sem().styles.indicator,
           )}
@@ -221,6 +403,7 @@ function BadgeBase(props: BadgeProps): JSX.Element {
     }
 
     const h = badgeHeight();
+    const slotH = hasChildren() ? h - 2 : h;
     const text = displayCount();
     const isSingle = text.length <= 1;
 
@@ -233,33 +416,31 @@ function BadgeBase(props: BadgeProps): JSX.Element {
             minWidth: h,
             height: h,
             borderRadius: h / 2,
-            paddingHorizontal: isSingle ? 0 : isSmall() ? 4 : 6,
+            paddingHorizontal: isSingle ? 0 : 8,
             backgroundColor: dotColor(),
             alignItems: "center",
             justifyContent: "center",
+            overflow: "hidden",
             borderWidth: hasChildren() ? 1 : 0,
-            borderColor: token().colorBgContainer,
+            borderColor: token().colorBorderBg,
             position: hasChildren() ? "absolute" : "relative",
             top: hasChildren() ? offsetY() - h / 2 : undefined,
             right: hasChildren() ? -offsetX() - (isSingle ? h / 2 : h * 0.65) : undefined,
             zIndex: hasChildren() ? 1 : undefined,
+            opacity: zoomOpacity,
+            transform: [{ scale: zoomScale }],
+            transitionProperty: "background-color",
+            transitionDuration: 200,
           },
           sem().styles.indicator,
         )}
       >
-        <Text
-          style={{
-            fontSize: isSmall() ? 10 : 12,
-            lineHeight: h - 2,
-            color: token().colorTextLightSolid,
-            fontWeight: "500",
-            fontVariant: ["tabular-nums"],
-            textAlign: "center",
-            numberOfLines: 1,
-          }}
-        >
-          {text}
-        </Text>
+        <ScrollNumberContent
+          text={text}
+          anim={scrollAnim()}
+          slotHeight={slotH}
+          color={token().colorTextLightSolid}
+        />
       </View>
     );
   };
@@ -327,16 +508,28 @@ function BadgeBase(props: BadgeProps): JSX.Element {
 
       <If when={!isStandaloneStatus()}>
         {props.children}
-        <If when={!isHidden()}>{renderIndicator}</If>
+        <If when={renderedVisible()}>{renderIndicator}</If>
       </If>
     </View>
   );
 }
 
+const CORNER_SVG_CACHE = new Map<string, string>();
+const CORNER_SVG_CACHE_MAX = 32;
+
 function buildCornerSvg(color: string, isStart: boolean): string {
+  const key = `${color}|${isStart ? 1 : 0}`;
+  const cached = CORNER_SVG_CACHE.get(key);
+  if (cached) return cached;
   const pts = isStart ? "0,0 8,0 8,8" : "0,0 8,0 0,8";
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><polygon points="${pts}" fill="${color}"/></svg>`;
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+  const uri = `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+  if (CORNER_SVG_CACHE.size >= CORNER_SVG_CACHE_MAX) {
+    const oldest = CORNER_SVG_CACHE.keys().next().value;
+    if (oldest !== undefined) CORNER_SVG_CACHE.delete(oldest);
+  }
+  CORNER_SVG_CACHE.set(key, uri);
+  return uri;
 }
 
 export function BadgeRibbon(props: BadgeRibbonProps): JSX.Element {
@@ -350,6 +543,8 @@ export function BadgeRibbon(props: BadgeRibbonProps): JSX.Element {
     const c = props.color;
     if (!c) return token().colorPrimary;
     if (c in ANTD_PRESET_COLOR_HEX) {
+      const dynamicColor = token()[`${c}6`];
+      if (typeof dynamicColor === "string") return dynamicColor;
       return ANTD_PRESET_COLOR_HEX[c as AntdPresetColorKey];
     }
     return c;
@@ -359,6 +554,7 @@ export function BadgeRibbon(props: BadgeRibbonProps): JSX.Element {
     const bg = bgColor();
     return bg.startsWith("#") ? darkenHex(bg, 30) : "rgba(0,0,0,0.28)";
   });
+  const cornerSvgSrc = computed(() => buildCornerSvg(cornerColor(), isStart()));
 
   return (
     <View
@@ -399,18 +595,18 @@ export function BadgeRibbon(props: BadgeRibbonProps): JSX.Element {
         >
           {() =>
             renderNode(props.text, {
-              fontSize: token().fontSizeSM,
-              lineHeight: 20,
+              fontSize: token().fontSize,
+              lineHeight: token().fontHeight,
               color: token().colorTextLightSolid,
-              fontWeight: "500",
+              fontWeight: "400",
             })
           }
         </View>
         <Image
-          src={buildCornerSvg(cornerColor(), isStart())}
+          src={cornerSvgSrc()}
           style={{
             width: 8,
-            height: 8,
+            height: 6,
             objectFit: "fill",
           }}
         />

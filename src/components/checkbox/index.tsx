@@ -1,68 +1,18 @@
-import { context, signal, View } from "nsh";
-import type { JSX, StyleProp, TextStyle, ViewStyle } from "nsh";
+import { computed, context, signal, View } from "nsh";
+import type { JSX, ViewStyle } from "nsh";
 import { useMergedState } from "../_hooks";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useConfig } from "../config-provider";
 import { useFormItemInputContext } from "../form/context";
-import { Icon } from "../icon";
+import { CheckIcon } from "../_icons";
 import { useToken } from "../../theme";
+import type { CheckedValueType, CheckboxOptionType, CheckboxGroupContextValue, CheckboxProps, CheckboxGroupProps } from "./types";
 
-export type CheckedValueType = boolean | string | number | object;
-
-export interface CheckboxChangeEvent {
-  target: {
-    checked: boolean;
-    value?: unknown;
-    name?: string;
-  };
-  checked: boolean;
-  value?: unknown;
-}
-
-export interface CheckboxOptionType {
-  label: JSX.Element;
-  value: unknown;
-  style?: StyleProp<ViewStyle>;
-  class?: string;
-  disabled?: boolean;
-  title?: string;
-  onChange?: (e: CheckboxChangeEvent) => void;
-}
-
-export interface CheckboxGroupContextValue {
-  value: () => unknown[];
-  disabled: () => boolean | undefined;
-  name: () => string | undefined;
-  toggleOption: (option: { value: unknown; disabled?: boolean }) => void;
-}
+export type { CheckedValueType, CheckboxChangeEvent, CheckboxOptionType, CheckboxGroupContextValue, CheckboxSemanticName, CheckboxProps, CheckboxGroupSemanticName, CheckboxGroupProps } from "./types";
 
 export const CheckboxGroupContext = context<CheckboxGroupContextValue | null>(null);
-
-export type CheckboxSemanticName = "root" | "icon" | "label";
-
-export interface CheckboxProps {
-  checked?: CheckedValueType;
-  defaultChecked?: CheckedValueType;
-  indeterminate?: boolean;
-  disabled?: boolean;
-  value?: unknown;
-  name?: string;
-  checkedValue?: CheckedValueType;
-  unCheckedValue?: CheckedValueType;
-  skipGroup?: boolean;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<CheckboxProps, CheckboxSemanticName>;
-  styles?: SemanticStylesType<CheckboxProps, CheckboxSemanticName, ViewStyle & TextStyle>;
-  children?: JSX.Element;
-  onChange?: (e: CheckboxChangeEvent) => void;
-  onClick?: () => void;
-  onFocus?: () => void;
-  onBlur?: () => void;
-}
 
 function CheckboxComponent(props: CheckboxProps): JSX.Element {
   const { token } = useToken();
@@ -101,7 +51,7 @@ function CheckboxComponent(props: CheckboxProps): JSX.Element {
     return innerChecked() === trueVal();
   };
   const isDisabled = () => Boolean(props.disabled ?? (inGroup() ? groupCtx!.disabled() : undefined) ?? cfg.componentDisabled());
-  const sem = () => resolveSemantic(props, props.classes, props.styles);
+  const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
   const boxSize = () => token().controlInteractiveSize || 16;
 
   const handlePress = () => {
@@ -141,20 +91,24 @@ function CheckboxComponent(props: CheckboxProps): JSX.Element {
       borderColor: disabled
         ? t.colorBorderDisabled
         : checked
-          ? t.colorPrimary
+          ? hovered()
+            ? "transparent"
+            : t.colorPrimary
           : hovered() || ind
             ? t.colorPrimary
             : t.colorBorder,
       backgroundColor: disabled
         ? t.colorBgContainerDisabled
         : checked
-          ? t.colorPrimary
+          ? hovered()
+            ? t.colorPrimaryHover
+            : t.colorPrimary
           : t.colorBgContainer,
       alignItems: "center",
       justifyContent: "center",
       flexShrink: 0,
       transitionProperty: "all",
-      transitionDuration: 150,
+      transitionDuration: 300,
     };
   };
 
@@ -192,12 +146,7 @@ function CheckboxComponent(props: CheckboxProps): JSX.Element {
           when={props.indeterminate}
           else={
             <If when={isChecked()}>
-              <Icon
-                name="check"
-                size={Math.max(10, boxSize() - 4)}
-                color={isDisabled() ? token().colorTextDisabled : token().colorTextLightSolid}
-                strokeWidth={2.6}
-              />
+              <CheckIcon size={Math.max(10, boxSize() - 4)} color={isDisabled() ? token().colorTextDisabled : token().colorTextLightSolid} strokeWidth={2.6} />
             </If>
           }
         >
@@ -235,24 +184,6 @@ function CheckboxComponent(props: CheckboxProps): JSX.Element {
 // CheckboxGroup
 // ---------------------------------------------------------------------------
 
-export type CheckboxGroupSemanticName = "root" | "item" | "itemIcon" | "itemLabel";
-
-export interface CheckboxGroupProps {
-  options?: Array<CheckboxOptionType | string | number>;
-  value?: unknown[];
-  defaultValue?: unknown[];
-  disabled?: boolean;
-  name?: string;
-  labelRender?: (params: { item: CheckboxOptionType; index: number }) => JSX.Element;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<CheckboxGroupProps, CheckboxGroupSemanticName>;
-  styles?: SemanticStylesType<CheckboxGroupProps, CheckboxGroupSemanticName, ViewStyle & TextStyle>;
-  children?: JSX.Element;
-  onChange?: (checkedValue: unknown[]) => void;
-}
-
 export function CheckboxGroup(props: CheckboxGroupProps): JSX.Element {
   const cfg = useConfig();
   const formCtx = useFormItemInputContext();
@@ -273,7 +204,7 @@ export function CheckboxGroup(props: CheckboxGroupProps): JSX.Element {
     },
   });
 
-  const sem = () => resolveSemantic(props, props.classes, props.styles);
+  const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
   const groupDisabled = () => props.disabled ?? cfg.componentDisabled();
 
   const normalizedOptions = (): CheckboxOptionType[] =>

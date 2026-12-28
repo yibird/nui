@@ -1,54 +1,15 @@
-import { Animated, computed, createAnimatedValue, Easing, effect, signal, View } from "nsh";
-import type { JSX, StyleProp, ViewStyle } from "nsh";
+import { computed, effect, signal, View } from "nsh";
+import type { JSX } from "nsh";
 import { Button } from "nsh/base";
 import { useMergedState } from "../_hooks";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
-import { normalizeSize, useConfig, type SizeType } from "../config-provider";
+import { normalizeSize, useConfig } from "../config-provider";
+import type { SegmentedValue, SegmentedLabeledOption, SegmentedOption, SegmentedProps } from "./types";
 
-export type SegmentedValue = string | number;
-export type SegmentedSemanticName = "root" | "icon" | "label" | "item";
-
-export interface SegmentedLabeledOption<ValueType extends SegmentedValue = SegmentedValue> {
-  value: ValueType;
-  label?: JSX.Element;
-  icon?: JSX.Element;
-  disabled?: boolean;
-  title?: string;
-  tooltip?: string | { title?: string };
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-}
-
-export type SegmentedOption<ValueType extends SegmentedValue = SegmentedValue> =
-  | ValueType
-  | SegmentedLabeledOption<ValueType>;
-
-export type SegmentedOptions<ValueType extends SegmentedValue = SegmentedValue> =
-  SegmentedOption<ValueType>[];
-
-export interface SegmentedProps<ValueType extends SegmentedValue = SegmentedValue> {
-  options: SegmentedOptions<ValueType>;
-  value?: ValueType;
-  defaultValue?: ValueType;
-  block?: boolean;
-  disabled?: boolean;
-  size?: SizeType;
-  shape?: "default" | "round";
-  vertical?: boolean;
-  orientation?: "horizontal" | "vertical";
-  name?: string;
-  onChange?: (value: ValueType) => void;
-  iconRender?: (option: SegmentedLabeledOption<ValueType>) => JSX.Element;
-  labelRender?: (option: SegmentedLabeledOption<ValueType>) => JSX.Element;
-  classes?: SemanticClassNamesType<SegmentedProps<ValueType>, SegmentedSemanticName>;
-  styles?: SemanticStylesType<SegmentedProps<ValueType>, SegmentedSemanticName>;
-  rootClass?: string;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-}
+export type { SegmentedValue, SegmentedSemanticName, SegmentedLabeledOption, SegmentedOption, SegmentedOptions, SegmentedProps } from "./types";
 
 interface ItemRect {
   x: number;
@@ -96,19 +57,19 @@ export function Segmented<ValueType extends SegmentedValue = SegmentedValue>(
 
   const isVertical = () => props.vertical === true || props.orientation === "vertical";
   const isBlock = () => Boolean(props.block);
-  const isDisabled = () => Boolean(props.disabled || cfg.componentDisabled());
+  const isDisabled = () => Boolean(props.disabled ?? cfg.componentDisabled());
   const mergedSize = () => normalizeSize(props.size ?? cfg.componentSize());
   const isRound = () => props.shape === "round";
 
   const metrics = computed(() => {
     const s = mergedSize();
     if (s === "small") {
-      return { height: 20, padH: 8, padV: 2, fontSize: token().fontSizeSM, radius: isRound() ? 999 : token().borderRadiusXS };
+      return { height: 20, padH: 7, padV: 0, fontSize: token().fontSizeSM, radius: isRound() ? 999 : token().borderRadiusXS };
     }
     if (s === "large") {
-      return { height: 36, padH: 14, padV: 6, fontSize: token().fontSizeLG, radius: isRound() ? 999 : token().borderRadius };
+      return { height: 36, padH: 11, padV: 0, fontSize: token().fontSizeLG, radius: isRound() ? 999 : token().borderRadius };
     }
-    return { height: 28, padH: 12, padV: 4, fontSize: token().fontSize, radius: isRound() ? 999 : token().borderRadiusSM };
+    return { height: 28, padH: 11, padV: 0, fontSize: token().fontSize, radius: isRound() ? 999 : token().borderRadiusSM };
   });
 
   const trackRadius = computed(() => {
@@ -117,37 +78,39 @@ export function Segmented<ValueType extends SegmentedValue = SegmentedValue>(
     return s === "small" ? token().borderRadiusSM : s === "large" ? token().borderRadiusLG : token().borderRadius;
   });
 
-  // Measured rects for each option item to drive the sliding thumb
-  const rects = new Map<number, ItemRect>();
+  // Measured rects keyed by option value to drive the sliding thumb
+  const rects = new Map<SegmentedValue, ItemRect>();
   const layoutVersion = signal(0);
-  const thumbReady = signal(false);
-  const thumbW = signal(0);
-  const thumbH = signal(0);
-  const thumbX = createAnimatedValue(0);
-  const thumbY = createAnimatedValue(0);
+  const thumbRect = signal<ItemRect | null>(null);
+  const thumbAnimate = signal(false);
+  let lastValue: SegmentedValue | undefined;
 
   effect(() => {
     void layoutVersion();
+    const val = selectedValue();
     const idx = activeIndex();
-    const rect = idx >= 0 ? rects.get(idx) : undefined;
+    const rect = idx >= 0 ? rects.get(val) : undefined;
     if (!rect || rect.width <= 0 || rect.height <= 0) return;
 
-    if (!thumbReady()) {
-      thumbX.set(rect.x);
-      thumbY.set(rect.y);
-      thumbW.set(rect.width);
-      thumbH.set(rect.height);
-      thumbReady.set(true);
+    const prev = thumbRect();
+    const valueChanged = lastValue !== undefined && lastValue !== val;
+    lastValue = val;
+
+    if (!prev) {
+      thumbAnimate.set(false);
+      thumbRect.set(rect);
       return;
     }
 
-    thumbW.set(rect.width);
-    thumbH.set(rect.height);
-    const ease = Easing.bezier(0.645, 0.045, 0.355, 1);
-    Animated.parallel([
-      Animated.timing(thumbX, { toValue: rect.x, duration: 200, easing: ease }),
-      Animated.timing(thumbY, { toValue: rect.y, duration: 200, easing: ease }),
-    ]).start();
+    const sameRect =
+      Math.abs(prev.x - rect.x) <= 0.5 &&
+      Math.abs(prev.y - rect.y) <= 0.5 &&
+      Math.abs(prev.width - rect.width) <= 0.5 &&
+      Math.abs(prev.height - rect.height) <= 0.5;
+    if (sameRect) return;
+
+    thumbAnimate.set(valueChanged);
+    thumbRect.set(rect);
   });
 
   return (
@@ -166,28 +129,30 @@ export function Segmented<ValueType extends SegmentedValue = SegmentedValue>(
           width: isBlock() ? "100%" : "fit-content",
           padding: 2,
           borderRadius: trackRadius(),
-          backgroundColor: token().colorFillSecondary,
-          opacity: isDisabled() ? 0.65 : 1,
+          backgroundColor: token().isDark ? token().colorBgLayout : "#f5f5f5",
         },
         sem().styles.root,
         props.style,
       )}
     >
       {/* Animated sliding thumb */}
-      <If when={thumbReady() && activeIndex() >= 0}>
+      <If when={thumbRect() !== null && activeIndex() >= 0}>
         <View
           style={{
             position: "absolute",
             top: 0,
             left: 0,
-            width: thumbW(),
-            height: thumbH(),
+            width: thumbRect()?.width ?? 0,
+            height: thumbRect()?.height ?? 0,
             borderRadius: metrics().radius,
             backgroundColor: token().isDark ? token().colorBgElevated : token().colorBgContainer,
             boxShadow: token().boxShadowTertiary,
-            transform: [{ translateX: thumbX }, { translateY: thumbY }],
+            transform: [
+              { translateX: thumbRect()?.x ?? 0 },
+              { translateY: thumbRect()?.y ?? 0 },
+            ],
             transitionProperty: "all",
-            transitionDuration: 200,
+            transitionDuration: thumbAnimate() && token().motion !== false ? 300 : 0,
             transitionTimingFunction: "cubic-bezier(0.645, 0.045, 0.355, 1)",
             pointerEvents: "none",
             zIndex: 0,
@@ -195,8 +160,8 @@ export function Segmented<ValueType extends SegmentedValue = SegmentedValue>(
         />
       </If>
 
-      <Each of={normalizedOptions()}>
-        {(opt, idx) => {
+      <Each of={normalizedOptions()} key={(opt) => String(opt.value)}>
+        {(opt) => {
           const isSelected = () => selectedValue() === opt().value;
           const itemDisabled = () => isDisabled() || Boolean(opt().disabled);
           const tooltipText = () => {
@@ -223,7 +188,8 @@ export function Segmented<ValueType extends SegmentedValue = SegmentedValue>(
               }}
               onLayout={(e) => {
                 const { origin, size } = e.bounds;
-                const prev = rects.get(idx());
+                const val = opt().value;
+                const prev = rects.get(val);
                 if (
                   !prev ||
                   Math.abs(prev.x - origin.x) > 0.5 ||
@@ -231,7 +197,7 @@ export function Segmented<ValueType extends SegmentedValue = SegmentedValue>(
                   Math.abs(prev.width - size.width) > 0.5 ||
                   Math.abs(prev.height - size.height) > 0.5
                 ) {
-                  rects.set(idx(), {
+                  rects.set(val, {
                     x: origin.x,
                     y: origin.y,
                     width: size.width,
@@ -242,7 +208,7 @@ export function Segmented<ValueType extends SegmentedValue = SegmentedValue>(
               }}
               hoverStyle={
                 !itemDisabled() && !isSelected()
-                  ? { backgroundColor: token().colorFillTertiary }
+                  ? { backgroundColor: token().colorFillSecondary }
                   : undefined
               }
               class={cx(opt().class, sem().classes.item)}
@@ -260,9 +226,8 @@ export function Segmented<ValueType extends SegmentedValue = SegmentedValue>(
                   paddingVertical: metrics().padV,
                   borderRadius: metrics().radius,
                   cursor: itemDisabled() ? "not-allowed" : "pointer",
-                  opacity: itemDisabled() ? 0.45 : 1,
-                  transitionProperty: "background-color",
-                  transitionDuration: 150,
+                  transitionProperty: "background-color, color",
+                  transitionDuration: 200,
                 },
                 sem().styles.item,
                 opt().style,
@@ -273,7 +238,11 @@ export function Segmented<ValueType extends SegmentedValue = SegmentedValue>(
                   {() =>
                     renderNode(iconNode(), {
                       fontSize: metrics().fontSize,
-                      color: isSelected() ? token().colorText : token().colorTextSecondary,
+                      color: itemDisabled()
+                        ? token().colorTextDisabled
+                        : isSelected()
+                          ? token().colorText
+                          : token().colorTextSecondary,
                     })
                   }
                 </View>
@@ -283,7 +252,7 @@ export function Segmented<ValueType extends SegmentedValue = SegmentedValue>(
                   {() =>
                     renderNode(labelNode(), {
                       fontSize: metrics().fontSize,
-                      fontWeight: isSelected() ? "500" : "400",
+                      fontWeight: "400",
                       color: itemDisabled()
                         ? token().colorTextDisabled
                         : isSelected()

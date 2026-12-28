@@ -1,75 +1,26 @@
-import { cleanup, computed, signal, Text, View } from "nsh";
-import type { InputRef, InputStyle, JSX, StyleProp, TextStyle, ViewStyle } from "nsh";
+import { cleanup, computed, signal, View } from "nsh";
+import type { InputRef, InputStyle, JSX, ViewStyle } from "nsh";
 import { Input as BaseInput } from "nsh/base";
 import { useMergedState } from "../_hooks";
-import { genUid, renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
-import { alphaColor, cx, mergeStyles } from "../_utils/style";
-import { normalizeSize, useConfig, type SizeType, type VariantType } from "../config-provider";
+import { getFieldBoxStyle, resolveControlStatus, resolveControlVariant } from "../_internal";
+import { renderNode } from "../_utils/render";
+import { resolveSemantic } from "../_utils/semantic";
+import { cx, mergeStyles } from "../_utils/style";
+import { normalizeSize, useConfig, type VariantType } from "../config-provider";
 import { useFormItemInputContext } from "../form/context";
-import { Icon } from "../icon";
-import { SpaceCompactContext, type SpaceCompactPosition } from "../space/context";
+import { CloseCircleFilledIcon, DownIcon, MinusIcon, PlusIcon, UpIcon } from "../_icons";
+import { getCompactRadiusStyle, useCompactItem } from "../space/context";
 import { useToken } from "../../theme";
+import type { ValueType, InputNumberStatus, InputNumberStepContext, InputNumberProps } from "./types";
 
-export type ValueType = number | string;
-export type InputNumberStatus = "" | "warning" | "error";
+export type { ValueType, InputNumberStatus, InputNumberStepContext, InputNumberSemanticName, InputNumberProps } from "./types";
 
-export interface InputNumberStepContext {
-  offset: ValueType;
-  type: "up" | "down";
-  emitter: "handler" | "keyboard" | "wheel";
-}
-
-export type InputNumberSemanticName = "root" | "prefix" | "suffix" | "clear" | "input" | "actions" | "action";
-
-export interface InputNumberProps {
-  value?: ValueType | null;
-  defaultValue?: ValueType | null;
-  min?: ValueType;
-  max?: ValueType;
-  step?: ValueType;
-  precision?: number;
-  decimalSeparator?: string;
-  formatter?: (value: ValueType | undefined, info: { userTyping: boolean; input: string }) => string;
-  parser?: (displayValue: string | undefined) => ValueType;
-  controls?: boolean | { upIcon?: JSX.Element; downIcon?: JSX.Element };
-  keyboard?: boolean;
-  stringMode?: boolean;
-  disabled?: boolean;
-  readonly?: boolean;
-  readOnly?: boolean;
-  size?: SizeType;
-  variant?: VariantType;
-  bordered?: boolean;
-  status?: InputNumberStatus;
-  prefix?: JSX.Element;
-  suffix?: JSX.Element;
-  addonBefore?: JSX.Element;
-  addonAfter?: JSX.Element;
-  allowClear?: boolean | { clearIcon?: JSX.Element };
-  changeOnWheel?: boolean;
-  changeOnBlur?: boolean;
-  placeholder?: string;
-  autoFocus?: boolean;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<InputNumberProps, InputNumberSemanticName>;
-  styles?: SemanticStylesType<InputNumberProps, InputNumberSemanticName, ViewStyle & TextStyle & InputStyle>;
-  ref?: InputRef | ((node: InputRef) => void);
-  onChange?: (value: ValueType | null) => void;
-  onInput?: (text: string) => void;
-  onStep?: (value: ValueType, info: InputNumberStepContext) => void;
-  onPressEnter?: (e: { value: string; text: string }) => void;
-  onFocus?: () => void;
-  onBlur?: () => void;
-  onClear?: () => void;
-}
+const EXP_SPLIT_RE = /[eE]-/;
 
 function getDecimalPlaces(v: ValueType): number {
   const s = String(v);
   if (s.includes("e-") || s.includes("E-")) {
-    const [base, exp] = s.split(/[eE]-/);
+    const [base, exp] = s.split(EXP_SPLIT_RE);
     const frac = base?.split(".")[1]?.length ?? 0;
     return frac + Number(exp ?? 0);
   }
@@ -108,22 +59,7 @@ export function InputNumber(props: InputNumberProps): JSX.Element {
   const { token } = useToken();
   const cfg = useConfig();
   const formCtx = useFormItemInputContext();
-  const compact = SpaceCompactContext();
-  const compactId = genUid("input-number");
-  if (compact?.register) {
-    const unregister = compact.register(compactId);
-    cleanup(unregister);
-  }
-  const compactPos = computed<SpaceCompactPosition | null>(() => {
-    if (!compact) return null;
-    if (compact.getPosition) return compact.getPosition(compactId);
-    return {
-      index: compact.isFirstItem() ? 0 : 1,
-      total: compact.isFirstItem() && compact.isLastItem() ? 1 : 2,
-      isFirst: compact.isFirstItem(),
-      isLast: compact.isLastItem(),
-    };
-  });
+  const { compact, compactPos } = useCompactItem("input-number");
   const focused = signal(false);
   const hovered = signal(false);
   const typingText = signal<string | null>(null);
@@ -143,20 +79,20 @@ export function InputNumber(props: InputNumberProps): JSX.Element {
   });
 
   const effectiveSize = () => normalizeSize(props.size ?? compact?.compactSize() ?? cfg.componentSize());
-  const effectiveVariant = (): VariantType => {
-    if (props.variant) return props.variant;
-    if (props.bordered === false) return "borderless";
-    return cfg.variant() ?? "outlined";
-  };
-  const effectiveStatus = (): InputNumberStatus => {
-    if (props.status === "error" || props.status === "warning") return props.status;
-    const fs = formCtx.status();
-    return fs === "error" || fs === "warning" ? fs : "";
-  };
+  const effectiveVariant = () => resolveControlVariant(props.variant, props.bordered, cfg.variant());
+  const effectiveStatus = (): InputNumberStatus => resolveControlStatus(props.status, formCtx.status());
   const effectiveDisabled = () => Boolean(props.disabled ?? cfg.componentDisabled());
   const effectiveReadonly = () => Boolean(props.readonly ?? props.readOnly);
+  const isSpinner = () => props.mode === "spinner";
   const showControls = () => props.controls !== false && !effectiveDisabled() && !effectiveReadonly();
-  const sem = () => resolveSemantic(props, props.classes, props.styles);
+  const isOutOfRange = () => {
+    const curN = toNum(val());
+    if (curN === null) return false;
+    const minN = toNum(props.min);
+    const maxN = toNum(props.max);
+    return (minN !== null && curN < minN) || (maxN !== null && curN > maxN);
+  };
+  const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
   const hasAddon = () => props.addonBefore !== undefined || props.addonAfter !== undefined;
 
   const metrics = () => {
@@ -242,65 +178,24 @@ export function InputNumber(props: InputNumberProps): JSX.Element {
     return minN !== null && curN !== null && curN <= minN;
   };
 
-  const boxStyle = (): ViewStyle => {
-    const t = token();
-    const m = metrics();
-    const v = effectiveVariant();
-    const st = effectiveStatus();
-    const disabled = effectiveDisabled();
-    const statusBorder = st === "error" ? t.colorError : st === "warning" ? t.colorWarning : undefined;
-    const statusOutline = st === "error" ? t.colorErrorOutline : st === "warning" ? t.colorWarningOutline : alphaColor(t.colorPrimary, 0.14);
-
-    if (v === "borderless") {
-      return { backgroundColor: "transparent", borderWidth: 0, borderRadius: 0 };
-    }
-    if (v === "underlined") {
-      return {
-        backgroundColor: disabled ? t.colorBgContainerDisabled : t.colorBgContainer,
-        borderWidth: 0,
-        borderBottomWidth: t.lineWidth,
-        borderBottomColor: disabled ? t.colorBorderDisabled : focused() ? (statusBorder ?? t.colorPrimary) : hovered() ? (statusBorder ?? t.colorPrimaryHover) : (statusBorder ?? t.colorBorder),
-        borderRadius: 0,
-      };
-    }
-    if (v === "filled") {
-      return {
-        backgroundColor: disabled ? t.colorBgContainerDisabled : focused() ? t.colorBgContainer : hovered() ? t.colorFillSecondary : (st === "error" ? t.colorErrorBg : st === "warning" ? t.colorWarningBg : t.colorFillTertiary),
-        borderWidth: t.lineWidth,
-        borderColor: focused() ? (statusBorder ?? t.colorPrimary) : "transparent",
-        borderRadius: m.radius,
-      };
-    }
-    return {
-      backgroundColor: disabled ? t.colorBgContainerDisabled : t.colorBgContainer,
-      borderWidth: t.lineWidth,
-      borderColor: disabled ? t.colorBorderDisabled : focused() ? (statusBorder ?? t.colorPrimary) : hovered() ? (statusBorder ?? t.colorPrimaryHover) : (statusBorder ?? t.colorBorder),
-      borderRadius: m.radius,
-      boxShadow: focused() && !disabled && t.focusOutline ? `0 0 0 ${t.controlOutlineWidth}px ${statusOutline}` : undefined,
-    };
-  };
+  const boxStyle = (): ViewStyle =>
+    getFieldBoxStyle(
+      effectiveVariant(),
+      effectiveStatus(),
+      focused(),
+      hovered(),
+      effectiveDisabled(),
+      metrics().radius,
+      token(),
+      { simple: true },
+    );
 
   const compactBorderWidth = () =>
     effectiveVariant() === "borderless" || effectiveVariant() === "underlined" ? 0 : token().lineWidth;
 
   const compactRadiusStyle = (): ViewStyle | undefined => {
     const p = compactPos();
-    if (!p) return undefined;
-    const r = metrics().radius;
-    if (compact?.compactDirection() === "vertical") {
-      return {
-        borderTopLeftRadius: p.isFirst ? r : 0,
-        borderTopRightRadius: p.isFirst ? r : 0,
-        borderBottomLeftRadius: p.isLast ? r : 0,
-        borderBottomRightRadius: p.isLast ? r : 0,
-      };
-    }
-    return {
-      borderTopLeftRadius: p.isFirst ? r : 0,
-      borderBottomLeftRadius: p.isFirst ? r : 0,
-      borderTopRightRadius: p.isLast ? r : 0,
-      borderBottomRightRadius: p.isLast ? r : 0,
-    };
+    return p ? getCompactRadiusStyle(metrics().radius, p, compact?.compactDirection() === "vertical") : undefined;
   };
 
   const compactOverlapStyle = (): ViewStyle | undefined => {
@@ -351,17 +246,18 @@ export function InputNumber(props: InputNumberProps): JSX.Element {
       }}
       style={mergeStyles(
         {
+          position: "relative",
           flexDirection: "row",
           alignItems: "center",
-          minWidth: 90,
+          minWidth: isSpinner() ? undefined : 90,
           height: metrics().height,
-          paddingLeft: metrics().paddingH,
-          paddingRight: showControls() ? 0 : metrics().paddingH,
-          gap: 6,
+          paddingLeft: isSpinner() ? 0 : metrics().paddingH,
+          paddingRight: isSpinner() ? 0 : metrics().paddingH,
+          gap: isSpinner() ? 0 : 4,
           flex: hasAddon() ? 1 : undefined,
           overflow: "hidden",
           transitionProperty: "all",
-          transitionDuration: 150,
+          transitionDuration: 200,
         },
         boxStyle(),
         !hasAddon() ? compactRadiusStyle() : undefined,
@@ -372,6 +268,36 @@ export function InputNumber(props: InputNumberProps): JSX.Element {
         sem().styles.root,
       )}
     >
+      <If when={isSpinner() && showControls()}>
+        <View
+          class={sem().classes.action}
+          role="button"
+          accessibilityLabel="Decrease Value"
+          accessibilityState={{ disabled: isAtMin() }}
+          onPress={() => { if (!isAtMin()) handleStep("down", "handler"); }}
+          hoverStyle={!isAtMin() ? { backgroundColor: token().colorFillTertiary } : undefined}
+          style={mergeStyles(
+            {
+              height: "100%",
+              paddingHorizontal: metrics().paddingH,
+              alignItems: "center",
+              justifyContent: "center",
+              borderRightWidth: effectiveVariant() === "borderless" || effectiveVariant() === "underlined" ? 0 : token().lineWidth,
+              borderRightColor: token().colorBorder,
+              cursor: isAtMin() ? "not-allowed" : "pointer",
+              flexShrink: 0,
+              transitionProperty: "all",
+              transitionDuration: 200,
+            },
+            sem().styles.action,
+          )}
+        >
+          {typeof props.controls === "object" && props.controls?.downIcon !== undefined
+            ? renderNode(props.controls.downIcon, { fontSize: 12, color: isAtMin() ? token().colorTextDisabled : token().colorIcon })
+            : <MinusIcon size={12} color={isAtMin() ? token().colorTextDisabled : token().colorIcon} />}
+        </View>
+      </If>
+
       <If when={props.prefix !== undefined}>
         <View class={sem().classes.prefix} style={mergeStyles({ flexShrink: 0 }, sem().styles.prefix)}>
           {renderNode(props.prefix, { fontSize: metrics().fontSize, color: token().colorText })}
@@ -446,10 +372,13 @@ export function InputNumber(props: InputNumberProps): JSX.Element {
             paddingVertical: 0,
             backgroundColor: "transparent",
             fontSize: metrics().fontSize,
-            color: effectiveDisabled() ? token().colorTextDisabled : token().colorText,
+            color: effectiveDisabled() ? token().colorTextDisabled : isOutOfRange() ? token().colorError : token().colorText,
+            textAlign: isSpinner() ? "center" : undefined,
             placeholderColor: token().colorTextPlaceholder,
-            caretColor: effectiveStatus() === "error" ? token().colorError : token().colorPrimary,
+            caretColor: effectiveStatus() === "error" || isOutOfRange() ? token().colorError : token().colorPrimary,
             fontVariant: ["tabular-nums"],
+            transitionProperty: "color",
+            transitionDuration: 200,
           },
           sem().styles.input,
         )}
@@ -466,31 +395,90 @@ export function InputNumber(props: InputNumberProps): JSX.Element {
             props.onClear?.();
             inputRef?.focus();
           }}
-          style={mergeStyles({ flexShrink: 0, cursor: "pointer", paddingRight: showControls() ? 2 : 0 }, sem().styles.clear)}
+          style={mergeStyles(
+            {
+              flexShrink: 0,
+              cursor: "pointer",
+              paddingRight: !isSpinner() && showControls() && (hovered() || focused()) && props.suffix === undefined ? 18 : 0,
+              transitionProperty: "all",
+              transitionDuration: 200,
+            },
+            sem().styles.clear,
+          )}
         >
           {typeof props.allowClear === "object" && props.allowClear?.clearIcon !== undefined
             ? renderNode(props.allowClear.clearIcon, { fontSize: 12, color: token().colorTextQuaternary })
-            : <Icon name="close-circle-filled" size={14} color={token().colorTextQuaternary} />}
+            : <CloseCircleFilledIcon size={12} color={token().colorTextQuaternary} />}
         </View>
       </If>
 
       <If when={props.suffix !== undefined}>
-        <View class={sem().classes.suffix} style={mergeStyles({ flexShrink: 0, paddingRight: showControls() ? 4 : 0 }, sem().styles.suffix)}>
+        <View
+          class={sem().classes.suffix}
+          style={mergeStyles(
+            {
+              flexShrink: 0,
+              paddingRight: !isSpinner() && showControls() && (hovered() || focused()) ? 18 : 0,
+              transitionProperty: "all",
+              transitionDuration: 200,
+            },
+            sem().styles.suffix,
+          )}
+        >
           {renderNode(props.suffix, { fontSize: metrics().fontSize, color: token().colorText })}
         </View>
       </If>
 
-      <If when={showControls()}>
+      <If when={isSpinner() && showControls()}>
+        <View
+          class={sem().classes.action}
+          role="button"
+          accessibilityLabel="Increase Value"
+          accessibilityState={{ disabled: isAtMax() }}
+          onPress={() => { if (!isAtMax()) handleStep("up", "handler"); }}
+          hoverStyle={!isAtMax() ? { backgroundColor: token().colorFillTertiary } : undefined}
+          style={mergeStyles(
+            {
+              height: "100%",
+              paddingHorizontal: metrics().paddingH,
+              alignItems: "center",
+              justifyContent: "center",
+              borderLeftWidth: effectiveVariant() === "borderless" || effectiveVariant() === "underlined" ? 0 : token().lineWidth,
+              borderLeftColor: token().colorBorder,
+              cursor: isAtMax() ? "not-allowed" : "pointer",
+              flexShrink: 0,
+              transitionProperty: "all",
+              transitionDuration: 200,
+            },
+            sem().styles.action,
+          )}
+        >
+          {typeof props.controls === "object" && props.controls?.upIcon !== undefined
+            ? renderNode(props.controls.upIcon, { fontSize: 12, color: isAtMax() ? token().colorTextDisabled : token().colorIcon })
+            : <PlusIcon size={12} color={isAtMax() ? token().colorTextDisabled : token().colorIcon} />}
+        </View>
+      </If>
+
+      <If when={!isSpinner() && showControls()}>
         <View
           class={sem().classes.actions}
           style={mergeStyles(
             {
+              position: "absolute",
+              top: 0,
+              right: 0,
+              bottom: 0,
               width: 22,
-              height: "100%",
+              backgroundColor:
+                effectiveVariant() === "filled" && !focused()
+                  ? (token().isDark ? token().colorFillSecondary : token().colorBorderSecondary)
+                  : token().colorBgContainer,
               borderLeftWidth: effectiveVariant() === "borderless" || effectiveVariant() === "underlined" ? 0 : token().lineWidth,
               borderLeftColor: token().colorBorder,
               flexShrink: 0,
-              opacity: hovered() || focused() ? 1 : 0.72,
+              opacity: hovered() || focused() ? 1 : 0,
+              transitionProperty: "opacity",
+              transitionDuration: 200,
             },
             sem().styles.actions,
           )}
@@ -501,7 +489,7 @@ export function InputNumber(props: InputNumberProps): JSX.Element {
             accessibilityLabel="Increase Value"
             accessibilityState={{ disabled: isAtMax() }}
             onPress={() => { if (!isAtMax()) handleStep("up", "handler"); }}
-            hoverStyle={!isAtMax() ? { backgroundColor: token().colorFillTertiary } : undefined}
+            hoverStyle={!isAtMax() ? { backgroundColor: token().colorFillQuaternary, flex: 1.5 } : undefined}
             style={mergeStyles(
               {
                 flex: 1,
@@ -510,13 +498,15 @@ export function InputNumber(props: InputNumberProps): JSX.Element {
                 borderBottomWidth: token().lineWidth,
                 borderBottomColor: token().colorBorder,
                 cursor: isAtMax() ? "not-allowed" : "pointer",
+                transitionProperty: "all",
+                transitionDuration: 200,
               },
               sem().styles.action,
             )}
           >
             {typeof props.controls === "object" && props.controls?.upIcon !== undefined
-              ? renderNode(props.controls.upIcon, { fontSize: 9, color: isAtMax() ? token().colorTextDisabled : token().colorIcon })
-              : <Icon name="up" size={10} color={isAtMax() ? token().colorTextDisabled : token().colorIcon} />}
+              ? renderNode(props.controls.upIcon, { fontSize: 8, color: isAtMax() ? token().colorTextDisabled : token().colorIcon })
+              : <UpIcon size={8} color={isAtMax() ? token().colorTextDisabled : token().colorIcon} />}
           </View>
           <View
             class={sem().classes.action}
@@ -524,20 +514,22 @@ export function InputNumber(props: InputNumberProps): JSX.Element {
             accessibilityLabel="Decrease Value"
             accessibilityState={{ disabled: isAtMin() }}
             onPress={() => { if (!isAtMin()) handleStep("down", "handler"); }}
-            hoverStyle={!isAtMin() ? { backgroundColor: token().colorFillTertiary } : undefined}
+            hoverStyle={!isAtMin() ? { backgroundColor: token().colorFillQuaternary, flex: 1.5 } : undefined}
             style={mergeStyles(
               {
                 flex: 1,
                 alignItems: "center",
                 justifyContent: "center",
                 cursor: isAtMin() ? "not-allowed" : "pointer",
+                transitionProperty: "all",
+                transitionDuration: 200,
               },
               sem().styles.action,
             )}
           >
             {typeof props.controls === "object" && props.controls?.downIcon !== undefined
-              ? renderNode(props.controls.downIcon, { fontSize: 9, color: isAtMin() ? token().colorTextDisabled : token().colorIcon })
-              : <Icon name="down" size={10} color={isAtMin() ? token().colorTextDisabled : token().colorIcon} />}
+              ? renderNode(props.controls.downIcon, { fontSize: 8, color: isAtMin() ? token().colorTextDisabled : token().colorIcon })
+              : <DownIcon size={8} color={isAtMin() ? token().colorTextDisabled : token().colorIcon} />}
           </View>
         </View>
       </If>

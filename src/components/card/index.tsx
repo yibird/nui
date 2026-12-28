@@ -1,98 +1,14 @@
 import { cleanup, computed, context, signal, View } from "nsh";
-import type { JSX, StyleProp, TextStyle, ViewRef, ViewStyle } from "nsh";
+import type { JSX, TextStyle } from "nsh";
 import { Button } from "nsh/base";
 import { useMergedState } from "../_hooks";
 import { genUid, renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
+import type { CardProps, CardMetaProps, CardGridProps } from "./types";
 
-export type CardType = "inner";
-export type CardSize = "default" | "small" | "middle" | "medium";
-
-export interface CardTabListType {
-  key: string;
-  label?: JSX.Element;
-  /** @deprecated Please use `label` instead */
-  tab?: JSX.Element;
-  disabled?: boolean;
-  icon?: JSX.Element;
-}
-
-export type CardSemanticName =
-  | "root"
-  | "header"
-  | "body"
-  | "extra"
-  | "title"
-  | "actions"
-  | "cover";
-
-export interface CardProps {
-  title?: JSX.Element;
-  extra?: JSX.Element;
-  /** @deprecated Please use `variant` instead */
-  bordered?: boolean;
-  variant?: "borderless" | "outlined";
-  /** @deprecated Please use `styles.header` instead */
-  headStyle?: StyleProp<ViewStyle>;
-  /** @deprecated Please use `styles.body` instead */
-  bodyStyle?: StyleProp<ViewStyle>;
-  loading?: boolean;
-  hoverable?: boolean;
-  id?: string;
-  size?: CardSize;
-  type?: CardType;
-  cover?: JSX.Element;
-  actions?: JSX.Element[];
-  tabList?: CardTabListType[];
-  tabBarExtraContent?: JSX.Element;
-  activeTabKey?: string;
-  defaultActiveTabKey?: string;
-  onTabChange?: (key: string) => void;
-  classes?: SemanticClassNamesType<CardProps, CardSemanticName>;
-  styles?: SemanticStylesType<CardProps, CardSemanticName>;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  children?: JSX.Element;
-}
-
-export interface CardRef {
-  nativeElement?: ViewRef;
-}
-
-export type CardMetaSemanticName = "root" | "section" | "avatar" | "title" | "description";
-
-export interface CardMetaProps {
-  prefixCls?: string;
-  avatar?: JSX.Element;
-  title?: JSX.Element;
-  description?: JSX.Element;
-  classes?: SemanticClassNamesType<CardMetaProps, CardMetaSemanticName>;
-  styles?: SemanticStylesType<CardMetaProps, CardMetaSemanticName>;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-  children?: JSX.Element;
-}
-
-export interface CardMetaRef {
-  nativeElement?: ViewRef;
-}
-
-export interface CardGridProps {
-  prefixCls?: string;
-  hoverable?: boolean;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-  onClick?: () => void;
-  onPress?: () => void;
-  children?: JSX.Element;
-}
-
-export interface CardGridRef {
-  nativeElement?: ViewRef;
-}
+export type { CardType, CardSize, CardTabListType, CardSemanticName, CardProps, CardRef, CardMetaSemanticName, CardMetaProps, CardMetaRef, CardGridProps, CardGridRef } from "./types";
 
 interface CardGridContextValue {
   registerGrid: (id: string) => void;
@@ -105,12 +21,13 @@ const CardGridContext = context<CardGridContextValue>({
 });
 
 function SkeletonBar(props: { width: `${number}%` | number; height?: number; color: string }): JSX.Element {
+  const { token } = useToken();
   return (
     <View
       style={{
         width: props.width,
         height: props.height ?? 14,
-        borderRadius: 4,
+        borderRadius: token().borderRadiusSM,
         backgroundColor: props.color,
         animationName: "pulse",
         animationDuration: 1400,
@@ -162,9 +79,14 @@ function CardBase(props: CardProps): JSX.Element {
   const hasTabs = computed(() => Boolean(props.tabList && props.tabList.length > 0));
   const hasGrid = computed(() => gridIds().length > 0);
 
-  const headerPadH = () => (isSmall() ? 12 : isInner() ? 16 : 24);
-  const headerMinH = () => (isSmall() ? 38 : isInner() ? 46 : 56);
-  const bodyPad = () => (isSmall() ? 12 : isInner() ? 16 : 24);
+  const headerPadH = () => (isSmall() ? 12 : token().paddingLG);
+  const headerMinH = () => (isSmall() ? (token().isCompact ? 28 : 38) : token().isCompact ? 38 : 56);
+  const bodyPad = () =>
+    isSmall()
+      ? { padding: 12 }
+      : isInner()
+        ? { paddingVertical: token().padding, paddingHorizontal: token().paddingLG }
+        : { padding: token().paddingLG };
 
   const gridCtx: CardGridContextValue = {
     registerGrid: (id) => {
@@ -213,7 +135,7 @@ function CardBase(props: CardProps): JSX.Element {
             borderRadius: isInner() ? token().borderRadius : token().borderRadiusLG,
             borderWidth: isOutlined() ? 1 : 0,
             borderColor: hovered() && props.hoverable ? "transparent" : token().colorBorderSecondary,
-            boxShadow: hovered() && props.hoverable ? token().boxShadowCard : undefined,
+            boxShadow: hovered() && props.hoverable ? token().boxShadowCard : !isOutlined() ? token().boxShadowTertiary : undefined,
             overflow: "hidden",
             transitionProperty: "all",
             transitionDuration: 200,
@@ -252,7 +174,7 @@ function CardBase(props: CardProps): JSX.Element {
                 >
                   {() =>
                     renderNode(props.title, {
-                      fontSize: isSmall() ? token().fontSize : token().fontSizeLG,
+                      fontSize: isSmall() || isInner() ? token().fontSize : token().fontSizeLG,
                       fontWeight: "600",
                       color: token().colorTextHeading,
                     } as TextStyle)
@@ -284,7 +206,7 @@ function CardBase(props: CardProps): JSX.Element {
                 }}
               >
                 <View style={{ flexDirection: "row", alignItems: "center", gap: isSmall() ? 16 : 24, flex: 1 }}>
-                  <Each of={props.tabList ?? []}>
+                  <Each of={props.tabList ?? []} key={(tab) => tab.key}>
                     {(tab) => {
                       const isActive = () => activeTab() === tab().key;
                       const isDisabled = () => Boolean(tab().disabled);
@@ -304,15 +226,18 @@ function CardBase(props: CardProps): JSX.Element {
                             borderBottomWidth: 2,
                             borderBottomColor: isActive() ? token().colorPrimary : "transparent",
                             cursor: isDisabled() ? "not-allowed" : "pointer",
-                            opacity: isDisabled() ? 0.45 : 1,
                           }}
                         >
                           <If when={tab().icon !== undefined}>{() => tab().icon}</If>
                           {() =>
                             renderNode(tab().label ?? tab().tab, {
                               fontSize: isSmall() ? token().fontSize : token().fontSizeLG,
-                              fontWeight: isActive() ? "500" : "400",
-                              color: isActive() ? token().colorPrimary : token().colorText,
+                              fontWeight: "400",
+                              color: isDisabled()
+                                ? token().colorTextDisabled
+                                : isActive()
+                                  ? token().colorPrimary
+                                  : token().colorText,
                             })
                           }
                         </Button>
@@ -348,9 +273,7 @@ function CardBase(props: CardProps): JSX.Element {
                   flexDirection: "row",
                   flexWrap: "wrap",
                 }
-              : {
-                  padding: bodyPad(),
-                },
+              : bodyPad(),
             props.bodyStyle,
             sem().styles.body,
           )}

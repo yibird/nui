@@ -1,74 +1,24 @@
-import { Scroll, signal, Text, View } from "nsh";
-import type { JSX, StyleProp, TextStyle, ViewStyle } from "nsh";
-import {
-  buildCalendarMonth,
-  isSameDay,
-  isSameMonth,
-  pad2,
-  parseDate,
-  type CalendarCellData,
-  type DateInput,
-} from "../_utils/date";
+import { computed, Scroll, signal, Text, View } from "nsh";
+import type { JSX } from "nsh";
+import { buildCalendarMonth, isSameDay, isSameMonth, pad2, parseDate, type CalendarCellData } from "../_utils/date";
 import { useMergedState } from "../_hooks";
 import { PopupOverlay } from "../_internal";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
-import type { Locale } from "../../locale";
 import { useLocale } from "../config-provider";
-import { Icon } from "../icon";
+import { DownIcon } from "../_icons";
 import { useToken } from "../../theme";
+import type { CalendarMode, SelectInfo, CalendarProps } from "./types";
 
-export type CalendarMode = "year" | "month";
+export type { CalendarMode, CalendarSemanticName, SelectInfo, CellRenderInfo, HeaderRender, CalendarProps, CalendarRef } from "./types";
 
-export type CalendarSemanticName = "root" | "header" | "body" | "content" | "item" | "itemContent";
-
-export interface SelectInfo {
-  source: "year" | "month" | "date" | "customize";
-}
-
-export interface CellRenderInfo {
-  originNode: JSX.Element;
-  today: Date;
-  type: "date" | "month";
-}
-
-export type HeaderRender = (config: {
-  value: Date;
-  type: CalendarMode;
-  onChange: (date: Date) => void;
-  onTypeChange: (type: CalendarMode) => void;
-}) => JSX.Element;
-
-export interface CalendarProps {
-  value?: DateInput;
-  defaultValue?: DateInput;
-  mode?: CalendarMode;
-  fullscreen?: boolean;
-  validRange?: [DateInput, DateInput];
-  disabledDate?: (date: Date) => boolean;
-  headerRender?: HeaderRender;
-  cellRender?: (date: Date, info: CellRenderInfo) => JSX.Element;
-  fullCellRender?: (date: Date, info: CellRenderInfo) => JSX.Element;
-  dateCellRender?: (date: Date) => JSX.Element;
-  dateFullCellRender?: (date: Date) => JSX.Element;
-  monthCellRender?: (date: Date) => JSX.Element;
-  monthFullCellRender?: (date: Date) => JSX.Element;
-  showWeek?: boolean;
-  locale?: Partial<Locale["Calendar"]>;
-  onChange?: (date: Date) => void;
-  onSelect?: (date: Date, info: SelectInfo) => void;
-  onPanelChange?: (date: Date, mode: CalendarMode) => void;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<CalendarProps, CalendarSemanticName>;
-  styles?: SemanticStylesType<CalendarProps, CalendarSemanticName>;
-}
-
-export interface CalendarRef {
-  nativeElement?: unknown;
-}
+const YEAR_ROWS: number[][] = [
+  [0, 1, 2],
+  [3, 4, 5],
+  [6, 7, 8],
+  [9, 10, 11],
+];
 
 function startOfDay(d: Date): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -94,7 +44,7 @@ export function Calendar(props: CalendarProps): JSX.Element {
   const yearBtnRef = signal<import("nsh").ViewRef | null>(null);
   const monthBtnRef = signal<import("nsh").ViewRef | null>(null);
 
-  const semantic = () => resolveSemantic(props, props.classes, props.styles);
+  const semantic = computed(() => resolveSemantic(props, props.classes, props.styles));
   const fullscreen = () => props.fullscreen !== false;
   const calLocale = () => ({ ...globalLocale().Calendar, ...(props.locale ?? {}) });
 
@@ -139,16 +89,16 @@ export function Calendar(props: CalendarProps): JSX.Element {
     setMode(nextMode);
   };
 
-  const yearOptions = (): number[] => {
+  const yearOptions = computed<number[]>(() => {
     const cur = rawValue().getFullYear();
     const start = minDate() ? minDate()!.getFullYear() : cur - 10;
     const end = maxDate() ? maxDate()!.getFullYear() : cur + 10;
     const out: number[] = [];
     for (let y = start; y <= end; y += 1) out.push(y);
     return out;
-  };
+  });
 
-  const monthRows = (): CalendarCellData[][] => {
+  const monthRows = computed<CalendarCellData[][]>(() => {
     const d = rawValue();
     const flat = buildCalendarMonth(d.getFullYear(), d.getMonth(), 0);
     const rows: CalendarCellData[][] = [];
@@ -156,14 +106,9 @@ export function Calendar(props: CalendarProps): JSX.Element {
       rows.push(flat.slice(r * 7, r * 7 + 7));
     }
     return rows;
-  };
+  });
 
-  const yearRows = (): number[][] => [
-    [0, 1, 2],
-    [3, 4, 5],
-    [6, 7, 8],
-    [9, 10, 11],
-  ];
+  const yearRows = () => YEAR_ROWS;
 
   const renderSelectButton = (
     label: string,
@@ -179,7 +124,7 @@ export function Calendar(props: CalendarProps): JSX.Element {
         flexDirection: "row",
         alignItems: "center",
         gap: 6,
-        height: fullscreen() ? 32 : 24,
+        height: fullscreen() ? token().controlHeight : token().controlHeightSM,
         paddingHorizontal: fullscreen() ? 11 : 7,
         borderRadius: fullscreen() ? token().borderRadius : token().borderRadiusSM,
         borderWidth: 1,
@@ -191,7 +136,7 @@ export function Calendar(props: CalendarProps): JSX.Element {
       <Text style={{ fontSize: fullscreen() ? token().fontSize : token().fontSizeSM, color: token().colorText }}>
         {label}
       </Text>
-      <Icon name="down" size={11} color={token().colorTextTertiary} />
+      <DownIcon size={11} color={token().colorTextTertiary} />
     </View>
   );
 
@@ -202,7 +147,7 @@ export function Calendar(props: CalendarProps): JSX.Element {
         alignItems: "center",
         justifyContent: "flex-end",
         gap: 8,
-        paddingVertical: fullscreen() ? 12 : 8,
+        paddingVertical: 12,
         paddingHorizontal: fullscreen() ? 0 : 8,
         flexWrap: "wrap",
       }}
@@ -465,7 +410,7 @@ export function Calendar(props: CalendarProps): JSX.Element {
                         const originLabel = (
                           <Text
                             style={{
-                              fontSize: fullscreen() ? token().fontSize : token().fontSizeSM,
+                              fontSize: token().fontSize,
                               color: disabled()
                                 ? token().colorTextDisabled
                                 : selected()
@@ -473,7 +418,7 @@ export function Calendar(props: CalendarProps): JSX.Element {
                                     ? token().colorPrimary
                                     : token().colorTextLightSolid
                                   : token().colorText,
-                              fontWeight: selected() || isCurMonth() ? "600" : "400",
+                              fontWeight: "400",
                             }}
                           >
                             {calLocale().shortMonths[m()] ?? `${m() + 1}`}
@@ -525,26 +470,26 @@ export function Calendar(props: CalendarProps): JSX.Element {
                             style={mergeStyles(
                               {
                                 flex: 1,
-                                minHeight: fullscreen() ? 104 : 42,
-                                padding: fullscreen() ? 8 : 4,
-                                margin: fullscreen() ? 4 : 2,
+                                minHeight: fullscreen() ? 116 : 66,
+                                paddingTop: fullscreen() ? 4 : 0,
+                                paddingHorizontal: fullscreen() ? 8 : 4,
+                                paddingBottom: 0,
+                                marginHorizontal: fullscreen() ? 4 : 0,
                                 borderTopWidth: fullscreen() ? 2 : 0,
                                 borderColor: fullscreen()
-                                  ? selected()
+                                  ? isCurMonth()
                                     ? token().colorPrimary
-                                    : isCurMonth()
-                                      ? token().colorPrimaryBorder
-                                      : token().colorSplit
+                                    : token().colorSplit
                                   : "transparent",
-                                borderRadius: fullscreen() ? 0 : token().borderRadiusSM,
-                                backgroundColor: selected()
-                                  ? fullscreen()
-                                    ? token().colorPrimaryBg
-                                    : token().colorPrimary
+                                borderRadius: 0,
+                                backgroundColor: fullscreen() && selected()
+                                  ? token().colorPrimaryBg
                                   : "transparent",
                                 alignItems: fullscreen() ? "flex-start" : "center",
                                 justifyContent: fullscreen() ? "flex-start" : "center",
                                 cursor: disabled() ? undefined : "pointer",
+                                transitionProperty: "background-color",
+                                transitionDuration: fullscreen() ? 300 : 200,
                               },
                               semantic().styles.item,
                             )}
@@ -553,7 +498,23 @@ export function Calendar(props: CalendarProps): JSX.Element {
                               when={customFull() !== undefined}
                               else={
                                 <>
-                                  <View style={{ alignSelf: fullscreen() ? "flex-end" : "center" }}>
+                                  <View
+                                    style={
+                                      fullscreen()
+                                        ? { alignSelf: "flex-end", height: 24, justifyContent: "center" }
+                                        : {
+                                            minWidth: 60,
+                                            height: 24,
+                                            paddingHorizontal: 8,
+                                            borderRadius: token().borderRadiusSM,
+                                            backgroundColor: selected() ? token().colorPrimary : "transparent",
+                                            alignItems: "center",
+                                            justifyContent: "center",
+                                            transitionProperty: "background-color",
+                                            transitionDuration: 200,
+                                          }
+                                    }
+                                  >
                                     {originLabel}
                                   </View>
                                   <If when={fullscreen() && customInner() !== undefined}>
@@ -581,7 +542,7 @@ export function Calendar(props: CalendarProps): JSX.Element {
         >
           {/* Month grid (weekday header + 6 weeks x 7 days) */}
           <View style={{ flexDirection: "column" }}>
-            <View style={{ flexDirection: "row", paddingBottom: 6 }}>
+            <View style={{ flexDirection: "row", paddingBottom: 4 }}>
               <If when={props.showWeek}>
                 <View style={{ width: 28, alignItems: "center", justifyContent: "center" }}>
                   <Text style={{ fontSize: token().fontSizeSM, color: token().colorTextTertiary }}>#</Text>
@@ -592,14 +553,17 @@ export function Calendar(props: CalendarProps): JSX.Element {
                   <View
                     style={{
                       flex: 1,
+                      height: fullscreen() ? 22 : 18,
                       alignItems: fullscreen() ? "flex-end" : "center",
-                      paddingRight: fullscreen() ? 8 : 0,
+                      justifyContent: "center",
+                      paddingRight: fullscreen() ? 12 : 0,
                     }}
                   >
                     <Text
                       style={{
-                        fontSize: fullscreen() ? token().fontSize : token().fontSizeSM,
-                        color: token().colorTextSecondary,
+                        fontSize: token().fontSize,
+                        color: token().colorText,
+                        fontWeight: "400",
                       }}
                     >
                       {wd()}
@@ -637,7 +601,7 @@ export function Calendar(props: CalendarProps): JSX.Element {
                       const dateText = (
                         <Text
                           style={{
-                            fontSize: fullscreen() ? token().fontSize : token().fontSizeSM,
+                            fontSize: token().fontSize,
                             color: disabled()
                               ? token().colorTextDisabled
                               : selected()
@@ -646,8 +610,8 @@ export function Calendar(props: CalendarProps): JSX.Element {
                                   : token().colorTextLightSolid
                                 : cell().inMonth
                                   ? token().colorText
-                                  : token().colorTextQuaternary,
-                            fontWeight: cell().isToday || selected() ? "600" : "400",
+                                  : token().colorTextDisabled,
+                            fontWeight: "400",
                           }}
                         >
                           {fullscreen() ? pad2(cell().day) : String(cell().day)}
@@ -692,25 +656,27 @@ export function Calendar(props: CalendarProps): JSX.Element {
                             fullscreen()
                               ? {
                                   flex: 1,
-                                  minHeight: 86,
-                                  padding: 6,
-                                  marginHorizontal: 2,
+                                  minHeight: 116,
+                                  paddingTop: 4,
+                                  paddingHorizontal: 8,
+                                  paddingBottom: 0,
+                                  marginHorizontal: 4,
                                   borderTopWidth: 2,
-                                  borderColor: selected()
+                                  borderColor: cell().isToday
                                     ? token().colorPrimary
-                                    : cell().isToday
-                                      ? token().colorPrimaryBorder
-                                      : token().colorSplit,
+                                    : token().colorSplit,
                                   backgroundColor: selected()
                                     ? token().colorPrimaryBg
                                     : disabled()
                                       ? token().colorBgContainerDisabled
                                       : "transparent",
                                   cursor: disabled() ? undefined : "pointer",
+                                  transitionProperty: "background-color",
+                                  transitionDuration: 300,
                                 }
                               : {
                                   flex: 1,
-                                  height: 32,
+                                  height: 40,
                                   alignItems: "center",
                                   justifyContent: "center",
                                   cursor: disabled() ? undefined : "pointer",
@@ -723,11 +689,11 @@ export function Calendar(props: CalendarProps): JSX.Element {
                             else={
                               fullscreen() ? (
                                 <>
-                                  <View style={{ alignSelf: "flex-end" }}>{dateText}</View>
+                                  <View style={{ alignSelf: "flex-end", height: 24, justifyContent: "center" }}>{dateText}</View>
                                   <If when={customInner() !== undefined}>
                                     <View
                                       class={semantic().classes.itemContent}
-                                      style={mergeStyles({ width: "100%", marginTop: 4 }, semantic().styles.itemContent)}
+                                      style={mergeStyles({ width: "100%", minHeight: 86 }, semantic().styles.itemContent)}
                                     >
                                       {renderNode(customInner(), { fontSize: token().fontSizeSM, color: token().colorText })}
                                     </View>
@@ -753,6 +719,8 @@ export function Calendar(props: CalendarProps): JSX.Element {
                                         : "transparent",
                                     borderWidth: cell().isToday && !selected() ? 1 : 0,
                                     borderColor: token().colorPrimary,
+                                    transitionProperty: "background-color",
+                                    transitionDuration: 200,
                                   }}
                                 >
                                   {dateText}

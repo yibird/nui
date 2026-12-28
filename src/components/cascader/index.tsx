@@ -2,114 +2,45 @@ import { Button, Input as BaseInput } from "nsh/base";
 import { Scroll, Text, View, computed, signal } from "nsh";
 import type { JSX, StyleProp, TextStyle, ViewRef, ViewStyle } from "nsh";
 import { useMergedState } from "../_hooks";
-import { PopupOverlay, type AntdPlacement } from "../_internal";
+import { getControlFrameStyle, MiniCheckbox, PopupOverlay, resolveControlFontSize, resolveControlHeight, resolveControlRadius, resolveControlStatus, resolveControlVariant } from "../_internal";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
-import { normalizeSize, useConfig, useLocale, type SizeType, type VariantType } from "../config-provider";
+import { normalizeSize, useConfig, useLocale, type VariantType } from "../config-provider";
 import { useFormItemInputContext, type ValidateStatus } from "../form/context";
-import { Icon } from "../icon";
+import { CloseCircleFilledIcon, CloseIcon, DownIcon, LeftIcon, LoadingIcon, RightIcon, SearchIcon, UpIcon } from "../_icons";
+import type {
+  CascaderBaseProps,
+  CascaderCheckedStrategy,
+  CascaderFieldNames,
+  CascaderMultipleValue,
+  CascaderOption,
+  CascaderPanelProps,
+  CascaderProps,
+  CascaderSearchConfig,
+  CascaderSingleValue,
+  CascaderValue,
+  CascaderValueItem,
+} from "./types";
+
+export type {
+  CascaderCheckedStrategy,
+  CascaderValueItem,
+  CascaderSingleValue,
+  CascaderMultipleValue,
+  CascaderValue,
+  CascaderFieldNames,
+  CascaderOption,
+  CascaderSearchConfig,
+  CascaderSemanticName,
+  CascaderBaseProps,
+  CascaderPanelProps,
+  CascaderProps,
+} from "./types";
 
 export const SHOW_PARENT = "SHOW_PARENT" as const;
 export const SHOW_CHILD = "SHOW_CHILD" as const;
-
-export type CascaderCheckedStrategy = typeof SHOW_PARENT | typeof SHOW_CHILD;
-export type CascaderValueItem = string | number;
-export type CascaderSingleValue = CascaderValueItem[];
-export type CascaderMultipleValue = CascaderSingleValue[];
-export type CascaderValue = CascaderSingleValue | CascaderMultipleValue;
-
-export interface CascaderFieldNames {
-  label?: string;
-  value?: string;
-  children?: string;
-}
-
-export interface CascaderOption {
-  value?: CascaderValueItem;
-  label?: JSX.Element;
-  children?: CascaderOption[];
-  disabled?: boolean;
-  isLeaf?: boolean;
-  loading?: boolean;
-  [key: string]: unknown;
-}
-
-export interface CascaderSearchConfig {
-  filter?: (inputValue: string, path: CascaderOption[], fieldNames: Required<CascaderFieldNames>) => boolean;
-  limit?: number | false;
-  render?: (info: {
-    inputValue: string;
-    path: CascaderOption[];
-    fieldNames: Required<CascaderFieldNames>;
-  }) => JSX.Element;
-}
-
-export type CascaderSemanticName =
-  | "root"
-  | "prefix"
-  | "suffix"
-  | "input"
-  | "placeholder"
-  | "content"
-  | "item"
-  | "itemContent"
-  | "itemRemove"
-  | "clear";
-
-export interface CascaderBaseProps {
-  options?: CascaderOption[];
-  fieldNames?: CascaderFieldNames;
-  value?: CascaderValue;
-  defaultValue?: CascaderValue;
-  multiple?: boolean;
-  changeOnSelect?: boolean;
-  expandTrigger?: "click" | "hover";
-  showCheckedStrategy?: CascaderCheckedStrategy;
-  disabled?: boolean;
-  loadData?: (selectedOptions: CascaderOption[]) => void | Promise<void>;
-  notFoundContent?: JSX.Element;
-  optionRender?: (option: CascaderOption) => JSX.Element;
-  expandIcon?: JSX.Element;
-  loadingIcon?: JSX.Element;
-  rootClass?: string;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-  onChange?: (
-    value: CascaderValue,
-    selectedOptions: CascaderOption[] | CascaderOption[][],
-  ) => void;
-}
-
-export interface CascaderPanelProps extends CascaderBaseProps {}
-
-export interface CascaderProps extends CascaderBaseProps {
-  showSearch?: boolean | CascaderSearchConfig;
-  allowClear?: boolean | { clearIcon?: JSX.Element };
-  size?: SizeType;
-  variant?: VariantType;
-  /** @deprecated Use `variant` instead. */
-  bordered?: boolean;
-  status?: "" | "error" | "warning" | ValidateStatus;
-  placeholder?: string;
-  displayRender?: (labels: string[], selectedOptions: CascaderOption[]) => JSX.Element;
-  placement?: AntdPlacement;
-  maxTagCount?: number | "responsive";
-  open?: boolean;
-  defaultOpen?: boolean;
-  suffix?: JSX.Element;
-  suffixIcon?: JSX.Element;
-  prefix?: JSX.Element;
-  popupRender?: (menu: JSX.Element) => JSX.Element;
-  popupStyle?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<CascaderProps, CascaderSemanticName>;
-  styles?: SemanticStylesType<CascaderProps, CascaderSemanticName, ViewStyle>;
-  onSearch?: (search: string) => void;
-  onOpenChange?: (open: boolean) => void;
-  onDropdownVisibleChange?: (open: boolean) => void;
-  onPopupVisibleChange?: (open: boolean) => void;
-}
 
 function getFieldNames(fn?: CascaderFieldNames): Required<CascaderFieldNames> {
   return {
@@ -274,56 +205,6 @@ function isMultipleValue(v: CascaderValue | undefined): v is CascaderMultipleVal
   return Array.isArray(v) && (v.length === 0 || Array.isArray(v[0]));
 }
 
-function MiniCheckbox(props: {
-  checked: boolean;
-  indeterminate?: boolean;
-  disabled?: boolean;
-  onPress?: () => void;
-}): JSX.Element {
-  const { token } = useToken();
-  return (
-    <Button
-      disabled={props.disabled}
-      onPress={() => props.onPress?.()}
-      style={{
-        width: 16,
-        height: 16,
-        borderRadius: token().borderRadiusSM,
-        borderWidth: 1,
-        borderStyle: "solid",
-        borderColor: props.disabled
-          ? token().colorBorderDisabled
-          : props.checked || props.indeterminate
-            ? token().colorPrimary
-            : token().colorBorder,
-        backgroundColor: props.disabled
-          ? token().colorBgContainerDisabled
-          : props.checked
-            ? token().colorPrimary
-            : token().colorBgContainer,
-        alignItems: "center",
-        justifyContent: "center",
-        flexShrink: 0,
-        marginRight: 8,
-      }}
-    >
-      <If when={props.checked}>
-        <Icon name="check" size={11} strokeWidth={2.5} color={props.disabled ? token().colorTextDisabled : "#ffffff"} />
-      </If>
-      <If when={!props.checked && props.indeterminate}>
-        <View
-          style={{
-            width: 8,
-            height: 2,
-            borderRadius: 1,
-            backgroundColor: props.disabled ? token().colorTextDisabled : token().colorPrimary,
-          }}
-        />
-      </If>
-    </Button>
-  );
-}
-
 interface InternalPanelProps extends CascaderBaseProps {
   onLeafSelect?: () => void;
 }
@@ -384,12 +265,13 @@ function CascaderColumnsView(props: InternalPanelProps): JSX.Element {
     if (closeIfLeaf) props.onLeafSelect?.();
   };
 
+  const selectedLeafKeySet = computed(() => new Set(selectedLeafPaths().map(pathKey)));
+
   const toggleMultiOption = (opt: CascaderOption, prefix: CascaderSingleValue) => {
     if (props.disabled || opt.disabled) return;
     const leaves = collectLeafPaths(opt, prefix, fn());
-    const curSet = new Set(selectedLeafPaths().map(pathKey));
     const curMap = new Map(selectedLeafPaths().map((p) => [pathKey(p), p]));
-    const allChecked = leaves.length > 0 && leaves.every((l) => curSet.has(pathKey(l)));
+    const allChecked = leaves.length > 0 && leaves.every((l) => curMap.has(pathKey(l)));
     if (allChecked) {
       for (const l of leaves) curMap.delete(pathKey(l));
     } else {
@@ -405,7 +287,7 @@ function CascaderColumnsView(props: InternalPanelProps): JSX.Element {
   const getCheckState = (opt: CascaderOption, prefix: CascaderSingleValue): { checked: boolean; indeterminate: boolean } => {
     const leaves = collectLeafPaths(opt, prefix, fn());
     if (leaves.length === 0) return { checked: false, indeterminate: false };
-    const set = new Set(selectedLeafPaths().map(pathKey));
+    const set = selectedLeafKeySet();
     let count = 0;
     for (const l of leaves) {
       if (set.has(pathKey(l))) count += 1;
@@ -489,92 +371,96 @@ function CascaderColumnsView(props: InternalPanelProps): JSX.Element {
       >
         <Each of={columns()} key="index">
           {(col, colIdx) => (
-            <Scroll
+    <Scroll
+      style={{
+        minWidth: 111,
+        height: 180,
+        padding: 4,
+        borderLeftWidth: colIdx() > 0 ? 1 : 0,
+        borderLeftColor: token().colorSplit,
+      }}
+    >
+      <Each of={col()} key={(item) => String(getOptVal(item, fn()))}>
+        {(opt) => {
+          const optPath = () => {
+            const base = (activePath().length > 0 ? activePath() : singleValue()).slice(0, colIdx());
+            return [...base, getOptVal(opt(), fn())];
+          };
+          const prefixPath = () => optPath().slice(0, colIdx());
+          const isActive = () => {
+            const ap = activePath().length > 0 ? activePath() : singleValue();
+            return ap[colIdx()] === getOptVal(opt(), fn());
+          };
+          const isSelected = () => !multiple() && (samePath(singleValue(), optPath()) || isPathPrefix(optPath(), singleValue()));
+          const hasKids = () => getOptChildren(opt(), fn()).length > 0;
+          const showExpand = () => !isLeafOption(opt(), fn()) || hasKids();
+          const isLoading = () => Boolean(opt().loading || loadingKeys()[pathKey(optPath())]);
+          const checkState = () => getCheckState(opt(), prefixPath());
+          const isDisabled = () => Boolean(props.disabled || opt().disabled);
+
+          return (
+            <View
+              onMouseEnter={() => {
+                if (props.expandTrigger === "hover") {
+                  handleActivate(opt(), colIdx(), true);
+                }
+              }}
+              onPress={() => handleActivate(opt(), colIdx(), false)}
+              hoverStyle={isDisabled() || isSelected() || isActive() ? undefined : { backgroundColor: token().controlItemBgHover }}
               style={{
-                minWidth: 120,
-                maxHeight: 216,
-                paddingVertical: 4,
-                borderLeftWidth: colIdx() > 0 ? 1 : 0,
-                borderLeftColor: token().colorSplit,
+                flexDirection: "row",
+                alignItems: "center",
+                paddingHorizontal: 12,
+                paddingVertical: 5,
+                minHeight: token().controlHeight,
+                maxWidth: 400,
+                borderRadius: token().borderRadiusSM,
+                backgroundColor: isSelected() || isActive() ? token().controlItemBgActive : "transparent",
+                cursor: isDisabled() ? "not-allowed" : "pointer",
+                transitionProperty: "all",
+                transitionDuration: 200,
+                direction: config.direction() === "rtl" ? "rtl" : "ltr",
               }}
             >
-              <Each of={col()} key={(item) => String(getOptVal(item, fn()))}>
-                {(opt) => {
-                  const optPath = () => {
-                    const base = (activePath().length > 0 ? activePath() : singleValue()).slice(0, colIdx());
-                    return [...base, getOptVal(opt(), fn())];
-                  };
-                  const prefixPath = () => optPath().slice(0, colIdx());
-                  const isActive = () => {
-                    const ap = activePath().length > 0 ? activePath() : singleValue();
-                    return ap[colIdx()] === getOptVal(opt(), fn());
-                  };
-                  const isSelected = () => !multiple() && (samePath(singleValue(), optPath()) || isPathPrefix(optPath(), singleValue()));
-                  const hasKids = () => getOptChildren(opt(), fn()).length > 0;
-                  const showExpand = () => !isLeafOption(opt(), fn()) || hasKids();
-                  const isLoading = () => Boolean(opt().loading || loadingKeys()[pathKey(optPath())]);
-                  const checkState = () => getCheckState(opt(), prefixPath());
-                  const isDisabled = () => Boolean(props.disabled || opt().disabled);
-
-                  return (
-                    <View
-                      onMouseEnter={() => {
-                        if (props.expandTrigger === "hover") {
-                          handleActivate(opt(), colIdx(), true);
-                        }
-                      }}
-                      onPress={() => handleActivate(opt(), colIdx(), false)}
-                      hoverStyle={isDisabled() ? undefined : { backgroundColor: token().controlItemBgHover }}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        paddingHorizontal: 12,
-                        paddingVertical: 6,
-                        minHeight: 32,
-                        backgroundColor: isSelected() || isActive() ? token().controlItemBgActive : "transparent",
-                        cursor: isDisabled() ? "not-allowed" : "pointer",
-                        opacity: isDisabled() ? 0.5 : 1,
-                        direction: config.direction() === "rtl" ? "rtl" : "ltr",
-                      }}
-                    >
-                      <If when={multiple()}>
-                        <MiniCheckbox
-                          checked={checkState().checked}
-                          indeterminate={checkState().indeterminate}
-                          disabled={isDisabled()}
-                          onPress={() => toggleMultiOption(opt(), prefixPath())}
-                        />
-                      </If>
-                      <View style={{ flex: 1, marginRight: showExpand() ? 8 : 0 }}>
-                        {props.optionRender
-                          ? renderNode(props.optionRender(opt()), {
-                              fontSize: token().fontSize,
-                              color: isDisabled() ? token().colorTextDisabled : token().colorText,
-                              fontWeight: isSelected() ? "600" : "400",
-                            })
-                          : renderNode(getOptLabel(opt(), fn()), {
-                              fontSize: token().fontSize,
-                              color: isDisabled() ? token().colorTextDisabled : token().colorText,
-                              fontWeight: isSelected() ? "600" : "400",
-                            })}
-                      </View>
-                      <If when={isLoading()}>
-                        {props.loadingIcon ?? <Icon name="loading" size={12} color={token().colorPrimary} spin />}
-                      </If>
-                      <If when={!isLoading() && showExpand()}>
-                        {props.expandIcon ?? (
-                          <Icon
-                            name={config.direction() === "rtl" ? "left" : "right"}
-                            size={12}
-                            color={token().colorTextSecondary}
-                          />
-                        )}
-                      </If>
-                    </View>
-                  );
-                }}
-              </Each>
-            </Scroll>
+              <If when={multiple()}>
+                <MiniCheckbox
+                            style={{ marginRight: 8 }}
+                  checked={checkState().checked}
+                  indeterminate={checkState().indeterminate}
+                  disabled={isDisabled()}
+                  onPress={() => toggleMultiOption(opt(), prefixPath())}
+                />
+              </If>
+              <View style={{ flex: 1, marginRight: showExpand() ? 4 : 0 }}>
+                {props.optionRender
+                  ? renderNode(props.optionRender(opt()), {
+                      fontSize: token().fontSize,
+                      lineHeight: 22,
+                      color: isDisabled() ? token().colorTextDisabled : token().colorText,
+                      fontWeight: isSelected() || isActive() ? "600" : "400",
+                    })
+                  : renderNode(getOptLabel(opt(), fn()), {
+                      fontSize: token().fontSize,
+                      lineHeight: 22,
+                      color: isDisabled() ? token().colorTextDisabled : token().colorText,
+                      fontWeight: isSelected() || isActive() ? "600" : "400",
+                    })}
+              </View>
+              <If when={isLoading()}>
+                {props.loadingIcon ?? <LoadingIcon size={12} color={token().colorPrimary} spin />}
+              </If>
+              <If when={!isLoading() && showExpand()}>
+                {props.expandIcon ?? (
+                  config.direction() === "rtl"
+                    ? <LeftIcon size={12} color={isDisabled() ? token().colorTextDisabled : token().colorTextDescription} />
+                    : <RightIcon size={12} color={isDisabled() ? token().colorTextDisabled : token().colorTextDescription} />
+                )}
+              </If>
+            </View>
+          );
+        }}
+      </Each>
+    </Scroll>
           )}
         </Each>
       </If>
@@ -611,23 +497,11 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
 
   const mergedSize = () => normalizeSize(props.size ?? config.componentSize());
   const mergedDisabled = () => Boolean(props.disabled ?? config.componentDisabled());
-  const mergedVariant = (): VariantType => {
-    if (props.variant) return props.variant;
-    if (props.bordered === false) return "borderless";
-    return config.variant() ?? "outlined";
-  };
-  const mergedStatus = (): ValidateStatus => {
-    if (props.status) return props.status;
-    return formCtx.status();
-  };
+  const mergedVariant = () => resolveControlVariant(props.variant, props.bordered, config.variant());
+  const mergedStatus = (): ValidateStatus => resolveControlStatus(props.status, formCtx.status());
 
-  const controlHeight = () => {
-    const s = mergedSize();
-    if (s === "small") return token().controlHeightSM;
-    if (s === "large") return token().controlHeightLG;
-    return token().controlHeight;
-  };
-  const fontSize = () => (mergedSize() === "large" ? token().fontSizeLG : token().fontSize);
+  const controlHeight = () => resolveControlHeight(mergedSize(), token());
+  const fontSize = () => resolveControlFontSize(mergedSize(), token());
 
   const isFormBound = () => formCtx.isFormItemInput() && Boolean(formCtx.name?.());
   const [mergedValue, setMergedValue] = useMergedState<CascaderValue>([], {
@@ -652,8 +526,18 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
     },
   });
 
+  const controlRadius = () => resolveControlRadius(mergedSize(), mergedVariant(), token());
+  const tagHeight = () => {
+    const s = mergedSize();
+    if (s === "small") return 16;
+    if (s === "large") return 32;
+    return 24;
+  };
+
   const searchText = signal("");
   const hovered = signal(false);
+  const clearHovered = signal(false);
+  let suppressNextPress = false;
   let triggerRef: ViewRef | null = null;
 
   const setOpen = (next: boolean) => {
@@ -736,24 +620,6 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
     return limit === false ? filtered : filtered.slice(0, limit);
   });
 
-  const borderColor = () => {
-    const st = mergedStatus();
-    if (mergedVariant() === "borderless") return "transparent";
-    if (st === "error") return token().colorError;
-    if (st === "warning") return token().colorWarning;
-    if (open()) return token().colorPrimary;
-    if (hovered() && !mergedDisabled()) return token().colorPrimaryHover;
-    if (mergedVariant() === "filled") return "transparent";
-    return token().colorBorder;
-  };
-
-  const bgColor = () => {
-    if (mergedDisabled()) return token().colorBgContainerDisabled;
-    if (mergedVariant() === "filled") return hovered() ? token().colorFillSecondary : token().colorFillTertiary;
-    if (mergedVariant() === "borderless" || mergedVariant() === "underlined") return "transparent";
-    return token().colorBgContainer;
-  };
-
   const renderMenu = () => {
     const showSearch = Boolean(props.showSearch);
     const hasQuery = showSearch && searchText().trim().length > 0;
@@ -763,9 +629,6 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
           backgroundColor: token().colorBgElevated,
           borderRadius: token().borderRadiusLG,
           boxShadow: token().boxShadowSecondary,
-          borderWidth: 1,
-          borderStyle: "solid",
-          borderColor: token().colorBorderSecondary,
           overflow: "hidden",
         }}
       >
@@ -853,8 +716,7 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
                       hoverStyle={entry().disabled ? undefined : { backgroundColor: token().controlItemBgHover }}
                       style={{
                         paddingHorizontal: 12,
-                        paddingVertical: 6,
-                        opacity: entry().disabled ? 0.5 : 1,
+                        paddingVertical: 5,
                         cursor: entry().disabled ? "not-allowed" : "pointer",
                       }}
                     >
@@ -865,10 +727,10 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
                               path: entry().options,
                               fieldNames: fn(),
                             }),
-                            { fontSize: token().fontSize, color: token().colorText },
+                            { fontSize: token().fontSize, color: entry().disabled ? token().colorTextDisabled : token().colorText },
                           )
                         : (
-                          <Text style={{ fontSize: token().fontSize, color: token().colorText, numberOfLines: 1 }}>
+                          <Text style={{ fontSize: token().fontSize, color: entry().disabled ? token().colorTextDisabled : token().colorText, numberOfLines: 1 }}>
                             {entry().options.map((o) => getOptLabelText(o, fn())).join(" / ")}
                           </Text>
                         )}
@@ -892,24 +754,27 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
       class={cx(props.rootClass, props.class, semantic().classes.root)}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
-      onPress={() => setOpen(!open())}
+      onPress={() => {
+        if (suppressNextPress) {
+          suppressNextPress = false;
+          return;
+        }
+        setOpen(!open());
+      }}
       style={mergeStyles(
         {
           flexDirection: "row",
           alignItems: "center",
           minHeight: controlHeight(),
-          paddingHorizontal: mergedSize() === "small" ? 8 : 11,
+          paddingHorizontal: mergedSize() === "small" ? 7 : 11,
           paddingVertical: props.multiple ? 2 : 0,
-          borderRadius: mergedVariant() === "underlined" ? 0 : token().borderRadius,
-          backgroundColor: bgColor(),
-          borderWidth: mergedVariant() === "underlined" ? 0 : 1,
-          borderBottomWidth: mergedVariant() === "borderless" ? 0 : 1,
-          borderStyle: "solid",
-          borderColor: borderColor(),
           cursor: mergedDisabled() ? "not-allowed" : "pointer",
-          minWidth: 160,
+          minWidth: 184,
           gap: 4,
+          transitionProperty: "all",
+          transitionDuration: 200,
         },
+        getControlFrameStyle(token(), mergedVariant(), mergedStatus(), open(), hovered(), mergedDisabled(), controlRadius()),
         props.style,
         semantic().styles.root,
       )}
@@ -952,10 +817,13 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
                     {
                       flexDirection: "row",
                       alignItems: "center",
-                      backgroundColor: token().colorFillSecondary,
+                      backgroundColor: mergedVariant() === "filled" ? token().colorBgContainer : token().colorFillSecondary,
+                      borderWidth: mergedVariant() === "filled" ? 1 : 0,
+                      borderColor: mergedVariant() === "filled" ? token().colorSplit : "transparent",
                       borderRadius: token().borderRadiusSM,
-                      paddingHorizontal: 6,
-                      height: mergedSize() === "small" ? 18 : mergedSize() === "large" ? 28 : 22,
+                      paddingLeft: 8,
+                      paddingRight: mergedDisabled() ? 8 : 4,
+                      height: tagHeight(),
                       gap: 4,
                     },
                     semantic().styles.item,
@@ -972,7 +840,7 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
                       onPress={() => removeMultiTag(tagPath())}
                       style={mergeStyles({ padding: 1, cursor: "pointer" }, semantic().styles.itemRemove)}
                     >
-                      <Icon name="close" size={10} color={token().colorTextSecondary} />
+                      <CloseIcon size={10} color={token().colorTextSecondary} />
                     </View>
                   </If>
                 </View>
@@ -1002,22 +870,31 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
         else={
           <View class={semantic().classes.suffix} style={mergeStyles({ flexShrink: 0 }, semantic().styles.suffix)}>
             {props.suffix ?? props.suffixIcon ?? (
-              <Icon
-                name={props.showSearch && open() ? "search" : open() ? "up" : "down"}
-                size={12}
-                color={token().colorTextQuaternary}
-              />
+              props.showSearch && open()
+                ? <SearchIcon size={12} color={token().colorTextQuaternary} />
+                : open()
+                  ? <UpIcon size={12} color={token().colorTextQuaternary} />
+                  : <DownIcon size={12} color={token().colorTextQuaternary} />
             )}
           </View>
         }
       >
         <View
           class={semantic().classes.clear}
-          onPress={() => handleClear()}
+          accessibilityLabel="Clear"
+          onMouseEnter={() => clearHovered.set(true)}
+          onMouseLeave={() => clearHovered.set(false)}
+          onPress={() => {
+            suppressNextPress = true;
+            queueMicrotask(() => {
+              suppressNextPress = false;
+            });
+            handleClear();
+          }}
           style={mergeStyles({ flexShrink: 0, cursor: "pointer" }, semantic().styles.clear)}
         >
           {(typeof props.allowClear === "object" && props.allowClear.clearIcon) || (
-            <Icon name="close-circle-filled" size={14} color={token().colorTextQuaternary} />
+            <CloseCircleFilledIcon size={12} color={clearHovered() ? token().colorIcon : token().colorTextQuaternary} />
           )}
         </View>
       </If>
@@ -1026,6 +903,8 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
         open={open()}
         anchor={triggerRef}
         placement={props.placement ?? "bottomLeft"}
+        motion="slide"
+        duration={200}
         onPressOutside={() => setOpen(false)}
         onCancel={() => setOpen(false)}
         style={props.popupStyle}

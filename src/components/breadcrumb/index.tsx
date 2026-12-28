@@ -1,123 +1,16 @@
-import { context, signal, View } from "nsh";
-import type { JSX, StyleProp, ViewStyle } from "nsh";
+import { computed, context, signal, View } from "nsh";
+import type { JSX } from "nsh";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { useConfig } from "../config-provider";
-import { Dropdown, type DropdownProps } from "../dropdown";
-import { Icon } from "../icon";
+import { Dropdown } from "../dropdown";
+import { DownIcon } from "../_icons";
 import type { ItemType as MenuItemTypeUnion } from "../menu";
+import type { BreadcrumbSemanticClassNames, BreadcrumbSemanticStyles, BreadcrumbProps, BreadcrumbItemProps, BreadcrumbSeparatorProps } from "./types";
 
-export interface BreadcrumbMenuItem {
-  key?: string | number;
-  title?: JSX.Element;
-  label?: JSX.Element;
-  path?: string;
-  href?: string;
-  disabled?: boolean;
-  danger?: boolean;
-  onClick?: () => void;
-}
-
-export interface BreadcrumbMenuProps {
-  items?: BreadcrumbMenuItem[];
-  selectedKeys?: string[];
-  onClick?: (info: { key: string; keyPath: string[] }) => void;
-}
-
-export interface BreadcrumbItemType {
-  key?: string | number;
-  href?: string;
-  path?: string;
-  title?: JSX.Element;
-  menu?: BreadcrumbMenuProps;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-  dropdownProps?: DropdownProps;
-  onClick?: (event?: unknown) => void;
-  onPress?: () => void;
-}
-
-export interface BreadcrumbSeparatorType {
-  type: "separator";
-  key?: string | number;
-  separator?: JSX.Element;
-}
-
-export type ItemType = Partial<BreadcrumbItemType & BreadcrumbSeparatorType>;
-
-export interface BreadcrumbSemanticClassNames {
-  root?: string;
-  item?: string;
-  separator?: string;
-}
-
-export interface BreadcrumbSemanticStyles {
-  root?: StyleProp<ViewStyle>;
-  item?: StyleProp<ViewStyle>;
-  separator?: StyleProp<ViewStyle>;
-}
-
-export type BreadcrumbClassNamesType<T extends Record<string, unknown> = Record<string, unknown>> =
-  SemanticClassNamesType<BreadcrumbProps<T>, keyof BreadcrumbSemanticClassNames>;
-export type BreadcrumbStylesType<T extends Record<string, unknown> = Record<string, unknown>> =
-  SemanticStylesType<BreadcrumbProps<T>, keyof BreadcrumbSemanticStyles>;
-
-export interface BreadcrumbItemRenderContext<T extends Record<string, unknown> = Record<string, unknown>> {
-  route: ItemType;
-  params: T;
-  routes: ItemType[];
-  paths: string[];
-}
-
-export interface BreadcrumbEmits {
-  clickItem: (item: ItemType, event?: unknown) => void;
-}
-
-export interface BreadcrumbEmitsProps {
-  onClickItem?: BreadcrumbEmits["clickItem"];
-}
-
-export interface BreadcrumbProps<T extends Record<string, unknown> = Record<string, unknown>>
-  extends BreadcrumbEmitsProps {
-  prefixCls?: string;
-  params?: T;
-  separator?: JSX.Element;
-  rootClass?: string;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-  items?: ItemType[];
-  classes?: BreadcrumbClassNamesType<T>;
-  styles?: BreadcrumbStylesType<T>;
-  dropdownIcon?: JSX.Element;
-  itemRender?: (route: ItemType, params: T, routes: ItemType[], paths: string[]) => JSX.Element;
-  titleRender?: (params: { item: ItemType; index: number }) => JSX.Element;
-  menuLabelRender?: (params: { item: ItemType; index: number; menu: BreadcrumbMenuItem }) => JSX.Element;
-  menuExtraRender?: (params: { item: ItemType; index: number; menu: BreadcrumbMenuItem }) => JSX.Element;
-  children?: JSX.Element;
-}
-
-export interface BreadcrumbItemProps {
-  prefixCls?: string;
-  separator?: JSX.Element;
-  href?: string;
-  menu?: BreadcrumbMenuProps;
-  dropdownProps?: DropdownProps;
-  dropdownIcon?: JSX.Element;
-  isLast?: boolean;
-  onClick?: (event?: unknown) => void;
-  onPress?: () => void;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-  children?: JSX.Element;
-}
-
-export interface BreadcrumbSeparatorProps {
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-  children?: JSX.Element;
-}
+export type { BreadcrumbMenuItem, BreadcrumbMenuProps, BreadcrumbItemType, BreadcrumbSeparatorType, ItemType, BreadcrumbSemanticClassNames, BreadcrumbSemanticStyles, BreadcrumbClassNamesType, BreadcrumbStylesType, BreadcrumbItemRenderContext, BreadcrumbEmits, BreadcrumbEmitsProps, BreadcrumbProps, BreadcrumbItemProps, BreadcrumbSeparatorProps } from "./types";
 
 interface BreadcrumbContextValue {
   prefixCls: () => string;
@@ -129,8 +22,11 @@ interface BreadcrumbContextValue {
 
 export const BreadcrumbContext = context<BreadcrumbContextValue | undefined>(undefined);
 
+const PATH_PARAM_RE = /:([a-zA-Z0-9_]+)/g;
+const LEADING_SLASH_RE = /^\//;
+
 function replacePathParams(path: string, params: Record<string, unknown>): string {
-  return path.replace(/:([a-zA-Z0-9_]+)/g, (_, key: string) => {
+  return path.replace(PATH_PARAM_RE, (_, key: string) => {
     const v = params[key];
     return v !== undefined && v !== null ? String(v) : `:${key}`;
   });
@@ -199,10 +95,12 @@ export function BreadcrumbItem(props: BreadcrumbItemProps): JSX.Element {
           gap: 4,
           paddingHorizontal: isClickable() ? 4 : 0,
           marginHorizontal: isClickable() ? -4 : 0,
-          paddingVertical: 1,
+          height: 22,
           borderRadius: token().borderRadiusSM,
           backgroundColor: hovered() && isClickable() ? token().colorBgTextHover : "transparent",
           cursor: isClickable() ? "pointer" : undefined,
+          transitionProperty: "color, background-color",
+          transitionDuration: 200,
         },
         ctx?.styles().item,
         props.style,
@@ -215,7 +113,7 @@ export function BreadcrumbItem(props: BreadcrumbItemProps): JSX.Element {
       })}
       <If when={props.menu && props.menu.items && props.menu.items.length > 0}>
         <View style={{ marginLeft: 2 }}>
-          {renderNode(props.dropdownIcon ?? ctx?.dropdownIcon() ?? <Icon name="down" size={12} color={textColor()} />)}
+          {renderNode(props.dropdownIcon ?? ctx?.dropdownIcon() ?? <DownIcon size={12} color={textColor()} />)}
         </View>
       </If>
     </View>
@@ -265,12 +163,12 @@ function BreadcrumbComponent<T extends Record<string, unknown> = Record<string, 
   const { token } = useToken();
 
   const prefixCls = () => getPrefixCls("breadcrumb", props.prefixCls);
-  const semantic = () => resolveSemantic(props, props.classes, props.styles);
+  const semantic = computed(() => resolveSemantic(props, props.classes, props.styles));
 
   const ctxValue: BreadcrumbContextValue = {
     prefixCls,
     separator: () => props.separator ?? "/",
-    dropdownIcon: () => props.dropdownIcon ?? <Icon name="down" size={12} color={token().colorTextDescription} />,
+    dropdownIcon: () => props.dropdownIcon ?? <DownIcon size={12} color={token().colorTextDescription} />,
     classes: () => semantic().classes,
     styles: () => semantic().styles,
   };
@@ -286,7 +184,7 @@ function BreadcrumbComponent<T extends Record<string, unknown> = Record<string, 
       }
 
       if (route.path !== undefined) {
-        const seg = replacePathParams(route.path, params).replace(/^\//, "");
+        const seg = replacePathParams(route.path, params).replace(LEADING_SLASH_RE, "");
         if (seg) paths.push(seg);
       }
 

@@ -2,145 +2,20 @@ import { Button, Input as BaseInput } from "nsh/base";
 import { Scroll, Text, View, computed, signal } from "nsh";
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { useMergedState } from "../_hooks";
+import { MiniCheckbox } from "../_internal";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { useConfig, useLocale } from "../config-provider";
 import { useFormItemInputContext, type ValidateStatus } from "../form/context";
-import { Icon } from "../icon";
+import { CloseCircleFilledIcon, DeleteIcon, LeftIcon, RightIcon, SearchIcon } from "../_icons";
+import type { TransferKey, TransferDirection, TransferItem, TransferRenderResultObject, TransferRenderResult, TransferProps } from "./types";
 
-export type TransferKey = string | number;
-export type TransferDirection = "left" | "right";
-
-export interface TransferItem {
-  key?: TransferKey;
-  title?: string;
-  description?: string;
-  disabled?: boolean;
-  [name: string]: unknown;
-}
-
-export interface TransferRenderResultObject {
-  label: JSX.Element;
-  value: string;
-}
-
-export type TransferRenderResult = JSX.Element | TransferRenderResultObject | string | null;
-
-export interface TransferSearchOption {
-  placeholder?: string;
-  defaultValue?: string;
-}
-
-export type TransferPaginationType =
-  | boolean
-  | {
-      pageSize?: number;
-      simple?: boolean;
-    };
-
-export type TransferSemanticName =
-  | "root"
-  | "section"
-  | "header"
-  | "title"
-  | "body"
-  | "list"
-  | "item"
-  | "itemContent"
-  | "footer"
-  | "actions";
-
-export interface TransferProps<RecordType extends TransferItem = TransferItem> {
-  dataSource?: RecordType[];
-  targetKeys?: TransferKey[];
-  defaultTargetKeys?: TransferKey[];
-  selectedKeys?: TransferKey[];
-  defaultSelectedKeys?: TransferKey[];
-  render?: (item: RecordType) => TransferRenderResult;
-  titles?: JSX.Element[];
-  operations?: JSX.Element[];
-  actions?: JSX.Element[];
-  showSearch?: boolean | TransferSearchOption;
-  filterOption?: (inputValue: string, item: RecordType, direction: TransferDirection) => boolean;
-  showSelectAll?: boolean;
-  oneWay?: boolean;
-  pagination?: TransferPaginationType;
-  disabled?: boolean;
-  status?: "" | "error" | "warning" | ValidateStatus;
-  listStyle?: ViewStyle | ((info: { direction: TransferDirection }) => ViewStyle);
-  operationStyle?: ViewStyle;
-  rowKey?: (record: RecordType) => TransferKey;
-  footer?: (info: { direction: TransferDirection }) => JSX.Element;
-  locale?: {
-    titles?: [string, string];
-    searchPlaceholder?: string;
-    itemUnit?: string;
-    itemsUnit?: string;
-    notFoundContent?: JSX.Element;
-  };
-  rootClass?: string;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<TransferProps<RecordType>, TransferSemanticName>;
-  styles?: SemanticStylesType<TransferProps<RecordType>, TransferSemanticName, ViewStyle>;
-  onChange?: (targetKeys: TransferKey[], direction: TransferDirection, moveKeys: TransferKey[]) => void;
-  onSelectChange?: (sourceSelectedKeys: TransferKey[], targetSelectedKeys: TransferKey[]) => void;
-  onSearch?: (direction: TransferDirection, value: string) => void;
-}
+export type { TransferKey, TransferDirection, TransferItem, TransferRenderResultObject, TransferRenderResult, TransferSearchOption, TransferPaginationType, TransferSemanticName, TransferProps } from "./types";
 
 function isRenderObj(res: TransferRenderResult): res is TransferRenderResultObject {
   return typeof res === "object" && res !== null && !Array.isArray(res) && "label" in res && "value" in res;
-}
-
-function MiniCheckbox(props: {
-  checked: boolean;
-  indeterminate?: boolean;
-  disabled?: boolean;
-  onPress?: () => void;
-}): JSX.Element {
-  const { token } = useToken();
-  return (
-    <Button
-      disabled={props.disabled}
-      onPress={() => props.onPress?.()}
-      style={{
-        width: 16,
-        height: 16,
-        borderRadius: token().borderRadiusSM,
-        borderWidth: 1,
-        borderStyle: "solid",
-        borderColor: props.disabled
-          ? token().colorBorderDisabled
-          : props.checked || props.indeterminate
-            ? token().colorPrimary
-            : token().colorBorder,
-        backgroundColor: props.disabled
-          ? token().colorBgContainerDisabled
-          : props.checked
-            ? token().colorPrimary
-            : token().colorBgContainer,
-        alignItems: "center",
-        justifyContent: "center",
-        flexShrink: 0,
-      }}
-    >
-      <If when={props.checked}>
-        <Icon name="check" size={11} strokeWidth={2.5} color={props.disabled ? token().colorTextDisabled : "#ffffff"} />
-      </If>
-      <If when={!props.checked && props.indeterminate}>
-        <View
-          style={{
-            width: 8,
-            height: 2,
-            borderRadius: 1,
-            backgroundColor: props.disabled ? token().colorTextDisabled : token().colorPrimary,
-          }}
-        />
-      </If>
-    </Button>
-  );
 }
 
 export function Transfer<RecordType extends TransferItem = TransferItem>(
@@ -210,13 +85,14 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
   const filterList = (list: RecordType[], query: string, dir: TransferDirection): RecordType[] => {
     const q = query.trim();
     if (!q) return list;
+    const ql = q.toLowerCase();
     return list.filter((item) => {
       if (props.filterOption) return props.filterOption(q, item, dir);
       const { text } = renderItemContent(item);
       return (
-        text.toLowerCase().includes(q.toLowerCase()) ||
-        (item.title ?? "").toLowerCase().includes(q.toLowerCase()) ||
-        (item.description ?? "").toLowerCase().includes(q.toLowerCase())
+        text.toLowerCase().includes(ql) ||
+        (item.title ?? "").toLowerCase().includes(ql) ||
+        (item.description ?? "").toLowerCase().includes(ql)
       );
     });
   };
@@ -266,20 +142,26 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
     if (mergedDisabled()) return;
     const keysToMove =
       explicitKeys ??
-      (dir === "right" ? sourceSelectedKeys() : targetSelectedKeys()).filter((k) => {
+      (() => {
         const list = dir === "right" ? splitLists().source : splitLists().target;
-        const found = list.find((it) => getKey(it) === k);
-        return found && !found.disabled;
-      });
+        const byKey = new Map<TransferKey, RecordType>();
+        for (const it of list) byKey.set(getKey(it), it);
+        return (dir === "right" ? sourceSelectedKeys() : targetSelectedKeys()).filter((k) => {
+          const found = byKey.get(k);
+          return found && !found.disabled;
+        });
+      })();
     if (keysToMove.length === 0) return;
 
     const moveSet = new Set(keysToMove);
+    const curTargets = targetKeys();
+    const targetSet = new Set(curTargets);
     const prevSourceSel = sourceSelectedKeys();
     const prevTargetSel = targetSelectedKeys();
     const nextTargets =
       dir === "right"
-        ? [...targetKeys(), ...keysToMove.filter((k) => !targetKeys().includes(k))]
-        : targetKeys().filter((k) => !moveSet.has(k));
+        ? [...curTargets, ...keysToMove.filter((k) => !targetSet.has(k))]
+        : curTargets.filter((k) => !moveSet.has(k));
 
     setTargetKeys(nextTargets);
     props.onChange?.(nextTargets, dir, keysToMove);
@@ -301,15 +183,17 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
 
   const paneStyle = (dir: TransferDirection): StyleProp<ViewStyle> => {
     const custom = typeof props.listStyle === "function" ? props.listStyle({ direction: dir }) : props.listStyle;
+    const hasPagination = pageSize() > 0;
     return mergeStyles(
       {
-        width: 220,
-        height: 260,
+        width: hasPagination ? 250 : 180,
+        height: hasPagination ? undefined : 200,
+        minHeight: 200,
         borderWidth: 1,
         borderStyle: "solid",
         borderColor: borderColor(),
         borderRadius: token().borderRadiusLG,
-        backgroundColor: token().colorBgContainer,
+        backgroundColor: mergedDisabled() ? token().colorBgContainerDisabled : token().colorBgContainer,
         overflow: "hidden",
       },
       custom,
@@ -373,11 +257,14 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
             {
               flexDirection: "row",
               alignItems: "center",
-              height: 40,
+              height: token().controlHeightLG,
+              paddingTop: 8,
+              paddingBottom: 9,
               paddingHorizontal: 12,
+              backgroundColor: mergedDisabled() ? token().colorBgContainerDisabled : token().colorBgContainer,
               borderBottomWidth: 1,
               borderBottomColor: token().colorSplit,
-              gap: 8,
+              gap: 4,
             },
             semantic().styles.header,
           )}
@@ -390,25 +277,25 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
               onPress={() => toggleSelectAll(pagedItems(), dir)}
             />
           </If>
-          <Text style={{ fontSize: token().fontSize, color: token().colorTextSecondary }}>
+          <Text style={{ fontSize: token().fontSize, color: mergedDisabled() ? token().colorTextDisabled : token().colorText }}>
             {selKeys().length > 0 ? `${selKeys().length}/${filtered().length} ${unit()}` : `${filtered().length} ${unit()}`}
           </Text>
           <View style={{ flex: 1 }} />
           <View class={semantic().classes.title} style={semantic().styles.title}>
-            {renderNode(title(), { fontSize: token().fontSize, color: token().colorText })}
+            {renderNode(title(), { fontSize: token().fontSize, color: mergedDisabled() ? token().colorTextDisabled : token().colorText })}
           </View>
         </View>
 
         {/* Search */}
         <If when={props.showSearch}>
-          <View style={{ padding: 8, borderBottomWidth: 1, borderBottomColor: token().colorSplit }}>
+          <View style={{ padding: 12 }}>
             <View
               style={{
                 flexDirection: "row",
                 alignItems: "center",
-                height: 28,
-                paddingHorizontal: 8,
-                borderRadius: token().borderRadiusSM,
+                height: token().controlHeight,
+                paddingHorizontal: 11,
+                borderRadius: token().borderRadius,
                 borderWidth: 1,
                 borderStyle: "solid",
                 borderColor: token().colorBorder,
@@ -416,7 +303,7 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
                 gap: 6,
               }}
             >
-              <Icon name="search" size={12} color={token().colorTextQuaternary} />
+              <SearchIcon size={12} color={token().colorTextQuaternary} />
               <BaseInput
                 value={query()}
                 disabled={mergedDisabled()}
@@ -424,14 +311,14 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
                 onChange={(e) => setQuery(e.value)}
                 style={{
                   flex: 1,
-                  fontSize: token().fontSizeSM,
+                  fontSize: token().fontSize,
                   color: token().colorText,
                   backgroundColor: "transparent",
                 }}
               />
               <If when={query().length > 0 && !mergedDisabled()}>
                 <View onPress={() => setQuery("")} style={{ cursor: "pointer" }}>
-                  <Icon name="close-circle-filled" size={12} color={token().colorTextQuaternary} />
+                  <CloseCircleFilledIcon size={12} color={token().colorTextQuaternary} />
                 </View>
               </If>
             </View>
@@ -459,6 +346,8 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
                 const key = () => getKey(item(), idx());
                 const checked = () => selKeys().includes(key());
                 const isRowDisabled = () => Boolean(mergedDisabled() || item().disabled);
+                const isOneWayRight = () => Boolean(props.oneWay && !isLeft);
+                const rmHover = signal(false);
                 const rendered = () => renderItemContent(item());
 
                 return (
@@ -468,17 +357,27 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
                       if (isRowDisabled()) return;
                       if (showCheckbox()) toggleItem(key(), dir);
                     }}
-                    hoverStyle={isRowDisabled() ? undefined : { backgroundColor: token().controlItemBgHover }}
+                    hoverStyle={
+                      isRowDisabled() || isOneWayRight()
+                        ? undefined
+                        : {
+                            backgroundColor: checked()
+                              ? token().controlItemBgActiveHover
+                              : token().controlItemBgHover,
+                          }
+                    }
                     style={mergeStyles(
                       {
                         flexDirection: "row",
                         alignItems: "center",
                         paddingHorizontal: 12,
-                        paddingVertical: 6,
+                        paddingVertical: 5,
                         minHeight: 32,
                         gap: 8,
-                        opacity: isRowDisabled() ? 0.5 : 1,
-                        cursor: isRowDisabled() ? "not-allowed" : "pointer",
+                        backgroundColor: checked() && showCheckbox() ? token().controlItemBgActive : "transparent",
+                        cursor: isRowDisabled() ? "not-allowed" : isOneWayRight() ? "default" : "pointer",
+                        transitionProperty: "all",
+                        transitionDuration: 300,
                       },
                       semantic().styles.item,
                     )}
@@ -496,12 +395,14 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
                         color: isRowDisabled() ? token().colorTextDisabled : token().colorText,
                       })}
                     </View>
-                    <If when={props.oneWay && !isLeft && !isRowDisabled()}>
+                    <If when={isOneWayRight() && !isRowDisabled()}>
                       <View
+                        onMouseEnter={() => rmHover.set(true)}
+                        onMouseLeave={() => rmHover.set(false)}
                         onPress={() => moveKeys("left", [key()])}
-                        style={{ padding: 2, cursor: "pointer" }}
+                        style={{ padding: 0, cursor: "pointer", transitionProperty: "all", transitionDuration: 300 }}
                       >
-                        <Icon name="delete" size={13} color={token().colorTextSecondary} />
+                        <DeleteIcon size={13} color={rmHover() ? token().colorTextSecondary : token().colorBorder} />
                       </View>
                     </If>
                   </View>
@@ -518,8 +419,7 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
               flexDirection: "row",
               alignItems: "center",
               justifyContent: "flex-end",
-              paddingHorizontal: 8,
-              paddingVertical: 4,
+              padding: 8,
               gap: 6,
               borderTopWidth: 1,
               borderTopColor: token().colorSplit,
@@ -538,7 +438,7 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
                 cursor: page() <= 1 ? "not-allowed" : "pointer",
               }}
             >
-              <Icon name="left" size={12} color={token().colorTextSecondary} />
+              <LeftIcon size={12} color={token().colorTextSecondary} />
             </Button>
             <Text style={{ fontSize: token().fontSizeSM, color: token().colorTextSecondary }}>
               {`${Math.min(page(), totalPages())} / ${totalPages()}`}
@@ -556,7 +456,7 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
                 cursor: page() >= totalPages() ? "not-allowed" : "pointer",
               }}
             >
-              <Icon name="right" size={12} color={token().colorTextSecondary} />
+              <RightIcon size={12} color={token().colorTextSecondary} />
             </Button>
           </View>
         </If>
@@ -592,8 +492,8 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
       style={mergeStyles(
         {
           flexDirection: "row",
-          alignItems: "center",
-          gap: 10,
+          alignItems: "stretch",
+          gap: 8,
         },
         props.style,
         semantic().styles.root,
@@ -604,7 +504,7 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
       <View
         class={semantic().classes.actions}
         style={mergeStyles(
-          { gap: 6, alignItems: "center", justifyContent: "center" },
+          { gap: 4, alignItems: "center", justifyContent: "center", alignSelf: "center" },
           props.operationStyle,
           semantic().styles.actions,
         )}
@@ -613,8 +513,8 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
           disabled={!canMoveRight()}
           onPress={() => moveKeys("right")}
           style={{
-            minWidth: 28,
-            height: 28,
+            minWidth: token().controlHeightSM,
+            height: token().controlHeightSM,
             paddingHorizontal: rightOp() ? 8 : 0,
             borderRadius: token().borderRadiusSM,
             borderWidth: 1,
@@ -631,7 +531,7 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
           {rightOp() !== undefined
             ? renderNode(rightOp(), { fontSize: token().fontSizeSM, color: canMoveRight() ? "#ffffff" : token().colorTextDisabled })
             : null}
-          <Icon name="right" size={12} color={canMoveRight() ? "#ffffff" : token().colorTextDisabled} />
+          <RightIcon size={12} color={canMoveRight() ? "#ffffff" : token().colorTextDisabled} />
         </Button>
 
         <If when={!props.oneWay}>
@@ -639,8 +539,8 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
             disabled={!canMoveLeft()}
             onPress={() => moveKeys("left")}
             style={{
-              minWidth: 28,
-              height: 28,
+              minWidth: token().controlHeightSM,
+              height: token().controlHeightSM,
               paddingHorizontal: leftOp() ? 8 : 0,
               borderRadius: token().borderRadiusSM,
               borderWidth: 1,
@@ -654,7 +554,7 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
               cursor: canMoveLeft() ? "pointer" : "not-allowed",
             }}
           >
-            <Icon name="left" size={12} color={canMoveLeft() ? "#ffffff" : token().colorTextDisabled} />
+            <LeftIcon size={12} color={canMoveLeft() ? "#ffffff" : token().colorTextDisabled} />
             {leftOp() !== undefined
               ? renderNode(leftOp(), { fontSize: token().fontSizeSM, color: canMoveLeft() ? "#ffffff" : token().colorTextDisabled })
               : null}

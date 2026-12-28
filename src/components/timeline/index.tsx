@@ -1,69 +1,15 @@
-import { View } from "nsh";
-import type { JSX, StyleProp, TextStyle, ViewStyle } from "nsh";
+import { computed, View } from "nsh";
+import type { JSX, TextStyle } from "nsh";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
-import { Icon } from "../icon";
+import { LoadingIcon } from "../_icons";
 import { useToken } from "../../theme";
+import type { ItemPlacement, ItemPosition, TimelineMode, TimelineVariant, TimelineItemType, TimelineItemProps, TimelineProps } from "./types";
 
-export type TimelineColor = "blue" | "red" | "green" | "gray" | (string & {});
-export type ItemPlacement = "start" | "end";
-export type ItemPosition = "left" | "right" | "start" | "end";
-export type TimelineMode = ItemPosition | "alternate";
-export type TimelineVariant = "outlined" | "filled";
-
-export type TimelineSemanticName =
-  | "root"
-  | "item"
-  | "itemIcon"
-  | "itemRail"
-  | "itemContent"
-  | "itemTitle"
-  | "itemHeader";
-
-export interface TimelineItemType {
-  color?: TimelineColor;
-  class?: string;
-  className?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: Partial<Record<TimelineSemanticName, string>>;
-  styles?: Partial<Record<TimelineSemanticName, StyleProp<ViewStyle>>>;
-  placement?: ItemPlacement;
-  position?: ItemPosition;
-  loading?: boolean;
-  key?: string | number;
-  title?: JSX.Element;
-  content?: JSX.Element;
-  label?: JSX.Element;
-  children?: JSX.Element;
-  icon?: JSX.Element;
-  dot?: JSX.Element;
-}
-
-export interface TimelineItemProps extends Omit<TimelineItemType, "className" | "class" | "style" | "classes" | "styles" | "key"> {}
+export type { TimelineColor, ItemPlacement, ItemPosition, TimelineMode, TimelineVariant, TimelineSemanticName, TimelineItemType, TimelineItemProps, TimelineProps } from "./types";
 
 export const TIMELINE_ITEM_MARK = "_NUI_TIMELINE_ITEM";
-
-export interface TimelineProps {
-  pending?: JSX.Element;
-  pendingDot?: JSX.Element;
-  reverse?: boolean;
-  mode?: TimelineMode;
-  items?: TimelineItemType[];
-  dotRender?: (params: { item: TimelineItemType; index: number }) => JSX.Element;
-  labelRender?: (params: { item: TimelineItemType; index: number }) => JSX.Element;
-  contentRender?: (params: { item: TimelineItemType; index: number }) => JSX.Element;
-  orientation?: "horizontal" | "vertical";
-  direction?: "horizontal" | "vertical";
-  variant?: TimelineVariant;
-  titleSpan?: string | number;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<TimelineProps, TimelineSemanticName>;
-  styles?: SemanticStylesType<TimelineProps, TimelineSemanticName>;
-  children?: JSX.Element;
-}
 
 function resolveDotColor(color: string | undefined, token: Record<string, unknown>): string {
   if (!color || color === "blue" || color === "processing") return String(token.colorPrimary ?? "#1677ff");
@@ -102,7 +48,7 @@ function renderDotNode(
     return renderNode(custom, { fontSize: 14, color: dotColor });
   }
   if (item.loading) {
-    return <Icon name="loading" size={14} color={dotColor} spin />;
+    return <LoadingIcon size={14} color={dotColor} spin />;
   }
   return (
     <View
@@ -135,7 +81,7 @@ export function TimelineItem(props: TimelineItemProps): JSX.Element {
   });
 
   return (
-    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12, paddingBottom: 16 }}>
+    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12, paddingBottom: 20 }}>
       <View style={{ width: 16, alignItems: "center", paddingTop: 4 }}>
         {renderDotNode(props, 0, dotColor(), "outlined", token().colorBgContainer)}
       </View>
@@ -152,7 +98,7 @@ export function TimelineItem(props: TimelineItemProps): JSX.Element {
 function TimelineComponent(props: TimelineProps): JSX.Element {
   const { token } = useToken();
 
-  const semantic = () => resolveSemantic(props, props.classes, props.styles);
+  const semantic = computed(() => resolveSemantic(props, props.classes, props.styles));
   const orientation = () => props.orientation ?? props.direction ?? "vertical";
   const mode = () => normalizeMode(props.mode);
   const variant = (): TimelineVariant => props.variant ?? "outlined";
@@ -347,7 +293,7 @@ function TimelineComponent(props: TimelineProps): JSX.Element {
                               marginVertical: 2,
                               borderLeftWidth: 2,
                               borderColor: token().colorSplit,
-                              borderStyle: railDashed() ? "dashed" : "solid",
+                              borderStyle: railDashed() ? "dotted" : "solid",
                             },
                             semantic().styles.itemRail,
                             item().styles?.itemRail,
@@ -438,7 +384,7 @@ function TimelineComponent(props: TimelineProps): JSX.Element {
                             marginHorizontal: 6,
                             borderTopWidth: 2,
                             borderColor: token().colorSplit,
-                            borderStyle: railDashed() ? "dashed" : "solid",
+                            borderStyle: railDashed() ? "dotted" : "solid",
                           },
                           semantic().styles.itemRail,
                           item().styles?.itemRail,

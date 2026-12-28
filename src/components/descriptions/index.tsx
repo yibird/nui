@@ -1,66 +1,14 @@
 import { cleanup, computed, context, signal, View } from "nsh";
-import type { JSX, StyleProp, ViewStyle } from "nsh";
+import type { JSX } from "nsh";
 import { useBreakpoint } from "../_hooks";
 import { genUid, renderNode } from "../_utils/render";
 import { resolveResponsiveValue, type Breakpoint } from "../_utils/responsive";
-import {
-  resolveSemantic,
-  type SemanticClassNames,
-  type SemanticClassNamesType,
-  type SemanticStyles,
-  type SemanticStylesType,
-} from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
-import { type SizeType } from "../config-provider";
+import type { DescriptionsSpan, DescriptionsItemProps, DescriptionsItemType, DescriptionsProps } from "./types";
 
-export type DescriptionsSemanticName = "root" | "header" | "title" | "extra" | "label" | "content";
-
-export type DescriptionsSpan = number | "filled" | Partial<Record<Breakpoint, number>>;
-
-export interface DescriptionsItemProps {
-  key?: string | number;
-  label?: JSX.Element;
-  content?: JSX.Element;
-  span?: DescriptionsSpan;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-  labelStyle?: StyleProp<ViewStyle>;
-  contentStyle?: StyleProp<ViewStyle>;
-  classes?: Partial<Pick<SemanticClassNames<DescriptionsSemanticName>, "label" | "content">>;
-  styles?: Partial<Pick<SemanticStyles<DescriptionsSemanticName>, "label" | "content">>;
-  children?: JSX.Element;
-}
-
-export type DescriptionsItemType = DescriptionsItemProps;
-
-export interface DescriptionsRenderInfo {
-  item: DescriptionsItemType & { filled?: boolean; span?: number };
-  index: number;
-  value: JSX.Element;
-}
-
-export interface DescriptionsProps {
-  bordered?: boolean;
-  size?: SizeType | "default";
-  title?: JSX.Element;
-  extra?: JSX.Element;
-  column?: number | Partial<Record<Breakpoint, number>>;
-  layout?: "horizontal" | "vertical";
-  colon?: boolean;
-  items?: DescriptionsItemType[];
-  labelRender?: (info: DescriptionsRenderInfo) => JSX.Element;
-  contentRender?: (info: DescriptionsRenderInfo) => JSX.Element;
-  labelStyle?: StyleProp<ViewStyle>;
-  contentStyle?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<DescriptionsProps, DescriptionsSemanticName>;
-  styles?: SemanticStylesType<DescriptionsProps, DescriptionsSemanticName>;
-  id?: string;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  children?: JSX.Element;
-}
+export type { DescriptionsSemanticName, DescriptionsSpan, DescriptionsItemProps, DescriptionsItemType, DescriptionsRenderInfo, DescriptionsProps } from "./types";
 
 interface RegisteredEntry {
   id: string;
@@ -191,10 +139,11 @@ function DescriptionsBase(props: DescriptionsProps): JSX.Element {
   const showColon = () => props.colon !== false && !isBordered();
 
   const pad = computed(() => {
+    const t = token();
     const s = props.size ?? "default";
-    if (s === "small") return { v: 8, h: 16 };
-    if (s === "middle" || s === "medium") return { v: 12, h: 20 };
-    return { v: 16, h: 24 };
+    if (s === "small") return { v: t.paddingXS, h: t.padding };
+    if (s === "middle" || s === "medium") return { v: t.paddingSM, h: t.paddingLG };
+    return { v: t.padding, h: t.paddingLG };
   });
 
   const hasHeader = computed(
@@ -242,7 +191,7 @@ function DescriptionsBase(props: DescriptionsProps): JSX.Element {
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "space-between",
-                marginBottom: props.size === "small" ? 10 : 16,
+                marginBottom: props.size === "small" ? 10 : 20,
                 gap: 12,
               },
               sem().styles.header,
@@ -280,7 +229,7 @@ function DescriptionsBase(props: DescriptionsProps): JSX.Element {
           style={{
             width: "100%",
             borderWidth: isBordered() ? 1 : 0,
-            borderColor: token().colorBorderSecondary,
+            borderColor: token().colorSplit,
             borderRadius: isBordered() ? token().borderRadiusLG : 0,
             overflow: isBordered() ? "hidden" : "visible",
           }}
@@ -350,13 +299,15 @@ function DescriptionsBase(props: DescriptionsProps): JSX.Element {
                                       })
                                     }
                                     <If when={showColon()}>
-                                      {() =>
-                                        renderNode(":", {
-                                          fontSize: token().fontSize,
-                                          lineHeight: 22,
-                                          color: token().colorTextTertiary,
-                                        })
-                                      }
+                                      <View style={{ marginLeft: 2, marginRight: 8 }}>
+                                        {() =>
+                                          renderNode(":", {
+                                            fontSize: token().fontSize,
+                                            lineHeight: 22,
+                                            color: token().colorTextTertiary,
+                                          })
+                                        }
+                                      </View>
                                     </If>
                                   </View>
                                 </If>

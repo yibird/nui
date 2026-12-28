@@ -1,59 +1,16 @@
-import { openUrl, signal, Text, View } from "nsh";
-import type { JSX, StyleProp, TextStyle, ViewStyle } from "nsh";
+import { computed, openUrl, signal, Text, View } from "nsh";
+import type { JSX, TextStyle } from "nsh";
 import { ANTD_PRESET_COLOR_HEX, type AntdPresetColorKey } from "../_utils/color";
 import { useMergedState } from "../_hooks";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useConfig } from "../config-provider";
-import { Icon, IconColorContext } from "../icon";
+import { CloseIcon, IconColorContext } from "../_icons";
 import { getAlphaColor, parseColorToRgb, useToken } from "../../theme";
+import type { TagVariant, TagCloseEvent, TagClosableConfig, TagProps, CheckableTagProps, CheckableTagValue, CheckableTagOption, CheckableTagGroupProps } from "./types";
 
-export type TagStatusColor = "success" | "processing" | "error" | "warning" | "default";
-export type TagColor = AntdPresetColorKey | `${AntdPresetColorKey}-inverse` | TagStatusColor | (string & {});
-export type TagVariant = "filled" | "solid" | "outlined";
-
-export type TagSemanticName = "root" | "icon" | "content" | "close";
-export type TagSemanticClassNames = Partial<Record<TagSemanticName, string>>;
-export type TagSemanticStyles = Partial<Record<TagSemanticName, StyleProp<ViewStyle>>>;
-
-export interface TagCloseEvent {
-  defaultPrevented: boolean;
-  preventDefault: () => void;
-  stopPropagation: () => void;
-}
-
-export interface TagClosableConfig {
-  closeIcon?: JSX.Element;
-  disabled?: boolean;
-  onClose?: (ev: TagCloseEvent) => void;
-  accessibilityLabel?: string;
-}
-
-export interface TagProps {
-  color?: TagColor;
-  closable?: boolean | TagClosableConfig;
-  closeIcon?: JSX.Element;
-  icon?: JSX.Element;
-  onClick?: () => void;
-  onClose?: (ev: TagCloseEvent) => void;
-  href?: string;
-  target?: string;
-  disabled?: boolean;
-  bordered?: boolean;
-  variant?: TagVariant;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<TagProps, TagSemanticName>;
-  styles?: SemanticStylesType<TagProps, TagSemanticName>;
-  testID?: string;
-  children?: JSX.Element;
-}
-
-export interface TagRef {
-  nativeElement?: unknown;
-}
+export type { TagStatusColor, TagColor, TagVariant, TagSemanticName, TagSemanticClassNames, TagSemanticStyles, TagCloseEvent, TagClosableConfig, TagProps, TagRef, CheckableTagProps, CheckableTagValue, CheckableTagOption, CheckableTagGroupSemanticName, CheckableTagGroupProps, CheckableTagGroupRef } from "./types";
 
 const PRESET_SET = new Set<string>(Object.keys(ANTD_PRESET_COLOR_HEX));
 const STATUS_SET = new Set<string>(["success", "processing", "error", "warning", "default"]);
@@ -78,14 +35,14 @@ function resolveTagColors(
   if (!color || color === "default") {
     if (variant === "solid") {
       return {
-        bg: isDark ? "rgba(255,255,255,0.22)" : "rgba(0,0,0,0.65)",
-        fg: "#ffffff",
+        bg: String(token.colorBgSolid ?? (isDark ? "rgba(255,255,255,0.95)" : "#000000")),
+        fg: isDark ? "#000000" : "#ffffff",
         borderColor: "transparent",
         borderWidth: 0,
       };
     }
     return {
-      bg: variant === "filled" ? colorFillTertiary : String(token.colorFillQuaternary ?? "rgba(0,0,0,0.02)"),
+      bg: variant === "filled" ? (isDark ? "#272727" : "#f5f5f5") : String(token.colorFillQuaternary ?? "rgba(0,0,0,0.02)"),
       fg: colorText,
       borderColor: bordered && variant === "outlined" ? colorBorder : "transparent",
       borderWidth: bordered && variant === "outlined" ? 1 : 0,
@@ -206,11 +163,21 @@ function TagComponent(props: TagProps): JSX.Element {
   const cfg = useConfig();
   const closed = signal(false);
 
-  const semantic = () => resolveSemantic(props, props.classes, props.styles);
+  const semantic = computed(() => resolveSemantic(props, props.classes, props.styles));
+  const tagCfg = () =>
+    cfg.components().tag as { closable?: boolean | TagClosableConfig; closeIcon?: JSX.Element } | undefined;
   const closableCfg = (): TagClosableConfig | null => {
-    if (!props.closable) return null;
-    return typeof props.closable === "object" ? props.closable : {};
+    const raw =
+      props.closable !== undefined && props.closable !== null
+        ? props.closable
+        : tagCfg()?.closable;
+    if (raw === false) return null;
+    if (raw === undefined || raw === null) {
+      return tagCfg()?.closeIcon !== undefined ? {} : null;
+    }
+    return typeof raw === "object" ? raw : {};
   };
+  const resolvedCloseIcon = () => closableCfg()?.closeIcon ?? props.closeIcon ?? tagCfg()?.closeIcon;
 
   const resolvedVariant = (): TagVariant => {
     if (props.variant) return props.variant;
@@ -219,7 +186,7 @@ function TagComponent(props: TagProps): JSX.Element {
     if (c && (c.endsWith("-inverse") || (!PRESET_SET.has(c) && !STATUS_SET.has(c)))) {
       return "solid";
     }
-    return "outlined";
+    return "filled";
   };
 
   const palette = () => {
@@ -281,15 +248,17 @@ function TagComponent(props: TagProps): JSX.Element {
             flexDirection: "row",
             alignItems: "center",
             width: "fit-content",
-            gap: 4,
+            minHeight: 22,
+            gap: 7,
             paddingHorizontal: 7,
-            paddingVertical: 1,
+            paddingVertical: 0,
             borderRadius: token().borderRadiusSM,
             backgroundColor: isDisabled() ? token().colorBgContainerDisabled : palette().bg,
             borderColor: isDisabled() ? token().colorBorderDisabled : palette().borderColor,
             borderWidth: palette().borderWidth,
-            opacity: isDisabled() ? 0.65 : 1,
-            cursor: interactive() ? "pointer" : undefined,
+            cursor: interactive() ? "pointer" : isDisabled() ? "not-allowed" : undefined,
+            transitionProperty: "all",
+            transitionDuration: 200,
           },
           semantic().styles.root,
           props.style,
@@ -323,39 +292,27 @@ function TagComponent(props: TagProps): JSX.Element {
             onPress={isCloseDisabled() ? undefined : handleClose}
             style={mergeStyles(
               {
-                marginLeft: 2,
+                marginLeft: 3,
                 alignItems: "center",
                 justifyContent: "center",
-                opacity: isCloseDisabled() ? 0.45 : 0.72,
-                cursor: isCloseDisabled() ? undefined : "pointer",
+                cursor: isCloseDisabled() ? "not-allowed" : "pointer",
+                transitionProperty: "color",
+                transitionDuration: 200,
               },
               semantic().styles.close,
             )}
           >
             <If
-              when={props.closeIcon !== undefined || closableCfg()?.closeIcon !== undefined}
-              else={<Icon name="close" size={10} color={isDisabled() ? token().colorTextDisabled : palette().fg} />}
+              when={resolvedCloseIcon() !== undefined}
+              else={<CloseIcon size={10} color={isDisabled() || isCloseDisabled() ? token().colorTextDisabled : palette().fg} />}
             >
-              {renderNode(closableCfg()?.closeIcon ?? props.closeIcon, textStyle())}
+              {renderNode(resolvedCloseIcon(), textStyle())}
             </If>
           </View>
         </If>
       </View>
     </If>
   );
-}
-
-export interface CheckableTagProps {
-  checked?: boolean;
-  icon?: JSX.Element;
-  disabled?: boolean;
-  onChange?: (checked: boolean) => void;
-  onClick?: () => void;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  testID?: string;
-  children?: JSX.Element;
 }
 
 export function CheckableTag(props: CheckableTagProps): JSX.Element {
@@ -399,7 +356,7 @@ export function CheckableTag(props: CheckableTagProps): JSX.Element {
         isDisabled()
           ? undefined
           : {
-              backgroundColor: isChecked() ? token().colorPrimaryHover : "transparent",
+              backgroundColor: isChecked() ? token().colorPrimaryHover : token().colorFillSecondary,
             }
       }
       style={mergeStyles(
@@ -407,18 +364,21 @@ export function CheckableTag(props: CheckableTagProps): JSX.Element {
           flexDirection: "row",
           alignItems: "center",
           width: "fit-content",
+          minHeight: 22,
           gap: 4,
           paddingHorizontal: 8,
-          paddingVertical: 2,
+          paddingVertical: 0,
           borderRadius: token().borderRadiusSM,
           backgroundColor: isDisabled()
             ? isChecked()
-              ? token().colorFillSecondary
+              ? token().colorFillTertiary
               : "transparent"
             : isChecked()
               ? token().colorPrimary
               : "transparent",
-          cursor: isDisabled() ? undefined : "pointer",
+          cursor: isDisabled() ? "not-allowed" : "pointer",
+          transitionProperty: "background-color, color",
+          transitionDuration: 200,
         },
         props.style,
       )}
@@ -429,36 +389,6 @@ export function CheckableTag(props: CheckableTagProps): JSX.Element {
       {renderNode(props.children, textStyle())}
     </View>
   );
-}
-
-export type CheckableTagValue = string | number;
-
-export interface CheckableTagOption<V extends CheckableTagValue = CheckableTagValue> {
-  value: V;
-  label: JSX.Element;
-  disabled?: boolean;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-}
-
-export type CheckableTagGroupSemanticName = "root" | "item";
-
-export interface CheckableTagGroupProps<V extends CheckableTagValue = CheckableTagValue> {
-  options?: Array<CheckableTagOption<V> | V>;
-  value?: V | V[] | null;
-  defaultValue?: V | V[] | null;
-  multiple?: boolean;
-  disabled?: boolean;
-  onChange?: (value: V | V[] | null) => void;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: Partial<Record<CheckableTagGroupSemanticName, string>>;
-  styles?: Partial<Record<CheckableTagGroupSemanticName, StyleProp<ViewStyle>>>;
-}
-
-export interface CheckableTagGroupRef {
-  nativeElement?: unknown;
 }
 
 export function CheckableTagGroup<V extends CheckableTagValue = CheckableTagValue>(

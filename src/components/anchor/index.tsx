@@ -1,124 +1,15 @@
-import { Animated, context, createAnimatedValue, Easing, effect, signal, View } from "nsh";
-import type { JSX, StyleProp, ViewStyle } from "nsh";
+import { Animated, cleanup, computed, context, createAnimatedValue, effect, signal, View } from "nsh";
+import type { JSX } from "nsh";
+import { EASE_OUT } from "../_utils/motion";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
-import { Affix, type AffixProps } from "../affix";
+import { Affix } from "../affix";
 import { useConfig } from "../config-provider";
+import type { AnchorDirection, AnchorClickEvent, AnchorLinkInfo, AnchorLinkProps, AnchorLinkItemProps, AnchorProps, AnchorContextType } from "./types";
 
-export type AnchorDirection = "vertical" | "horizontal";
-export type AnchorContainer = unknown;
-
-export interface AnchorClickEvent {
-  preventDefault: () => void;
-}
-
-export interface AnchorLinkInfo {
-  title: JSX.Element;
-  href: string;
-}
-
-export interface AnchorLinkBaseProps {
-  href: string;
-  target?: string;
-  title?: JSX.Element;
-  replace?: boolean;
-  /** Per-link scroll offset falling back to Anchor.targetOffset / offsetTop */
-  targetOffset?: number;
-  prefixCls?: string;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  children?: JSX.Element;
-}
-
-export interface AnchorLinkEmits {
-  click: (e: AnchorClickEvent, link: AnchorLinkInfo) => void;
-}
-
-export interface AnchorLinkEmitsProps {
-  onClick?: AnchorLinkEmits["click"];
-}
-
-export interface AnchorLinkProps extends AnchorLinkBaseProps, AnchorLinkEmitsProps {
-  depth?: number;
-}
-
-export interface AnchorLinkItemProps extends Omit<AnchorLinkBaseProps, "children"> {
-  key: string | number;
-  children?: AnchorLinkItemProps[];
-}
-
-export interface AnchorSemanticClassNames {
-  root?: string;
-  item?: string;
-  itemTitle?: string;
-  indicator?: string;
-}
-
-export interface AnchorSemanticStyles {
-  root?: StyleProp<ViewStyle>;
-  item?: StyleProp<ViewStyle>;
-  itemTitle?: StyleProp<ViewStyle>;
-  indicator?: StyleProp<ViewStyle>;
-}
-
-export type AnchorClassNamesType = SemanticClassNamesType<AnchorProps, keyof AnchorSemanticClassNames>;
-export type AnchorStylesType = SemanticStylesType<AnchorProps, keyof AnchorSemanticStyles>;
-
-export interface AnchorEmits {
-  click: (e: AnchorClickEvent, link: AnchorLinkInfo) => void;
-  change: (currentActiveLink: string) => void;
-}
-
-export interface AnchorEmitsProps {
-  onClick?: AnchorEmits["click"];
-  onChange?: AnchorEmits["change"];
-}
-
-export interface AnchorProps extends AnchorEmitsProps {
-  prefixCls?: string;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: AnchorClassNamesType;
-  styles?: AnchorStylesType;
-  offsetTop?: number;
-  bounds?: number;
-  affix?: boolean | Omit<AffixProps, "offsetTop" | "target">;
-  showInkInFixed?: boolean;
-  getContainer?: () => AnchorContainer;
-  getCurrentAnchor?: (activeLink: string) => string;
-  targetOffset?: number;
-  items?: AnchorLinkItemProps[];
-  direction?: AnchorDirection;
-  replace?: boolean;
-  children?: JSX.Element;
-}
-
-export interface AntAnchor {
-  registerLink: (link: string, targetOffset?: number) => void;
-  unregisterLink: (link: string) => void;
-  activeLink: string | null;
-  scrollTo: (link: string, linkTargetOffset?: number) => void;
-  onClick: (e: AnchorClickEvent, link: AnchorLinkInfo) => void;
-  direction: AnchorDirection;
-}
-
-export interface AnchorContextType {
-  prefixCls: () => string;
-  activeLink: () => string;
-  direction: () => AnchorDirection;
-  classes: () => AnchorSemanticClassNames;
-  styles: () => AnchorSemanticStyles;
-  registerLink: (link: string, targetOffset?: number) => void;
-  unregisterLink: (link: string) => void;
-  scrollTo: (link: string, linkTargetOffset?: number) => void;
-  onClick: (e: AnchorClickEvent, link: AnchorLinkInfo) => void;
-  reportLayout: (href: string, rect: { x: number; y: number; width: number; height: number }) => void;
-  depth: number;
-}
+export type { AnchorDirection, AnchorContainer, AnchorClickEvent, AnchorLinkInfo, AnchorLinkBaseProps, AnchorLinkEmits, AnchorLinkEmitsProps, AnchorLinkProps, AnchorLinkItemProps, AnchorSemanticClassNames, AnchorSemanticStyles, AnchorClassNamesType, AnchorStylesType, AnchorEmits, AnchorEmitsProps, AnchorProps, AntAnchor, AnchorContextType } from "./types";
 
 const noop = () => {};
 
@@ -200,9 +91,9 @@ export function AnchorLink(props: AnchorLinkProps): JSX.Element {
               flexShrink: 0,
             }
           : {
-              paddingLeft: token().paddingSM + indent(),
-              paddingRight: token().paddingXXS,
-              paddingVertical: 3,
+              paddingLeft: 16 + indent(),
+              paddingRight: 0,
+              paddingVertical: depth() > 0 ? 2 : 4,
             },
         ctx?.styles().item,
         props.style,
@@ -235,7 +126,9 @@ export function AnchorLink(props: AnchorLinkProps): JSX.Element {
           color: titleColor(),
           fontSize: token().fontSize,
           lineHeight: Math.round(token().fontSize * token().lineHeight),
-          fontWeight: isActive() ? 500 : 400,
+          fontWeight: "400",
+          transitionProperty: "color",
+          transitionDuration: 300,
         })}
       </View>
 
@@ -269,6 +162,13 @@ export function Anchor(props: AnchorProps): JSX.Element {
   const indicatorSize = signal(0);
   const indicatorVisible = signal(false);
   let hasIndicatorShown = false;
+  let lastTargetPos: number | undefined;
+  let activeIndicatorAnim: { stop: () => void } | null = null;
+
+  cleanup(() => {
+    activeIndicatorAnim?.stop();
+    activeIndicatorAnim = null;
+  });
 
   const prefixCls = () => getPrefixCls("anchor", props.prefixCls);
   const direction = (): AnchorDirection => props.direction ?? "vertical";
@@ -280,12 +180,15 @@ export function Anchor(props: AnchorProps): JSX.Element {
     return raw;
   };
 
-  const semantic = () => resolveSemantic(props, props.classes, props.styles);
+  const semantic = computed(() => resolveSemantic(props, props.classes, props.styles));
 
   const animateIndicatorTo = (href: string) => {
     const rect = linkRects.get(href);
     if (!rect) {
       hasIndicatorShown = false;
+      lastTargetPos = undefined;
+      activeIndicatorAnim?.stop();
+      activeIndicatorAnim = null;
       indicatorVisible.set(false);
       return;
     }
@@ -294,19 +197,25 @@ export function Anchor(props: AnchorProps): JSX.Element {
       ? Math.max(12, rect.width - token().paddingSM * 2)
       : Math.max(12, Math.min(rect.height - 10, 18));
 
-    if (!hasIndicatorShown) {
+    if (!hasIndicatorShown || token().motion === false) {
       hasIndicatorShown = true;
+      lastTargetPos = targetPos;
       indicatorPos.set(targetPos);
       indicatorSize.set(targetSize);
       indicatorVisible.set(true);
       return;
     }
     indicatorSize.set(targetSize);
-    Animated.timing(indicatorPos, {
+    if (lastTargetPos !== undefined && Math.abs(lastTargetPos - targetPos) <= 0.5) return;
+    lastTargetPos = targetPos;
+    activeIndicatorAnim?.stop();
+    const anim = Animated.timing(indicatorPos, {
       toValue: targetPos,
-      duration: 200,
-      easing: Easing.bezier(0.215, 0.61, 0.355, 1),
-    }).start();
+      duration: 300,
+      easing: EASE_OUT,
+    });
+    activeIndicatorAnim = anim;
+    anim.start();
   };
 
   effect(() => {
@@ -337,6 +246,7 @@ export function Anchor(props: AnchorProps): JSX.Element {
     },
     unregisterLink: (link) => {
       registeredLinks.delete(link);
+      linkRects.delete(link);
     },
     scrollTo: (link) => {
       setActiveLink(link);

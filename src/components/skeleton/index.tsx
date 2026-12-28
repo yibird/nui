@@ -1,108 +1,20 @@
-import { View } from "nsh";
-import type { JSX, StyleProp, ViewStyle } from "nsh";
+import { computed, View } from "nsh";
+import type { JSX, ViewStyle } from "nsh";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles, parseSize } from "../_utils/style";
 import { useToken } from "../../theme";
 import { normalizeSize, type SizeType } from "../config-provider";
-import { Icon } from "../icon";
+import { PictureIcon } from "../_icons";
+import type { SkeletonSemanticClassNames, SkeletonSemanticStyles, SkeletonAvatarProps, SkeletonButtonProps, SkeletonInputProps, SkeletonNodeProps, SkeletonImageProps, SkeletonProps } from "./types";
 
-export interface SkeletonSemanticClassNames {
-  root?: string;
-  header?: string;
-  section?: string;
-  avatar?: string;
-  title?: string;
-  paragraph?: string;
-}
-
-export interface SkeletonSemanticStyles {
-  root?: StyleProp<ViewStyle>;
-  header?: StyleProp<ViewStyle>;
-  section?: StyleProp<ViewStyle>;
-  avatar?: StyleProp<ViewStyle>;
-  title?: StyleProp<ViewStyle>;
-  paragraph?: StyleProp<ViewStyle>;
-}
-
-export type SkeletonClassNamesType = SemanticClassNamesType<SkeletonProps, keyof SkeletonSemanticClassNames>;
-export type SkeletonStylesType = SkeletonSemanticStyles | ((info: { props: SkeletonProps }) => SkeletonSemanticStyles);
-
-export interface SkeletonElementSemanticClassNames {
-  root?: string;
-  content?: string;
-}
-
-export interface SkeletonElementSemanticStyles {
-  root?: StyleProp<ViewStyle>;
-  content?: StyleProp<ViewStyle>;
-}
-
-export interface SkeletonElementProps {
-  size?: SizeType | number | "default";
-  shape?: "circle" | "square" | "round" | "default";
-  active?: boolean;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SkeletonElementSemanticClassNames;
-  styles?: SkeletonElementSemanticStyles;
-}
-
-export interface SkeletonAvatarProps extends Omit<SkeletonElementProps, "shape"> {
-  shape?: "circle" | "square";
-}
-
-export interface SkeletonButtonProps extends Omit<SkeletonElementProps, "size"> {
-  size?: SizeType | "default";
-  block?: boolean;
-}
-
-export interface SkeletonInputProps extends Omit<SkeletonElementProps, "size" | "shape"> {
-  size?: SizeType | "default";
-  block?: boolean;
-}
-
-export interface SkeletonNodeProps extends Omit<SkeletonElementProps, "size" | "shape"> {
-  fullSize?: boolean;
-  children?: JSX.Element;
-}
-
-export interface SkeletonImageProps extends Omit<SkeletonNodeProps, "children"> {}
-
-export interface SkeletonTitleProps {
-  width?: number | string;
-  style?: StyleProp<ViewStyle>;
-  class?: string;
-}
-
-export interface SkeletonParagraphProps {
-  rows?: number;
-  width?: number | string | Array<number | string>;
-  style?: StyleProp<ViewStyle>;
-  class?: string;
-}
-
-export interface SkeletonProps {
-  active?: boolean;
-  loading?: boolean;
-  avatar?: Omit<SkeletonAvatarProps, "active"> | boolean;
-  title?: SkeletonTitleProps | boolean;
-  paragraph?: SkeletonParagraphProps | boolean;
-  round?: boolean;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SkeletonClassNamesType;
-  styles?: SkeletonStylesType;
-  children?: JSX.Element;
-}
+export type { SkeletonSemanticClassNames, SkeletonSemanticStyles, SkeletonClassNamesType, SkeletonStylesType, SkeletonElementSemanticClassNames, SkeletonElementSemanticStyles, SkeletonElementProps, SkeletonAvatarProps, SkeletonButtonProps, SkeletonInputProps, SkeletonNodeProps, SkeletonImageProps, SkeletonTitleProps, SkeletonParagraphProps, SkeletonProps } from "./types";
 
 function pulseStyle(active: boolean | undefined): Partial<ViewStyle> {
   if (!active) return {};
   return {
     animationName: "pulse",
-    animationDuration: 1500,
+    animationDuration: 1400,
     animationTimingFunction: "ease-in-out",
     animationIterationCount: "infinite",
   };
@@ -124,7 +36,7 @@ export function SkeletonAvatar(props: SkeletonAvatarProps): JSX.Element {
   };
 
   const shape = () => props.shape ?? "circle";
-  const radius = () => (shape() === "circle" ? sizePx() / 2 : token().borderRadiusSM);
+  const radius = () => (shape() === "circle" ? sizePx() / 2 : 0);
 
   return (
     <View
@@ -142,7 +54,7 @@ export function SkeletonAvatar(props: SkeletonAvatarProps): JSX.Element {
             width: sizePx(),
             height: sizePx(),
             borderRadius: radius(),
-            backgroundColor: token().colorFill,
+            backgroundColor: token().colorFillSecondary,
             ...pulseStyle(props.active),
           },
           props.styles?.content,
@@ -179,7 +91,7 @@ export function SkeletonButton(props: SkeletonButtonProps): JSX.Element {
             height: h(),
             minWidth: props.block ? undefined : h() * (props.shape === "circle" ? 1 : 2),
             borderRadius: radius(),
-            backgroundColor: token().colorFill,
+            backgroundColor: token().colorFillSecondary,
             ...pulseStyle(props.active),
           },
           props.styles?.content,
@@ -211,7 +123,7 @@ export function SkeletonInput(props: SkeletonInputProps): JSX.Element {
             width: w(),
             height: h(),
             borderRadius: token().borderRadiusSM,
-            backgroundColor: token().colorFill,
+            backgroundColor: token().colorFillSecondary,
             ...pulseStyle(props.active),
           },
           props.styles?.content,
@@ -244,7 +156,7 @@ export function SkeletonNode(props: SkeletonNodeProps): JSX.Element {
             width: props.fullSize ? "100%" : 96,
             height: props.fullSize ? "100%" : 96,
             borderRadius: token().borderRadiusSM,
-            backgroundColor: token().colorFill,
+            backgroundColor: token().colorFillSecondary,
             alignItems: "center",
             justifyContent: "center",
             ...pulseStyle(props.active),
@@ -271,17 +183,17 @@ export function SkeletonImage(props: SkeletonImageProps): JSX.Element {
       classes={props.classes}
       styles={props.styles}
     >
-      <Icon name="picture" size={40} color={token().colorTextQuaternary} />
+      <PictureIcon size={40} color={token().colorTextQuaternary} />
     </SkeletonNode>
   );
 }
 
 function SkeletonComponent(props: SkeletonProps): JSX.Element {
   const { token } = useToken();
-  const sem = (): { classes: SkeletonSemanticClassNames; styles: SkeletonSemanticStyles } => ({
+  const sem = computed((): { classes: SkeletonSemanticClassNames; styles: SkeletonSemanticStyles } => ({
     classes: resolveSemantic(props, props.classes).classes,
     styles: typeof props.styles === "function" ? props.styles({ props }) : (props.styles ?? {}),
-  });
+  }));
 
   const isLoading = () => (props.loading === undefined ? true : Boolean(props.loading));
   const hasAvatar = () => Boolean(props.avatar);
@@ -292,7 +204,7 @@ function SkeletonComponent(props: SkeletonProps): JSX.Element {
   const titleCfg = () => (typeof props.title === "object" && props.title ? props.title : {});
   const paragraphCfg = () => (typeof props.paragraph === "object" && props.paragraph ? props.paragraph : {});
 
-  const barRadius = () => (props.round ? 999 : token().borderRadiusXS);
+  const barRadius = () => (props.round ? 100 : token().borderRadiusSM);
 
   const titleWidth = () => {
     if (titleCfg().width !== undefined) return parseSize(titleCfg().width, "38%");
@@ -363,8 +275,8 @@ function SkeletonComponent(props: SkeletonProps): JSX.Element {
                     height: 16,
                     width: titleWidth(),
                     borderRadius: barRadius(),
-                    backgroundColor: token().colorFill,
-                    marginTop: hasAvatar() ? 4 : 0,
+                    backgroundColor: token().colorFillSecondary,
+                    marginTop: hasAvatar() ? 12 : 0,
                     ...pulseStyle(props.active),
                   },
                   sem().styles.title,
@@ -378,7 +290,7 @@ function SkeletonComponent(props: SkeletonProps): JSX.Element {
                 class={cx(paragraphCfg().class, sem().classes.paragraph)}
                 style={mergeStyles(
                   {
-                    marginTop: hasTitle() ? token().marginLG : 0,
+                    marginTop: hasTitle() ? (hasAvatar() ? 28 : token().marginLG) : 0,
                     gap: token().margin,
                   },
                   sem().styles.paragraph,
@@ -392,7 +304,7 @@ function SkeletonComponent(props: SkeletonProps): JSX.Element {
                         height: 16,
                         width: rowWidth(idx(), paragraphRows()),
                         borderRadius: barRadius(),
-                        backgroundColor: token().colorFill,
+                        backgroundColor: token().colorFillSecondary,
                         ...pulseStyle(props.active),
                       }}
                     />

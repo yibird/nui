@@ -1,7 +1,13 @@
 import { context, signal, View } from "nsh";
-import type { JSX, StyleProp, ViewStyle } from "nsh";
+import type { JSX } from "nsh";
 import { mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
+import type { MessageInstance } from "../message/types";
+import type { NotificationInstance } from "../notification/types";
+import type { ModalHookAPI } from "../modal/types";
+import type { AppContextValue, AppProps } from "./types";
+
+export type { AppContextValue, AppProps, AppRef } from "./types";
 
 /**
  * Shared global portal registries populated by Feedback components (`message`, `notification`, `Modal`)
@@ -11,16 +17,10 @@ export const appOverlayHooks = {
   messageRenderer: signal<(() => JSX.Element) | null>(null),
   notificationRenderer: signal<(() => JSX.Element) | null>(null),
   modalRenderer: signal<(() => JSX.Element) | null>(null),
-  messageApi: null as unknown,
-  notificationApi: null as unknown,
-  modalApi: null as unknown,
+  messageApi: null as unknown as MessageInstance,
+  notificationApi: null as unknown as NotificationInstance,
+  modalApi: null as unknown as ModalHookAPI & { destroyAll: () => void },
 };
-
-export interface AppContextValue {
-  message: unknown;
-  notification: unknown;
-  modal: unknown;
-}
 
 export const AppContext = context<AppContextValue>({
   get message() {
@@ -33,21 +33,6 @@ export const AppContext = context<AppContextValue>({
     return appOverlayHooks.modalApi;
   },
 });
-
-export interface AppProps {
-  component?: false | "div";
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-  message?: { maxCount?: number; duration?: number; top?: number };
-  notification?: { maxCount?: number; placement?: string; top?: number; bottom?: number };
-  children?: JSX.Element;
-}
-
-export interface AppRef {
-  message: unknown;
-  notification: unknown;
-  modal: unknown;
-}
 
 export function App(props: AppProps): JSX.Element {
   const { token } = useToken();

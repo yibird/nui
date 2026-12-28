@@ -1,82 +1,18 @@
 import { computed, context, View } from "nsh";
-import type { JSX, StyleProp, ViewStyle } from "nsh";
+import type { JSX, ViewStyle } from "nsh";
 import { useBreakpoint } from "../_hooks";
 import { renderNode } from "../_utils/render";
-import {
-  RESPONSIVE_ARRAY,
-  resolveResponsiveValue,
-  type Breakpoint,
-  type ScreenMap,
-} from "../_utils/responsive";
+import { RESPONSIVE_ARRAY, resolveResponsiveValue, type Breakpoint, type ScreenMap } from "../_utils/responsive";
 import { cx, mergeStyles, parseSize, toNumber } from "../_utils/style";
 import { useToken } from "../../theme";
+import type { RowAlign, RowJustify, Gutter, RowContextValue, RowProps, ColSpanType, ColFlexType, ColSize, ColProps } from "./types";
 
-export type RowAlign = "top" | "middle" | "bottom" | "stretch";
-export type RowJustify =
-  | "start"
-  | "end"
-  | "center"
-  | "space-around"
-  | "space-between"
-  | "space-evenly";
-
-export type Gutter = number | undefined | Partial<Record<Breakpoint, number>>;
-export type ResponsiveAligns = Partial<Record<Breakpoint, RowAlign>>;
-export type ResponsiveJustify = Partial<Record<Breakpoint, RowJustify>>;
-
-export interface RowContextValue {
-  gutter: () => [number, number];
-  wrap: () => boolean | undefined;
-}
+export type { RowAlign, RowJustify, Gutter, ResponsiveAligns, ResponsiveJustify, RowContextValue, RowProps, ColSpanType, ColFlexType, ColSize, ColProps } from "./types";
 
 export const RowContext = context<RowContextValue>({
   gutter: () => [0, 0],
   wrap: () => true,
 });
-
-export interface RowProps {
-  gutter?: Gutter | [Gutter, Gutter];
-  align?: RowAlign | ResponsiveAligns;
-  justify?: RowJustify | ResponsiveJustify;
-  wrap?: boolean;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  testID?: string;
-  children?: JSX.Element;
-}
-
-export type ColSpanType = number | string;
-export type ColFlexType = number | "none" | "auto" | (string & {});
-
-export interface ColSize {
-  flex?: ColFlexType;
-  span?: ColSpanType;
-  order?: ColSpanType;
-  offset?: ColSpanType;
-  push?: ColSpanType;
-  pull?: ColSpanType;
-}
-
-export interface ColProps {
-  flex?: ColFlexType;
-  span?: ColSpanType;
-  order?: ColSpanType;
-  offset?: ColSpanType;
-  push?: ColSpanType;
-  pull?: ColSpanType;
-  xs?: ColSpanType | ColSize;
-  sm?: ColSpanType | ColSize;
-  md?: ColSpanType | ColSize;
-  lg?: ColSpanType | ColSize;
-  xl?: ColSpanType | ColSize;
-  xxl?: ColSpanType | ColSize;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  testID?: string;
-  children?: JSX.Element;
-}
 
 function mapAlign(align: RowAlign | undefined): ViewStyle["alignItems"] {
   switch (align) {

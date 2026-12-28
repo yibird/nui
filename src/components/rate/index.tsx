@@ -1,39 +1,15 @@
 import { signal, Text, View } from "nsh";
-import type { JSX, StyleProp, ViewStyle } from "nsh";
+import type { JSX } from "nsh";
 import { useMergedState } from "../_hooks";
 import { renderNode } from "../_utils/render";
 import { clamp, mergeStyles } from "../_utils/style";
-import { normalizeSize, useConfig, type SizeType } from "../config-provider";
+import { normalizeSize, useConfig } from "../config-provider";
 import { useFormItemInputContext } from "../form/context";
-import { Icon } from "../icon";
+import { StarFilledIcon } from "../_icons";
 import { useToken } from "../../theme";
+import type { RateProps } from "./types";
 
-export interface RateCharacterInfo {
-  index: number;
-  value: number;
-  count: number;
-  disabled: boolean;
-}
-
-export interface RateProps {
-  count?: number;
-  value?: number;
-  defaultValue?: number;
-  allowHalf?: boolean;
-  allowClear?: boolean;
-  disabled?: boolean;
-  character?: JSX.Element | ((info: RateCharacterInfo) => JSX.Element);
-  tooltips?: Array<string | { title?: string }>;
-  size?: SizeType;
-  class?: string;
-  rootClass?: string;
-  testID?: string;
-  style?: StyleProp<ViewStyle>;
-  onChange?: (value: number) => void;
-  onHoverChange?: (value: number) => void;
-  onFocus?: () => void;
-  onBlur?: () => void;
-}
+export type { RateCharacterInfo, RateProps } from "./types";
 
 export function Rate(props: RateProps): JSX.Element {
   const { token } = useToken();
@@ -64,13 +40,13 @@ export function Rate(props: RateProps): JSX.Element {
 
   const starSize = () => {
     const s = normalizeSize(props.size ?? cfg.componentSize());
-    if (s === "small") return 16;
-    if (s === "large") return 26;
+    if (s === "small") return 15;
+    if (s === "large") return 25;
     return 20;
   };
 
   const activeColor = () => token().yellow6 ?? "#fadb14";
-  const inactiveColor = () => (token().isDark ? "rgba(255,255,255,0.16)" : token().colorFill);
+  const inactiveColor = () => (token().isDark ? "rgba(255,255,255,0.16)" : token().colorFillSecondary);
   const displayValue = () => hoverValue() ?? val();
   const indices = () => Array.from({ length: count() }, (_, i) => i);
 
@@ -104,7 +80,7 @@ export function Rate(props: RateProps): JSX.Element {
           : props.character;
       return renderNode(node, { fontSize: sz, lineHeight: sz, color });
     }
-    return <Icon name="star-filled" size={sz} color={color} />;
+    return <StarFilledIcon size={sz} color={color} />;
   };
 
   const getTooltipText = (idx: number): string | null => {
@@ -129,8 +105,7 @@ export function Rate(props: RateProps): JSX.Element {
         {
           flexDirection: "row",
           alignItems: "center",
-          gap: Math.max(4, Math.round(starSize() * 0.3)),
-          opacity: isDisabled() ? 0.6 : 1,
+          gap: 8,
         },
         props.style,
       )}
@@ -156,10 +131,10 @@ export function Rate(props: RateProps): JSX.Element {
                 height: sz(),
                 alignItems: "center",
                 justifyContent: "center",
-                cursor: isDisabled() ? "not-allowed" : "pointer",
+                cursor: isDisabled() ? "default" : "pointer",
                 transform: isHoveredStar() && !isDisabled() ? [{ scale: 1.1 }] : undefined,
                 transitionProperty: "transform",
-                transitionDuration: 150,
+                transitionDuration: 200,
               }}
             >
               {/* Background (inactive) character */}
@@ -246,8 +221,8 @@ export function Rate(props: RateProps): JSX.Element {
                     bottom: sz() + 8,
                     width: "max-content",
                     paddingHorizontal: 8,
-                    paddingVertical: 3,
-                    borderRadius: token().borderRadiusSM,
+                    paddingVertical: 6,
+                    borderRadius: token().borderRadius,
                     backgroundColor: token().colorBgSpotlight,
                     pointerEvents: "none",
                     zIndex: 10,

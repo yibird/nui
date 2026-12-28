@@ -1,84 +1,16 @@
-import { effect, Overlay, signal, Text, View, windowSize } from "nsh";
-import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
+import { cleanup, computed, effect, Overlay, signal, View, windowSize } from "nsh";
+import type { JSX, ViewRef } from "nsh";
 import { useMergedState } from "../_hooks";
-import type { AntdPlacement } from "../_internal";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { computeFloatingPosition, type AntdPlacement } from "../_utils/floating";
+import { resolveSemantic } from "../_utils/semantic";
 import { clamp, cx, mergeStyles } from "../_utils/style";
-import type { Locale } from "../../locale";
 import { useLocale } from "../config-provider";
-import { Icon } from "../icon";
+import { CloseIcon } from "../_icons";
 import { useToken } from "../../theme";
+import type { TourStepItem, TourProps } from "./types";
 
-export type TourLocale = Locale["Tour"];
-
-export type TourSemanticName =
-  | "root"
-  | "cover"
-  | "mask"
-  | "section"
-  | "footer"
-  | "actions"
-  | "indicator"
-  | "indicators"
-  | "header"
-  | "title"
-  | "description"
-  | "close";
-
-export interface TourButtonProps {
-  children?: JSX.Element;
-  onClick?: () => void;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-}
-
-export interface TourStepItem {
-  target?: ViewRef | (() => ViewRef | null | undefined) | null;
-  title?: JSX.Element;
-  description?: JSX.Element;
-  cover?: JSX.Element;
-  placement?: AntdPlacement;
-  type?: "default" | "primary";
-  mask?: boolean | { color?: string; style?: StyleProp<ViewStyle> };
-  arrow?: boolean | { pointAtCenter?: boolean };
-  closable?: boolean;
-  closeIcon?: JSX.Element;
-  nextButtonProps?: TourButtonProps;
-  prevButtonProps?: TourButtonProps;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: Partial<Record<TourSemanticName, string>>;
-  styles?: Partial<Record<TourSemanticName, StyleProp<ViewStyle>>>;
-}
-
-export type TourStepProps = TourStepItem;
-
-export interface TourProps {
-  open?: boolean;
-  current?: number;
-  defaultCurrent?: number;
-  steps?: TourStepItem[];
-  type?: "default" | "primary";
-  placement?: AntdPlacement;
-  mask?: boolean | { color?: string; style?: StyleProp<ViewStyle> };
-  arrow?: boolean | { pointAtCenter?: boolean };
-  closable?: boolean;
-  closeIcon?: JSX.Element;
-  disabledInteraction?: boolean;
-  gap?: { offset?: number | [number, number]; radius?: number };
-  zIndex?: number;
-  indicatorsRender?: (current: number, total: number) => JSX.Element;
-  actionsRender?: (originNode: JSX.Element, info: { current: number; total: number }) => JSX.Element;
-  onChange?: (current: number) => void;
-  onClose?: (current: number) => void;
-  onFinish?: () => void;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<TourProps, TourSemanticName>;
-  styles?: SemanticStylesType<TourProps, TourSemanticName>;
-}
+export type { TourLocale, TourSemanticName, TourButtonProps, TourStepItem, TourStepProps, TourProps } from "./types";
 
 interface SpotlightRect {
   x: number;
@@ -111,7 +43,11 @@ export function Tour(props: TourProps): JSX.Element {
   const stepIndex = () => clamp(current(), 0, Math.max(0, total() - 1));
   const activeStep = (): TourStepItem | undefined => steps()[stepIndex()];
   const isOpen = () => Boolean(props.open && total() > 0);
-  const semantic = () => resolveSemantic(props, props.classes, props.styles);
+  const semantic = computed(() => resolveSemantic(props, props.classes, props.styles));
+
+  cleanup(() => {
+    measureSeq += 1;
+  });
 
   effect(() => {
     if (!isOpen()) {
@@ -189,7 +125,7 @@ export function Tour(props: TourProps): JSX.Element {
         const maskColor = () => {
           const m = maskCfg();
           if (typeof m === "object" && m.color) return m.color;
-          return token().isDark ? "rgba(0,0,0,0.65)" : "rgba(0,0,0,0.45)";
+          return token().isDark ? "rgba(0,0,0,0.65)" : "rgba(0,0,0,0.5)";
         };
         const showClosable = () => (step().closable ?? props.closable) !== false;
         const showArrow = () => (step().arrow ?? props.arrow) !== false;
@@ -203,35 +139,17 @@ export function Tour(props: TourProps): JSX.Element {
           if (!r) {
             return { left: Math.max(12, (W - cw) / 2), top: Math.max(24, (H - estCardHeight) / 2) };
           }
-          const gap = 12;
-          const p = placement();
-          let left = r.x + r.width / 2 - cw / 2;
-          let top = r.y + r.height + gap;
-
-          if (p.startsWith("top")) {
-            top = Math.max(12, r.y - estCardHeight - gap);
-            if (p === "topLeft") left = r.x;
-            else if (p === "topRight") left = r.x + r.width - cw;
-          } else if (p.startsWith("bottom")) {
-            top = r.y + r.height + gap;
-            if (p === "bottomLeft") left = r.x;
-            else if (p === "bottomRight") left = r.x + r.width - cw;
-          } else if (p.startsWith("left")) {
-            left = r.x - cw - gap;
-            top = r.y + r.height / 2 - estCardHeight / 2;
-            if (p === "leftTop") top = r.y;
-            else if (p === "leftBottom") top = r.y + r.height - estCardHeight;
-          } else if (p.startsWith("right")) {
-            left = r.x + r.width + gap;
-            top = r.y + r.height / 2 - estCardHeight / 2;
-            if (p === "rightTop") top = r.y;
-            else if (p === "rightBottom") top = r.y + r.height - estCardHeight;
-          }
-
-          return {
-            left: clamp(left, 12, Math.max(12, W - cw - 12)),
-            top: clamp(top, 12, Math.max(12, H - estCardHeight - 12)),
-          };
+          const pos = computeFloatingPosition({
+            reference: r,
+            floating: { width: cw, height: estCardHeight },
+            viewport: { width: W, height: H },
+            placement: placement(),
+            offset: 12,
+            margin: 12,
+            flip: true,
+            shift: true,
+          });
+          return { left: pos.x, top: pos.y };
         };
 
         const defaultActions = (
@@ -244,25 +162,30 @@ export function Tour(props: TourProps): JSX.Element {
                 role="button"
                 class={step().prevButtonProps?.class}
                 onPress={handlePrev}
-                hoverStyle={{ opacity: 0.85 }}
+                hoverStyle={{
+                  backgroundColor: isPrimary() ? "rgba(255,255,255,0.15)" : token().colorBgContainer,
+                  borderColor: isPrimary() ? "transparent" : token().colorPrimaryHover,
+                }}
                 style={mergeStyles(
                   {
-                    height: 28,
-                    paddingHorizontal: 10,
+                    height: 24,
+                    paddingHorizontal: 8,
                     borderRadius: token().borderRadiusSM,
                     borderWidth: 1,
-                    borderColor: isPrimary() ? "rgba(255,255,255,0.45)" : token().colorBorder,
-                    backgroundColor: isPrimary() ? "transparent" : token().colorBgContainer,
+                    borderColor: isPrimary() ? "rgba(255,255,255,0.15)" : token().colorBorder,
+                    backgroundColor: isPrimary() ? token().colorPrimary : token().colorBgContainer,
                     alignItems: "center",
                     justifyContent: "center",
                     cursor: "pointer",
+                    transitionProperty: "all",
+                    transitionDuration: 200,
                   },
                   step().prevButtonProps?.style,
                 )}
               >
                 {renderNode(step().prevButtonProps?.children ?? locale().Tour.Previous, {
                   fontSize: token().fontSizeSM,
-                  color: isPrimary() ? "#ffffff" : token().colorText,
+                  color: isPrimary() ? token().colorTextLightSolid : token().colorText,
                 })}
               </View>
             </If>
@@ -270,16 +193,20 @@ export function Tour(props: TourProps): JSX.Element {
               role="button"
               class={step().nextButtonProps?.class}
               onPress={handleNext}
-              hoverStyle={{ opacity: 0.88 }}
+              hoverStyle={{
+                backgroundColor: isPrimary() ? "rgb(240,240,240)" : token().colorPrimaryHover,
+              }}
               style={mergeStyles(
                 {
-                  height: 28,
-                  paddingHorizontal: 12,
+                  height: 24,
+                  paddingHorizontal: 8,
                   borderRadius: token().borderRadiusSM,
-                  backgroundColor: isPrimary() ? "#ffffff" : token().colorPrimary,
+                  backgroundColor: isPrimary() ? token().colorWhite : token().colorPrimary,
                   alignItems: "center",
                   justifyContent: "center",
                   cursor: "pointer",
+                  transitionProperty: "all",
+                  transitionDuration: 200,
                 },
                 step().nextButtonProps?.style,
               )}
@@ -289,8 +216,8 @@ export function Tour(props: TourProps): JSX.Element {
                   (stepIndex() === total() - 1 ? locale().Tour.Finish : locale().Tour.Next),
                 {
                   fontSize: token().fontSizeSM,
-                  fontWeight: "500",
-                  color: isPrimary() ? token().colorPrimary : "#ffffff",
+                  fontWeight: "400",
+                  color: isPrimary() ? token().colorPrimary : token().colorTextLightSolid,
                 },
               )}
             </View>
@@ -305,7 +232,7 @@ export function Tour(props: TourProps): JSX.Element {
               left: 0,
               right: 0,
               bottom: 0,
-              zIndex: props.zIndex ?? 1001,
+              zIndex: props.zIndex ?? token().zIndexPopupBase + 1,
               pointerEvents: "box-none",
             }}
           >
@@ -377,7 +304,7 @@ export function Tour(props: TourProps): JSX.Element {
                         backgroundColor: maskColor(),
                       }}
                     />
-                    {/* Highlight ring around target */}
+                    {/* Highlight cutout area */}
                     <View
                       style={{
                         position: "absolute",
@@ -385,10 +312,10 @@ export function Tour(props: TourProps): JSX.Element {
                         left: r().x,
                         width: r().width,
                         height: r().height,
-                        borderRadius: props.gap?.radius ?? token().borderRadiusSM,
-                        borderWidth: 2,
-                        borderColor: token().colorPrimary,
+                        borderRadius: props.gap?.radius ?? 2,
                         pointerEvents: props.disabledInteraction ? "auto" : "none",
+                        transitionProperty: "all",
+                        transitionDuration: 300,
                       }}
                     />
                   </>
@@ -412,9 +339,9 @@ export function Tour(props: TourProps): JSX.Element {
                   left: cardPos().left,
                   top: cardPos().top,
                   width: cardWidth(),
-                  borderRadius: token().borderRadiusLG,
+                  borderRadius: isPrimary() ? token().borderRadius : token().borderRadiusLG,
                   backgroundColor: cardBg(),
-                  boxShadow: token().boxShadowSecondary,
+                  boxShadow: token().boxShadowTertiary,
                   padding: 16,
                   borderWidth: !isPrimary() && token().isDark ? 1 : 0,
                   borderColor: token().colorBorderSecondary,
@@ -479,15 +406,27 @@ export function Tour(props: TourProps): JSX.Element {
                     class={cx(semantic().classes.close, step().classes?.close)}
                     accessibilityLabel={locale().global.close}
                     onPress={handleClose}
+                    hoverStyle={{
+                      backgroundColor: isPrimary() ? "rgba(255,255,255,0.15)" : token().colorBgTextHover,
+                    }}
                     style={mergeStyles(
-                      { padding: 2, opacity: 0.72, cursor: "pointer" },
+                      {
+                        width: 22,
+                        height: 22,
+                        borderRadius: token().borderRadiusSM,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        cursor: "pointer",
+                        transitionProperty: "all",
+                        transitionDuration: 200,
+                      },
                       semantic().styles.close,
                       step().styles?.close,
                     )}
                   >
                     <If
                       when={step().closeIcon !== undefined || props.closeIcon !== undefined}
-                      else={<Icon name="close" size={14} color={headingColor()} />}
+                      else={<CloseIcon size={14} color={isPrimary() ? token().colorTextLightSolid : token().colorIcon} />}
                     >
                       {renderNode(step().closeIcon ?? props.closeIcon)}
                     </If>
@@ -561,11 +500,11 @@ export function Tour(props: TourProps): JSX.Element {
                                   borderRadius: 3,
                                   backgroundColor: isPrimary()
                                     ? active()
-                                      ? "#ffffff"
-                                      : "rgba(255,255,255,0.35)"
+                                      ? token().colorTextLightSolid
+                                      : "rgba(255,255,255,0.15)"
                                     : active()
                                       ? token().colorPrimary
-                                      : token().colorFillSecondary,
+                                      : token().colorFill,
                                 },
                                 semantic().styles.indicator,
                                 step().styles?.indicator,

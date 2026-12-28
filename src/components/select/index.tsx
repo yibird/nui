@@ -1,101 +1,21 @@
 import { cleanup, computed, context, Scroll, signal, Text, View } from "nsh";
-import type { InputRef, InputStyle, JSX, StyleProp, TextStyle, ViewRef, ViewStyle } from "nsh";
+import type { InputRef, InputStyle, JSX, ViewRef, ViewStyle } from "nsh";
 import { Input as BaseInput } from "nsh/base";
+import { VirtualList } from "../_components";
 import { useMergedState } from "../_hooks";
-import { PopupOverlay, type AntdPlacement } from "../_internal";
-import { genUid, renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
-import { alphaColor, cx, mergeStyles } from "../_utils/style";
-import { normalizeSize, useConfig, useLocale, type SizeType, type VariantType } from "../config-provider";
+import { getFieldBoxStyle, PopupOverlay, resolveControlStatus, resolveControlVariant } from "../_internal";
+import { renderNode } from "../_utils/render";
+import { resolveSemantic } from "../_utils/semantic";
+import { alphaColor, cx, escapeRegExp, mergeStyles } from "../_utils/style";
+import { normalizeSize, useConfig, useLocale, type VariantType } from "../config-provider";
+import { Empty } from "../empty";
 import { useFormItemInputContext } from "../form/context";
-import { Icon } from "../icon";
-import { SpaceCompactContext, type SpaceCompactPosition } from "../space/context";
+import { CheckIcon, CloseCircleFilledIcon, CloseIcon, DownIcon, LoadingIcon, SearchIcon } from "../_icons";
+import { getCompactRadiusStyle, useCompactItem } from "../space/context";
 import { useToken } from "../../theme";
+import type { RawValue, LabeledValue, SelectValue, SelectOptionItem, SelectSearchConfig, SelectProps, SelectOptionProps, SelectOptGroupProps } from "./types";
 
-export type RawValue = string | number;
-
-export interface LabeledValue {
-  key?: string;
-  value: RawValue;
-  label: JSX.Element;
-}
-
-export type SelectValue = RawValue | RawValue[] | LabeledValue | LabeledValue[] | undefined;
-
-export interface SelectOptionItem {
-  value?: RawValue;
-  label?: JSX.Element;
-  disabled?: boolean;
-  options?: SelectOptionItem[];
-  title?: string;
-  [key: string]: unknown;
-}
-
-export interface SelectFieldNames {
-  label?: string;
-  value?: string;
-  options?: string;
-}
-
-export type SelectSemanticName =
-  | "root"
-  | "prefix"
-  | "suffix"
-  | "input"
-  | "placeholder"
-  | "content"
-  | "item"
-  | "itemContent"
-  | "itemRemove"
-  | "clear";
-
-export interface SelectProps {
-  mode?: "multiple" | "tags";
-  value?: SelectValue;
-  defaultValue?: SelectValue;
-  options?: SelectOptionItem[];
-  fieldNames?: SelectFieldNames;
-  showSearch?: boolean;
-  filterOption?: boolean | ((input: string, option: SelectOptionItem) => boolean);
-  allowClear?: boolean | { clearIcon?: JSX.Element };
-  loading?: boolean;
-  disabled?: boolean;
-  size?: SizeType;
-  variant?: VariantType;
-  bordered?: boolean;
-  status?: "" | "warning" | "error";
-  placeholder?: JSX.Element;
-  maxTagCount?: number | "responsive";
-  maxTagPlaceholder?: (omittedValues: LabeledValue[]) => JSX.Element;
-  labelInValue?: boolean;
-  notFoundContent?: JSX.Element;
-  optionRender?: (params: { option: SelectOptionItem; index: number }) => JSX.Element;
-  popupRender?: (menu: JSX.Element) => JSX.Element;
-  dropdownRender?: (menu: JSX.Element) => JSX.Element;
-  popupMatchSelectWidth?: boolean | number;
-  placement?: AntdPlacement;
-  open?: boolean;
-  defaultOpen?: boolean;
-  prefix?: JSX.Element;
-  suffix?: JSX.Element;
-  suffixIcon?: JSX.Element;
-  showArrow?: boolean;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<SelectProps, SelectSemanticName>;
-  styles?: SemanticStylesType<SelectProps, SelectSemanticName, ViewStyle & TextStyle & InputStyle>;
-  children?: JSX.Element;
-  onChange?: (value: SelectValue, option?: SelectOptionItem | SelectOptionItem[]) => void;
-  onSearch?: (value: string) => void;
-  onSelect?: (value: RawValue | LabeledValue, option: SelectOptionItem) => void;
-  onDeselect?: (value: RawValue | LabeledValue, option: SelectOptionItem) => void;
-  onClear?: () => void;
-  onOpenChange?: (open: boolean) => void;
-  onDropdownVisibleChange?: (open: boolean) => void;
-  onFocus?: () => void;
-  onBlur?: () => void;
-}
+export type { RawValue, LabeledValue, SelectValue, SelectOptionItem, SelectFieldNames, SelectSearchConfig, SelectTagRenderProps, SelectSemanticName, SelectProps, SelectOptionProps, SelectOptGroupProps } from "./types";
 
 interface RegisteredOption extends SelectOptionItem {
   _groupLabel?: JSX.Element;
@@ -107,14 +27,6 @@ interface SelectCollectionCtx {
 }
 
 const SelectCollectionContext = context<SelectCollectionCtx | null>(null);
-
-export interface SelectOptionProps {
-  value: RawValue;
-  label?: JSX.Element;
-  disabled?: boolean;
-  title?: string;
-  children?: JSX.Element;
-}
 
 export function SelectOption(props: SelectOptionProps): JSX.Element {
   const ctx = SelectCollectionContext();
@@ -129,11 +41,6 @@ export function SelectOption(props: SelectOptionProps): JSX.Element {
     cleanup(unregister);
   }
   return <View style={{ display: "none" }} />;
-}
-
-export interface SelectOptGroupProps {
-  label?: JSX.Element;
-  children?: JSX.Element;
 }
 
 export function SelectOptGroup(props: SelectOptGroupProps): JSX.Element {
@@ -155,34 +62,56 @@ function toTextLabel(label: JSX.Element | undefined, fallback: string): string {
   return fallback;
 }
 
+function estimateTagWidth(label: JSX.Element): number {
+  const txt = toTextLabel(label, "tag");
+  let px = 0;
+  for (const ch of txt) {
+    px += ch.charCodeAt(0) > 127 ? 12 : 7;
+  }
+  // 8px left pad + 4px right pad + 4px gap + 10px close icon + 4px margin
+  return Math.max(38, px + 30);
+}
+
 function SelectComponent(props: SelectProps): JSX.Element {
   const { token } = useToken();
   const cfg = useConfig();
   const locale = useLocale();
   const formCtx = useFormItemInputContext();
-  const compact = SpaceCompactContext();
-  const compactId = genUid("select");
-  if (compact?.register) {
-    const unregister = compact.register(compactId);
+  const { compact, compactPos } = useCompactItem("select");
+  if (formCtx.registerFeedbackHost) {
+    const unregister = formCtx.registerFeedbackHost();
     cleanup(unregister);
   }
-  const compactPos = computed<SpaceCompactPosition | null>(() => {
-    if (!compact) return null;
-    if (compact.getPosition) return compact.getPosition(compactId);
-    return {
-      index: compact.isFirstItem() ? 0 : 1,
-      total: compact.isFirstItem() && compact.isLastItem() ? 1 : 2,
-      isFirst: compact.isFirstItem(),
-      isLast: compact.isLastItem(),
-    };
-  });
   const triggerRef = signal<ViewRef | null>(null);
   const triggerWidth = signal(180);
+  const contentWidth = signal(0);
   const hovered = signal(false);
-  const searchQuery = signal("");
+  const clearHovered = signal(false);
+  const innerSearchQuery = signal("");
   const childOptions = signal<RegisteredOption[]>([]);
   let searchInputRef: InputRef | null = null;
   let suppressNextTriggerPress = false;
+
+  const suppressTriggerOnce = () => {
+    suppressNextTriggerPress = true;
+    queueMicrotask(() => {
+      suppressNextTriggerPress = false;
+    });
+  };
+
+  const searchConfig = (): SelectSearchConfig =>
+    typeof props.showSearch === "object" && props.showSearch ? props.showSearch : {};
+
+  const searchQuery = () =>
+    searchConfig().searchValue !== undefined ? searchConfig().searchValue! : innerSearchQuery();
+
+  const updateSearch = (q: string) => {
+    if (searchConfig().searchValue === undefined) {
+      innerSearchQuery.set(q);
+    }
+    searchConfig().onSearch?.(q);
+    props.onSearch?.(q);
+  };
 
   const [open, setOpen] = useMergedState<boolean>(false, {
     value: () => props.open,
@@ -191,7 +120,7 @@ function SelectComponent(props: SelectProps): JSX.Element {
       props.onOpenChange?.(next);
       props.onDropdownVisibleChange?.(next);
       if (!next) {
-        searchQuery.set("");
+        if (searchConfig().searchValue === undefined) innerSearchQuery.set("");
         props.onBlur?.();
         formCtx.onFieldBlur?.();
       } else {
@@ -219,29 +148,50 @@ function SelectComponent(props: SelectProps): JSX.Element {
   const isTags = () => props.mode === "tags";
   const isDisabled = () => Boolean(props.disabled ?? cfg.componentDisabled());
   const effectiveSize = () => normalizeSize(props.size ?? compact?.compactSize() ?? cfg.componentSize());
-  const effectiveVariant = (): VariantType => {
-    if (props.variant) return props.variant;
-    if (props.bordered === false) return "borderless";
-    return cfg.variant() ?? "outlined";
-  };
-  const effectiveStatus = () => {
-    if (props.status === "error" || props.status === "warning") return props.status;
-    const fs = formCtx.status();
-    return fs === "error" || fs === "warning" ? fs : "";
-  };
-  const sem = () => resolveSemantic(props, props.classes, props.styles);
+  const effectiveVariant = () => resolveControlVariant(props.variant, props.bordered, cfg.variant());
+  const effectiveStatus = () => resolveControlStatus(props.status, formCtx.status());
+  const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
 
   const labelKey = () => props.fieldNames?.label ?? "label";
   const valueKey = () => props.fieldNames?.value ?? "value";
   const optionsKey = () => props.fieldNames?.options ?? "options";
 
+  // Exact antdv-next dimensions: sm=24/tag16, mid=32/tag24, lg=40/tag32
   const metrics = () => {
     const t = token();
     const s = effectiveSize();
     const multi = isMulti();
-    if (s === "small") return { minHeight: t.controlHeightSM, paddingH: multi ? 4 : 7, fontSize: t.fontSize, radius: t.borderRadiusSM, tagH: 18 };
-    if (s === "large") return { minHeight: t.controlHeightLG, paddingH: multi ? 4 : 11, fontSize: t.fontSizeLG, radius: t.borderRadiusLG, tagH: 26 };
-    return { minHeight: t.controlHeight, paddingH: multi ? 4 : 11, fontSize: t.fontSize, radius: t.borderRadius, tagH: 22 };
+    if (s === "small") {
+      return {
+        minHeight: t.controlHeightSM,
+        paddingLeft: multi ? 3 : 7,
+        paddingRight: 7,
+        fontSize: t.fontSize,
+        radius: t.borderRadiusSM,
+        tagH: 16,
+        tagRadius: t.borderRadiusXS,
+      };
+    }
+    if (s === "large") {
+      return {
+        minHeight: t.controlHeightLG,
+        paddingLeft: multi ? 3 : 11,
+        paddingRight: 11,
+        fontSize: t.fontSizeLG,
+        radius: t.borderRadiusLG,
+        tagH: 32,
+        tagRadius: t.borderRadius,
+      };
+    }
+    return {
+      minHeight: t.controlHeight,
+      paddingLeft: multi ? 3 : 11,
+      paddingRight: 11,
+      fontSize: t.fontSize,
+      radius: t.borderRadius,
+      tagH: 24,
+      tagRadius: t.borderRadiusSM,
+    };
   };
 
   interface FlatRow {
@@ -313,26 +263,44 @@ function SelectComponent(props: SelectProps): JSX.Element {
   };
 
   const selectedValues = (): RawValue[] => selectedList().map((i) => i.value);
+  const maxCountReached = () =>
+    isMulti() && props.maxCount !== undefined && selectedList().length >= props.maxCount;
 
   const matchesFilter = (opt: SelectOptionItem, q: string): boolean => {
     if (!q) return true;
-    if (props.filterOption === false) return true;
-    if (typeof props.filterOption === "function") return props.filterOption(q, opt);
+    const filterFn = searchConfig().filterOption ?? props.filterOption;
+    if (filterFn === false) return true;
+    if (typeof filterFn === "function") return filterFn(q, opt);
+    const lowerQ = q.toLowerCase();
+    const filterProp = searchConfig().optionFilterProp ?? props.optionFilterProp;
+    if (filterProp) {
+      const keys = Array.isArray(filterProp) ? filterProp : [filterProp];
+      return keys.some((k) => {
+        const raw = k === "label" ? opt.label : opt[k];
+        return toTextLabel(raw as JSX.Element, "").toLowerCase().includes(lowerQ);
+      });
+    }
     const labelStr = toTextLabel(opt.label, String(opt.value ?? "")).toLowerCase();
     const valStr = String(opt.value ?? "").toLowerCase();
-    const lowerQ = q.toLowerCase();
     return labelStr.includes(lowerQ) || valStr.includes(lowerQ);
   };
 
   const displayRows = (): FlatRow[] => {
     const q = searchQuery().trim();
     const rows: FlatRow[] = [];
+    const sorter = searchConfig().filterSort ?? props.filterSort;
     let optIdx = 0;
 
     if (props.options !== undefined) {
-      for (const item of allNormalizedOptions()) {
+      const normalized = allNormalizedOptions();
+      const sortedFlat =
+        sorter && !normalized.some((it) => Array.isArray(it.options))
+          ? [...normalized].sort((a, b) => sorter(a, b, { searchValue: q }))
+          : normalized;
+      for (const item of sortedFlat) {
         if (Array.isArray(item.options)) {
           const matched = item.options.filter((sub) => matchesFilter(sub, q));
+          if (sorter) matched.sort((a, b) => sorter(a, b, { searchValue: q }));
           if (matched.length > 0) {
             rows.push({ kind: "group", key: `g-${String(item.label ?? optIdx)}`, label: item.label });
             for (const sub of matched) {
@@ -359,8 +327,9 @@ function SelectComponent(props: SelectProps): JSX.Element {
       }
     } else {
       let lastGroup: JSX.Element | undefined;
-      for (const item of childOptions()) {
-        if (!matchesFilter(item, q)) continue;
+      const filtered = childOptions().filter((item) => matchesFilter(item, q));
+      if (sorter) filtered.sort((a, b) => sorter(a, b, { searchValue: q }));
+      for (const item of filtered) {
         if (item._groupLabel !== undefined && item._groupLabel !== lastGroup) {
           lastGroup = item._groupLabel;
           rows.push({ kind: "group", key: `cg-${optIdx}`, label: item._groupLabel });
@@ -414,10 +383,11 @@ function SelectComponent(props: SelectProps): JSX.Element {
         emitChange(cur.filter((i) => i.value !== rawV));
         props.onDeselect?.(emitPayload, opt);
       } else {
+        if (maxCountReached()) return;
         emitChange([...cur, lv]);
         props.onSelect?.(emitPayload, opt);
       }
-      searchQuery.set("");
+      if (searchConfig().searchValue === undefined) innerSearchQuery.set("");
     } else {
       emitChange([lv]);
       props.onSelect?.(emitPayload, opt);
@@ -425,8 +395,68 @@ function SelectComponent(props: SelectProps): JSX.Element {
     }
   };
 
+  const handleSearchInput = (raw: string) => {
+    const seps = props.tokenSeparators;
+    if (isMulti() && seps && seps.length > 0) {
+      let lastSepEnd = -1;
+      let lastSepStart = -1;
+      for (const sep of seps) {
+        if (!sep) continue;
+        const idx = raw.lastIndexOf(sep);
+        if (idx > lastSepStart) {
+          lastSepStart = idx;
+          lastSepEnd = idx + sep.length;
+        }
+      }
+      if (lastSepStart !== -1) {
+        const escaped = seps.filter(Boolean).map(escapeRegExp).join("|");
+        const committed = raw
+          .slice(0, lastSepStart)
+          .split(new RegExp(escaped))
+          .map((p) => p.trim())
+          .filter(Boolean);
+        const remainder = raw.slice(lastSepEnd);
+        const cur = selectedList().slice();
+        const curKeys = new Set(cur.map((i) => String(i.value)));
+        const map = flatOptionMap();
+        let labelMap: Map<string, SelectOptionItem> | undefined;
+        let changed = false;
+        for (const part of committed) {
+          if (props.maxCount !== undefined && cur.length >= props.maxCount) break;
+          if (curKeys.has(part)) continue;
+          if (isTags()) {
+            cur.push({ value: part, label: part });
+            curKeys.add(part);
+            changed = true;
+          } else {
+            if (!labelMap) {
+              labelMap = new Map();
+              for (const o of map.values()) {
+                const sv = String(o.value);
+                if (!labelMap.has(sv)) labelMap.set(sv, o);
+                const tl = toTextLabel(o.label, "");
+                if (tl && !labelMap.has(tl)) labelMap.set(tl, o);
+              }
+            }
+            const match = labelMap.get(part);
+            if (match && match.value !== undefined && !match.disabled) {
+              cur.push({ value: match.value, label: match.label ?? String(match.value) });
+              curKeys.add(part);
+              changed = true;
+            }
+          }
+        }
+        if (changed) emitChange(cur);
+        updateSearch(remainder);
+        return;
+      }
+    }
+    updateSearch(raw);
+  };
+
   const handleRemoveTag = (rawV: RawValue) => {
     if (isDisabled()) return;
+    suppressTriggerOnce();
     const cur = selectedList();
     const target = cur.find((i) => i.value === rawV);
     const next = cur.filter((i) => i.value !== rawV);
@@ -438,8 +468,9 @@ function SelectComponent(props: SelectProps): JSX.Element {
 
   const handleClear = () => {
     if (isDisabled()) return;
+    suppressTriggerOnce();
     if (!isFormBound()) setVal(isMulti() ? [] : undefined);
-    searchQuery.set("");
+    if (searchConfig().searchValue === undefined) innerSearchQuery.set("");
     props.onChange?.(isMulti() ? [] : undefined, isMulti() ? [] : undefined);
     props.onClear?.();
     formCtx.onFieldChange?.(isMulti() ? [] : undefined);
@@ -447,52 +478,51 @@ function SelectComponent(props: SelectProps): JSX.Element {
 
   const boxStyle = (): ViewStyle => {
     const t = token();
-    const m = metrics();
-    const v = effectiveVariant();
-    const st = effectiveStatus();
-    const disabled = isDisabled();
-    const statusBorder = st === "error" ? t.colorError : st === "warning" ? t.colorWarning : undefined;
-    const statusOutline = st === "error" ? t.colorErrorOutline : st === "warning" ? t.colorWarningOutline : alphaColor(t.colorPrimary, 0.14);
+    return getFieldBoxStyle(
+      effectiveVariant(),
+      effectiveStatus(),
+      open(),
+      hovered(),
+      isDisabled(),
+      metrics().radius,
+      t,
+      { simple: true, primaryOutline: alphaColor(t.colorPrimary, 0.1) },
+    );
+  };
 
-    if (v === "borderless") return { backgroundColor: "transparent", borderWidth: 0, borderRadius: 0 };
-    if (v === "underlined") {
-      return {
-        backgroundColor: disabled ? t.colorBgContainerDisabled : t.colorBgContainer,
-        borderWidth: 0,
-        borderBottomWidth: t.lineWidth,
-        borderBottomColor: disabled ? t.colorBorderDisabled : open() ? (statusBorder ?? t.colorPrimary) : hovered() ? (statusBorder ?? t.colorPrimaryHover) : (statusBorder ?? t.colorBorder),
-        borderRadius: 0,
-      };
+  const responsiveTagLimit = (): number | null => {
+    const list = selectedList();
+    if (props.maxTagCount === "responsive") {
+      const avail = contentWidth();
+      if (avail <= 0 || list.length <= 1) return list.length;
+      const reserve = 52;
+      let used = 0;
+      let fit = 0;
+      for (const item of list) {
+        const w = estimateTagWidth(item.label) + 4;
+        if (fit > 0 && used + w > avail - reserve) break;
+        used += w;
+        fit += 1;
+      }
+      return Math.max(1, fit);
     }
-    if (v === "filled") {
-      return {
-        backgroundColor: disabled ? t.colorBgContainerDisabled : open() ? t.colorBgContainer : hovered() ? t.colorFillSecondary : (st === "error" ? t.colorErrorBg : st === "warning" ? t.colorWarningBg : t.colorFillTertiary),
-        borderWidth: t.lineWidth,
-        borderColor: open() ? (statusBorder ?? t.colorPrimary) : "transparent",
-        borderRadius: m.radius,
-      };
+    if (typeof props.maxTagCount === "number" && props.maxTagCount >= 0) {
+      return props.maxTagCount;
     }
-    return {
-      backgroundColor: disabled ? t.colorBgContainerDisabled : t.colorBgContainer,
-      borderWidth: t.lineWidth,
-      borderColor: disabled ? t.colorBorderDisabled : open() ? (statusBorder ?? t.colorPrimary) : hovered() ? (statusBorder ?? t.colorPrimaryHover) : (statusBorder ?? t.colorBorder),
-      borderRadius: m.radius,
-      boxShadow: open() && !disabled && t.focusOutline ? `0 0 0 ${t.controlOutlineWidth}px ${statusOutline}` : undefined,
-    };
+    return null;
   };
 
   const visibleTags = (): LabeledValue[] => {
     const list = selectedList();
-    if (typeof props.maxTagCount === "number" && props.maxTagCount >= 0) {
-      return list.slice(0, props.maxTagCount);
-    }
-    return list;
+    const limit = responsiveTagLimit();
+    return limit !== null ? list.slice(0, limit) : list;
   };
 
   const omittedTags = (): LabeledValue[] => {
     const list = selectedList();
-    if (typeof props.maxTagCount === "number" && props.maxTagCount >= 0 && list.length > props.maxTagCount) {
-      return list.slice(props.maxTagCount);
+    const limit = responsiveTagLimit();
+    if (limit !== null && list.length > limit) {
+      return list.slice(limit);
     }
     return [];
   };
@@ -512,81 +542,109 @@ function SelectComponent(props: SelectProps): JSX.Element {
 
   const hasValue = () => selectedList().length > 0;
   const showClear = () => Boolean(props.allowClear) && !isDisabled() && hasValue();
+  const clearVisible = () => showClear() && (hovered() || open());
   const canSearch = () => Boolean(props.showSearch || isTags());
+  const showFeedbackIcon = () => formCtx.hasFeedback() && formCtx.status() !== "" && Boolean(formCtx.feedbackIcon);
 
   const renderMenu = (): JSX.Element => {
     const t = token();
     const rows = displayRows();
-    const listEl = (
-      <Scroll style={{ maxHeight: 256 }}>
+    const maxListH = props.listHeight ?? 256;
+    const itemH = props.listItemHeight ?? 32;
+    const shouldVirtualize = props.virtual === true || (props.virtual !== false && rows.length > 50);
+
+    const renderRowItem = (row: () => FlatRow) => {
+      const isGroup = () => row().kind === "group";
+      const opt = () => row().option;
+      const isSelected = () => row().optValue !== undefined && selectedValues().includes(row().optValue!);
+      const isOptDisabled = () =>
+        Boolean(opt()?.disabled) || (maxCountReached() && !isSelected());
+
+      return (
         <If
-          when={rows.length > 0}
+          when={isGroup()}
           else={
-            <View style={{ paddingVertical: 20, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" }}>
-              {renderNode(props.notFoundContent ?? locale().Empty.description, {
-                fontSize: t.fontSize,
-                color: t.colorTextDescription,
-              })}
+            <View
+              role="option"
+              disabled={isOptDisabled()}
+              accessibilityState={{ selected: isSelected(), disabled: isOptDisabled() }}
+              hoverStyle={!isOptDisabled() ? { backgroundColor: isSelected() ? t.controlItemBgActiveHover : t.controlItemBgHover } : undefined}
+              onPress={() => {
+                const o = opt();
+                if (o && !isOptDisabled()) handleToggleOption(o);
+              }}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                minHeight: itemH,
+                paddingHorizontal: 12,
+                paddingVertical: 5,
+                borderRadius: t.borderRadiusSM,
+                backgroundColor: isSelected()
+                  ? (isOptDisabled() ? t.colorFillTertiary : t.controlItemBgActive)
+                  : "transparent",
+                cursor: isOptDisabled() ? "not-allowed" : "pointer",
+                gap: 8,
+                transitionProperty: "background-color",
+                transitionDuration: 300,
+                transitionTimingFunction: "ease",
+              }}
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                {props.optionRender && opt()
+                  ? renderNode(props.optionRender({ option: opt()!, index: row().optIndex ?? 0 }), {
+                      fontSize: t.fontSize,
+                      color: isOptDisabled() ? t.colorTextDisabled : t.colorText,
+                    })
+                  : renderNode(row().label, {
+                      fontSize: t.fontSize,
+                      lineHeight: Math.round(t.fontSize * t.lineHeight),
+                      fontWeight: isSelected() ? 600 : 400,
+                      color: isOptDisabled() ? t.colorTextDisabled : t.colorText,
+                    })}
+              </View>
+              <If when={isMulti() && isSelected()}>
+                <CheckIcon size={12} color={t.colorPrimary} strokeWidth={2.2} />
+              </If>
             </View>
           }
         >
-          <View style={{ padding: 4, gap: 2 }}>
-            <Each of={rows} key="index">
-              {(row) => {
-                const isGroup = () => row().kind === "group";
-                const opt = () => row().option;
-                const isSelected = () => row().optValue !== undefined && selectedValues().includes(row().optValue!);
-                const isOptDisabled = () => Boolean(opt()?.disabled);
+          <View style={{ paddingHorizontal: 12, paddingTop: 6, paddingBottom: 4 }}>
+            {renderNode(row().label, { fontSize: t.fontSizeSM, color: t.colorTextDescription })}
+          </View>
+        </If>
+      );
+    };
 
-                return (
-                  <If
-                    when={isGroup()}
-                    else={
-                      <View
-                        role="option"
-                        accessibilityState={{ selected: isSelected(), disabled: isOptDisabled() }}
-                        hoverStyle={!isOptDisabled() ? { backgroundColor: isSelected() ? t.controlItemBgActiveHover : t.controlItemBgHover } : undefined}
-                        onPress={() => {
-                          const o = opt();
-                          if (o) handleToggleOption(o);
-                        }}
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          minHeight: 32,
-                          paddingHorizontal: 12,
-                          paddingVertical: 5,
-                          borderRadius: t.borderRadiusSM,
-                          backgroundColor: isSelected() ? t.controlItemBgActive : "transparent",
-                          cursor: isOptDisabled() ? "not-allowed" : "pointer",
-                          gap: 8,
-                        }}
-                      >
-                        <View style={{ flex: 1, minWidth: 0 }}>
-                          {props.optionRender && opt()
-                            ? renderNode(props.optionRender({ option: opt()!, index: row().optIndex ?? 0 }), {
-                                fontSize: t.fontSize,
-                                color: isOptDisabled() ? t.colorTextDisabled : t.colorText,
-                              })
-                            : renderNode(row().label, {
-                                fontSize: t.fontSize,
-                                fontWeight: isSelected() ? 600 : 400,
-                                color: isOptDisabled() ? t.colorTextDisabled : t.colorText,
-                              })}
-                        </View>
-                        <If when={isMulti() && isSelected()}>
-                          <Icon name="check" size={14} color={t.colorPrimary} strokeWidth={2.2} />
-                        </If>
-                      </View>
-                    }
-                  >
-                    <View style={{ paddingHorizontal: 12, paddingTop: 6, paddingBottom: 4 }}>
-                      {renderNode(row().label, { fontSize: t.fontSizeSM, color: t.colorTextDescription })}
-                    </View>
-                  </If>
-                );
-              }}
+    const emptyNode = () => (
+      <View style={{ paddingVertical: 8, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" }}>
+        <Empty
+          image={Empty.PRESENTED_IMAGE_SIMPLE}
+          description={props.notFoundContent ?? locale().Empty.description}
+          style={{ paddingVertical: 8, paddingHorizontal: 0 }}
+        />
+      </View>
+    );
+
+    const listEl = shouldVirtualize ? (
+      <VirtualList<FlatRow>
+        mode="window"
+        items={rows}
+        keyExtractor={(r, i) => `${r.key}-${i}`}
+        maxHeight={maxListH}
+        estimatedItemSize={itemH}
+        empty={emptyNode}
+        contentStyle={{ padding: 4 }}
+      >
+        {(row) => renderRowItem(row)}
+      </VirtualList>
+    ) : (
+      <Scroll style={{ maxHeight: maxListH }}>
+        <If when={rows.length > 0} else={emptyNode()}>
+          <View style={{ padding: 4 }}>
+            <Each of={rows} key="index">
+              {(row) => renderRowItem(row)}
             </Each>
           </View>
         </If>
@@ -598,22 +656,7 @@ function SelectComponent(props: SelectProps): JSX.Element {
 
   const compactRadiusStyle = (): ViewStyle | undefined => {
     const p = compactPos();
-    if (!p) return undefined;
-    const r = metrics().radius;
-    if (compact?.compactDirection() === "vertical") {
-      return {
-        borderTopLeftRadius: p.isFirst ? r : 0,
-        borderTopRightRadius: p.isFirst ? r : 0,
-        borderBottomLeftRadius: p.isLast ? r : 0,
-        borderBottomRightRadius: p.isLast ? r : 0,
-      };
-    }
-    return {
-      borderTopLeftRadius: p.isFirst ? r : 0,
-      borderBottomLeftRadius: p.isFirst ? r : 0,
-      borderTopRightRadius: p.isLast ? r : 0,
-      borderBottomRightRadius: p.isLast ? r : 0,
-    };
+    return p ? getCompactRadiusStyle(metrics().radius, p, compact?.compactDirection() === "vertical") : undefined;
   };
 
   const compactOuterStyle = (): ViewStyle | undefined => {
@@ -626,6 +669,82 @@ function SelectComponent(props: SelectProps): JSX.Element {
       return { marginTop: p.isFirst ? 0 : -bw, zIndex };
     }
     return { marginLeft: p.isFirst ? 0 : -bw, zIndex };
+  };
+
+  const renderSingleSelected = () => {
+    const cur = selectedList()[0];
+    if (!cur) return null;
+    const content = props.labelRender ? props.labelRender(cur) : cur.label;
+    return (
+      <View
+        style={{
+          flexShrink: 1,
+          minWidth: 0,
+          opacity: open() && !canSearch() ? 0.25 : 1,
+          transitionProperty: "opacity",
+          transitionDuration: 200,
+          transitionTimingFunction: "cubic-bezier(0.645, 0.045, 0.355, 1)",
+        }}
+      >
+        {renderNode(content, {
+          fontSize: metrics().fontSize,
+          lineHeight: Math.round(metrics().fontSize * token().lineHeight),
+          color: isDisabled() ? token().colorTextDisabled : token().colorText,
+          numberOfLines: 1,
+        })}
+      </View>
+    );
+  };
+
+  const renderTagItem = (item: LabeledValue) => {
+    const closable = !isDisabled();
+    if (props.tagRender) {
+      return props.tagRender({
+        label: item.label,
+        value: item.value,
+        disabled: isDisabled(),
+        closable,
+        onClose: () => handleRemoveTag(item.value),
+      });
+    }
+    const isFilled = effectiveVariant() === "filled";
+    return (
+      <View
+        class={sem().classes.item}
+        style={mergeStyles(
+          {
+            flexDirection: "row",
+            alignItems: "center",
+            height: metrics().tagH,
+            paddingLeft: 8,
+            paddingRight: closable ? 4 : 8,
+            gap: 4,
+            borderRadius: metrics().tagRadius,
+            backgroundColor: isFilled ? token().colorBgContainer : token().colorFillSecondary,
+            borderWidth: isFilled ? token().lineWidth : 0,
+            borderColor: isFilled ? token().colorSplit : "transparent",
+            transitionProperty: "all",
+            transitionDuration: 300,
+          },
+          sem().styles.item,
+        )}
+      >
+        <View class={sem().classes.itemContent}>
+          {renderNode(item.label, mergeStyles({ fontSize: token().fontSize, color: isDisabled() ? token().colorTextDisabled : token().colorText }, sem().styles.itemContent))}
+        </View>
+        <If when={closable}>
+          <View
+            class={sem().classes.itemRemove}
+            accessibilityLabel="Remove"
+            hoverStyle={{ opacity: 0.9 }}
+            onPress={() => handleRemoveTag(item.value)}
+            style={mergeStyles({ cursor: "pointer", alignItems: "center", justifyContent: "center" }, sem().styles.itemRemove)}
+          >
+            <CloseIcon size={10} color={token().colorIcon} strokeWidth={2.2} />
+          </View>
+        </If>
+      </View>
+    );
   };
 
   return (
@@ -667,12 +786,13 @@ function SelectComponent(props: SelectProps): JSX.Element {
             flexDirection: "row",
             alignItems: "center",
             minHeight: metrics().minHeight,
-            paddingHorizontal: metrics().paddingH,
-            paddingVertical: isMulti() && hasValue() ? 2 : 0,
+            paddingLeft: metrics().paddingLeft,
+            paddingRight: metrics().paddingRight,
+            paddingVertical: isMulti() ? 1 : 0,
             gap: 6,
             cursor: isDisabled() ? "not-allowed" : "pointer",
             transitionProperty: "all",
-            transitionDuration: 150,
+            transitionDuration: 300,
           },
           boxStyle(),
           compactRadiusStyle(),
@@ -688,6 +808,9 @@ function SelectComponent(props: SelectProps): JSX.Element {
 
         <View
           class={sem().classes.content}
+          onLayout={(e) => {
+            if (e.bounds.size.width > 0) contentWidth.set(e.bounds.size.width);
+          }}
           style={mergeStyles(
             {
               flex: 1,
@@ -714,11 +837,7 @@ function SelectComponent(props: SelectProps): JSX.Element {
                       </View>
                     }
                   >
-                    {renderNode(selectedList()[0]?.label, {
-                      fontSize: metrics().fontSize,
-                      color: isDisabled() ? token().colorTextDisabled : token().colorText,
-                      numberOfLines: 1,
-                    })}
+                    {renderSingleSelected}
                   </If>
                 }
               >
@@ -727,10 +846,7 @@ function SelectComponent(props: SelectProps): JSX.Element {
                   class={sem().classes.input}
                   value={searchQuery()}
                   placeholder={hasValue() ? toTextLabel(selectedList()[0]?.label, String(extractRawValue(selectedList()[0]!))) : (typeof props.placeholder === "string" ? props.placeholder : locale().global.placeholder)}
-                  onChange={(e) => {
-                    searchQuery.set(e.value);
-                    props.onSearch?.(e.value);
-                  }}
+                  onChange={(e) => handleSearchInput(e.value)}
                   style={mergeStyles<InputStyle>(
                     {
                       flex: 1,
@@ -750,53 +866,26 @@ function SelectComponent(props: SelectProps): JSX.Element {
               </If>
             }
           >
-            <Each of={visibleTags()} key="index">
-              {(item) => (
-                <View
-                  class={sem().classes.item}
-                  style={mergeStyles(
-                    {
-                      flexDirection: "row",
-                      alignItems: "center",
-                      height: metrics().tagH,
-                      paddingHorizontal: 6,
-                      gap: 4,
-                      borderRadius: token().borderRadiusSM,
-                      backgroundColor: token().colorFillSecondary,
-                    },
-                    sem().styles.item,
-                  )}
-                >
-                  <View class={sem().classes.itemContent}>
-                    {renderNode(item().label, mergeStyles({ fontSize: token().fontSizeSM, color: isDisabled() ? token().colorTextDisabled : token().colorText }, sem().styles.itemContent))}
-                  </View>
-                  <If when={!isDisabled()}>
-                    <View
-                      class={sem().classes.itemRemove}
-                      onPress={() => handleRemoveTag(item().value)}
-                      style={mergeStyles({ cursor: "pointer", alignItems: "center", justifyContent: "center" }, sem().styles.itemRemove)}
-                    >
-                      <Icon name="close" size={10} color={token().colorIcon} />
-                    </View>
-                  </If>
-                </View>
-              )}
+            <Each of={visibleTags()} key={(item) => String(item.value)}>
+              {(item) => renderTagItem(item())}
             </Each>
 
             <If when={omittedTags().length > 0}>
               <View
                 style={{
                   height: metrics().tagH,
-                  paddingHorizontal: 6,
-                  borderRadius: token().borderRadiusSM,
-                  backgroundColor: token().colorFillSecondary,
+                  paddingHorizontal: 8,
+                  borderRadius: metrics().tagRadius,
+                  backgroundColor: effectiveVariant() === "filled" ? token().colorBgContainer : token().colorFillSecondary,
+                  borderWidth: effectiveVariant() === "filled" ? token().lineWidth : 0,
+                  borderColor: effectiveVariant() === "filled" ? token().colorSplit : "transparent",
                   alignItems: "center",
                   justifyContent: "center",
                 }}
               >
                 {props.maxTagPlaceholder
-                  ? renderNode(props.maxTagPlaceholder(omittedTags()), { fontSize: token().fontSizeSM, color: token().colorText })
-                  : <Text style={{ fontSize: token().fontSizeSM, color: token().colorText }}>{`+${omittedTags().length}...`}</Text>}
+                  ? renderNode(props.maxTagPlaceholder(omittedTags()), { fontSize: token().fontSize, color: token().colorText })
+                  : <Text style={{ fontSize: token().fontSize, color: token().colorText }}>{`+ ${omittedTags().length} ...`}</Text>}
               </View>
             </If>
 
@@ -806,10 +895,7 @@ function SelectComponent(props: SelectProps): JSX.Element {
                 class={sem().classes.input}
                 value={searchQuery()}
                 placeholder={!hasValue() ? (typeof props.placeholder === "string" ? props.placeholder : "") : ""}
-                onChange={(e) => {
-                  searchQuery.set(e.value);
-                  props.onSearch?.(e.value);
-                }}
+                onChange={(e) => handleSearchInput(e.value)}
                 onSubmit={(e) => {
                   if (isTags() && e.text.trim()) {
                     handleToggleOption({ value: e.text.trim(), label: e.text.trim() });
@@ -840,38 +926,71 @@ function SelectComponent(props: SelectProps): JSX.Element {
           </If>
         </View>
 
-        <If when={showClear() && hovered()}>
+        <If when={showFeedbackIcon()}>
+          {() => formCtx.feedbackIcon!()}
+        </If>
+
+        <If when={isMulti() && props.maxCount !== undefined}>
+          <Text style={{ fontSize: token().fontSizeSM, color: token().colorTextDescription, flexShrink: 0, fontVariant: ["tabular-nums"] }}>
+            {`${selectedList().length} / ${props.maxCount}`}
+          </Text>
+        </If>
+
+        <If when={clearVisible()}>
           <View
             class={sem().classes.clear}
             role="button"
             accessibilityLabel="Clear"
+            onMouseEnter={() => clearHovered.set(true)}
+            onMouseLeave={() => clearHovered.set(false)}
             onPress={handleClear}
-            style={mergeStyles({ flexShrink: 0, cursor: "pointer", alignItems: "center", justifyContent: "center" }, sem().styles.clear)}
+            style={mergeStyles(
+              {
+                flexShrink: 0,
+                cursor: "pointer",
+                alignItems: "center",
+                justifyContent: "center",
+                transitionProperty: "opacity, color",
+                transitionDuration: 200,
+              },
+              sem().styles.clear,
+            )}
           >
             {typeof props.allowClear === "object" && props.allowClear?.clearIcon !== undefined
-              ? renderNode(props.allowClear.clearIcon, { fontSize: 12, color: token().colorTextQuaternary })
-              : <Icon name="close-circle-filled" size={14} color={token().colorTextQuaternary} />}
+              ? renderNode(props.allowClear.clearIcon, { fontSize: 12, color: clearHovered() ? token().colorIcon : token().colorTextQuaternary })
+              : <CloseCircleFilledIcon size={12} color={clearHovered() ? token().colorIcon : token().colorTextQuaternary} />}
           </View>
         </If>
 
-        <If when={props.showArrow !== false && !(showClear() && hovered()) && props.suffix !== null && props.suffixIcon !== null}>
+        <If when={props.showArrow !== false && !clearVisible() && props.suffix !== null && props.suffixIcon !== null}>
           <View
             class={sem().classes.suffix}
             onPress={() => {
               if (isDisabled()) return;
-              suppressNextTriggerPress = true;
-              queueMicrotask(() => { suppressNextTriggerPress = false; });
+              suppressTriggerOnce();
               setOpen(!open());
             }}
-            style={mergeStyles({ flexShrink: 0, alignItems: "center", justifyContent: "center", cursor: isDisabled() ? "not-allowed" : "pointer" }, sem().styles.suffix)}
+            style={mergeStyles(
+              {
+                flexShrink: 0,
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: isDisabled() ? "not-allowed" : "pointer",
+                transitionProperty: "opacity, color",
+                transitionDuration: 200,
+              },
+              sem().styles.suffix,
+            )}
           >
             {props.loading
-              ? <Icon name="loading" spin size={13} color={token().colorTextQuaternary} />
+              ? <LoadingIcon spin size={12} color={token().colorTextQuaternary} />
               : props.suffix !== undefined
                 ? renderNode(props.suffix, { color: token().colorTextQuaternary })
                 : props.suffixIcon !== undefined
                   ? renderNode(props.suffixIcon, { color: token().colorTextQuaternary })
-                  : <Icon name={canSearch() && open() ? "search" : "down"} size={13} color={token().colorTextQuaternary} />}
+                  : canSearch() && open()
+                    ? <SearchIcon size={12} color={token().colorTextQuaternary} />
+                    : <DownIcon size={12} color={token().colorTextQuaternary} />}
           </View>
         </If>
       </View>
@@ -880,6 +999,8 @@ function SelectComponent(props: SelectProps): JSX.Element {
         open={open()}
         anchor={triggerRef()}
         placement={props.placement ?? "bottomLeft"}
+        motion="slide"
+        duration={200}
         onPressOutside={() => setOpen(false)}
         onCancel={() => setOpen(false)}
         style={{
@@ -887,8 +1008,6 @@ function SelectComponent(props: SelectProps): JSX.Element {
           minWidth: props.popupMatchSelectWidth === false ? 120 : undefined,
           backgroundColor: token().colorBgElevated,
           borderRadius: token().borderRadiusLG,
-          borderWidth: token().lineWidth,
-          borderColor: token().colorBorderSecondary,
           boxShadow: token().boxShadowSecondary,
           overflow: "hidden",
         }}

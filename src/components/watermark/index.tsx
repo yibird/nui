@@ -1,48 +1,18 @@
-import { Canvas, View } from "nsh";
-import type { JSX, StyleProp, ViewStyle } from "nsh";
+import { Canvas, computed, View } from "nsh";
+import type { JSX } from "nsh";
 import { mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
+import type { WatermarkProps } from "./types";
 
-export interface WatermarkFont {
-  color?: string;
-  fontSize?: number | string;
-  fontWeight?: "normal" | "light" | "weight" | number;
-  fontFamily?: string;
-  fontStyle?: "none" | "normal" | "italic" | "oblique";
-  textAlign?: "start" | "end" | "left" | "right" | "center";
-}
-
-export type WatermarkText = string;
-export type WatermarkContent = string | string[];
-
-export interface WatermarkProps {
-  zIndex?: number;
-  rotate?: number;
-  width?: number;
-  height?: number;
-  image?: string;
-  content?: WatermarkContent;
-  font?: WatermarkFont;
-  gap?: [number, number];
-  offset?: [number, number];
-  inherit?: boolean;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  children?: JSX.Element;
-}
-
-export interface WatermarkRef {
-  nativeElement?: unknown;
-}
+export type { WatermarkFont, WatermarkText, WatermarkContent, WatermarkProps, WatermarkRef } from "./types";
 
 export function Watermark(props: WatermarkProps): JSX.Element {
   const { token } = useToken();
 
-  const lines = (): string[] => {
+  const lines = computed<string[]>(() => {
     if (!props.content) return [];
     return Array.isArray(props.content) ? props.content : [props.content];
-  };
+  });
 
   return (
     <View
@@ -93,6 +63,8 @@ export function Watermark(props: WatermarkProps): JSX.Element {
           cx.textAlign = "center";
           cx.textBaseline = "middle";
 
+          const lineStep = fSize + 6;
+          const startY = -((textLines.length - 1) * lineStep) / 2;
           let row = 0;
           for (let y = offsetY - stepY; y < h + stepY; y += stepY) {
             const stagger = row % 2 === 1 ? stepX / 2 : 0;
@@ -103,10 +75,9 @@ export function Watermark(props: WatermarkProps): JSX.Element {
               if (props.image) {
                 cx.drawImage(props.image, -markW / 2, -markH / 2, markW, markH);
               } else {
-                const startY = -((textLines.length - 1) * (fSize + 6)) / 2;
-                textLines.forEach((line, idx) => {
-                  cx.fillText(line, 0, startY + idx * (fSize + 6));
-                });
+                for (let idx = 0; idx < textLines.length; idx += 1) {
+                  cx.fillText(textLines[idx]!, 0, startY + idx * lineStep);
+                }
               }
               cx.restore();
             }

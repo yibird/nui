@@ -1,107 +1,17 @@
-import { computed, List, Scroll, signal, Text, View } from "nsh";
-import type { JSX, ListRef, ScrollRef, StyleProp, ViewStyle } from "nsh";
+import { computed, Scroll, signal, Text, View } from "nsh";
+import type { JSX, ScrollRef } from "nsh";
 import { Button } from "nsh/base";
+import { VirtualList, type VirtualListRef } from "../_components";
 import { useBreakpoint, useMergedState } from "../_hooks";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { useLocale } from "../config-provider";
-import { Icon } from "../icon";
+import { InboxIcon, LeftIcon, LoadingIcon, RightIcon } from "../_icons";
+import type { ListyRef, ListyGroup, ListyProps } from "./types";
 
-export type ScrollAlign = "top" | "bottom" | "auto";
-export type ListySemanticName = "root" | "item" | "groupHeader" | "header" | "footer" | "empty";
-
-export interface ListyKeyScrollToConfig {
-  key: string | number;
-  align?: ScrollAlign;
-  offset?: number;
-}
-
-export interface ListyGroupScrollToConfig {
-  groupKey: string | number;
-  align?: ScrollAlign;
-  offset?: number;
-}
-
-export interface ListyPositionScrollToConfig {
-  left?: number;
-  top?: number;
-}
-
-export type ListyScrollToConfig =
-  | number
-  | null
-  | ListyKeyScrollToConfig
-  | ListyPositionScrollToConfig
-  | ListyGroupScrollToConfig;
-
-export interface ListyRef {
-  scrollTo: (config?: ListyScrollToConfig) => void;
-}
-
-export interface ListyGroup<T = any> {
-  key: keyof T | ((item: T) => string | number);
-  title: (groupKey: string | number, items: T[]) => JSX.Element;
-}
-
-export interface ListyGridConfig {
-  gutter?: number | [number, number];
-  column?: number;
-  xs?: number;
-  sm?: number;
-  md?: number;
-  lg?: number;
-  xl?: number;
-  xxl?: number;
-}
-
-export interface ListyPaginationConfig {
-  current?: number;
-  defaultCurrent?: number;
-  pageSize?: number;
-  defaultPageSize?: number;
-  total?: number;
-  align?: "start" | "center" | "end";
-  size?: "small" | "default";
-  onChange?: (page: number, pageSize: number) => void;
-}
-
-export interface ListyProps<T = any> {
-  /** Primary data array (`antdv-next` Listy prop) */
-  items?: readonly T[];
-  /** Convenience alias for `items` */
-  dataSource?: readonly T[];
-  /** Primary item renderer (`antdv-next` Listy prop) */
-  itemRender?: (item: T, index: number) => JSX.Element;
-  /** Convenience alias for `itemRender` */
-  renderItem?: (item: T, index: number) => JSX.Element;
-  rowKey?: keyof T | ((item: T, index: number) => string | number);
-  group?: ListyGroup<T>;
-  sticky?: boolean;
-  virtual?: boolean;
-  height?: number | string;
-  estimatedItemSize?: number;
-  scrollWidth?: number;
-  bordered?: boolean;
-  split?: boolean;
-  size?: "small" | "default" | "middle" | "medium" | "large";
-  rowHoverable?: boolean;
-  header?: JSX.Element;
-  footer?: JSX.Element;
-  loading?: boolean;
-  emptyText?: JSX.Element;
-  grid?: ListyGridConfig;
-  pagination?: false | ListyPaginationConfig;
-  onScroll?: (e: { offset: { x: number; y: number } }) => void;
-  ref?: ListyRef | ((api: ListyRef) => void);
-  classes?: SemanticClassNamesType<ListyProps<T>, ListySemanticName>;
-  styles?: SemanticStylesType<ListyProps<T>, ListySemanticName>;
-  prefixCls?: string;
-  rootClass?: string;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-}
+export type { ScrollAlign, ListySemanticName, ListyKeyScrollToConfig, ListyGroupScrollToConfig, ListyPositionScrollToConfig, ListyScrollToConfig, ListyRef, ListyGroup, ListyGridConfig, ListyPaginationConfig, ListyProps } from "./types";
 
 type FlattenedRow<T> =
   | { type: "group"; groupKey: string | number; items: T[]; taggedKey: string }
@@ -193,7 +103,7 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
 
   const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
 
-  const listRef = signal<ListRef | null>(null);
+  const listRef = signal<VirtualListRef | null>(null);
   const scrollRef = signal<ScrollRef | null>(null);
 
   const rawData = computed<readonly T[]>(() => props.items ?? props.dataSource ?? []);
@@ -228,9 +138,9 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
 
   const pad = computed(() => {
     const s = props.size ?? "default";
-    if (s === "small") return { v: 8, h: 16 };
+    if (s === "small") return { v: 8, h: 12 };
     if (s === "large") return { v: 16, h: 24 };
-    return { v: 12, h: 24 };
+    return { v: 12, h: 16 };
   });
 
   const renderItemContent = (item: T, index: number): JSX.Element => {
@@ -320,7 +230,7 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
         sem().styles.empty,
       )}
     >
-      <Icon name="inbox" size={28} color={token().colorTextQuaternary} />
+      <InboxIcon size={28} color={token().colorTextQuaternary} />
       {() =>
         renderNode(props.emptyText ?? locale().Table.emptyText, {
           fontSize: token().fontSize,
@@ -387,11 +297,11 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
           class={sem().classes.groupHeader}
           style={mergeStyles(
             {
-              paddingVertical: Math.max(6, pad().v - 4),
+              paddingVertical: 8,
               paddingHorizontal: pad().h,
               backgroundColor: token().colorFillAlter,
               borderBottomWidth: hasSplit() ? 1 : 0,
-              borderBottomColor: token().colorBorderSecondary,
+              borderBottomColor: token().colorSplit,
             },
             sem().styles.groupHeader,
           )}
@@ -400,9 +310,9 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
             const r = row();
             if (r.type !== "group" || !props.group) return null;
             return renderNode(props.group.title(r.groupKey, r.items), {
-              fontSize: token().fontSizeSM,
+              fontSize: token().fontSize,
               fontWeight: "600",
-              color: token().colorTextSecondary,
+              color: token().colorTextDescription,
             });
           }}
         </View>
@@ -414,7 +324,7 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
         class={sem().classes.item}
         hoverStyle={
           hoverable()
-            ? { backgroundColor: token().colorFillQuaternary }
+            ? { backgroundColor: token().controlItemBgHover }
             : undefined
         }
         style={mergeStyles(
@@ -422,8 +332,11 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
             paddingVertical: pad().v,
             paddingHorizontal: pad().h,
             borderTopWidth: hasSplit() && idx() > 0 ? 1 : 0,
-            borderTopColor: token().colorBorderSecondary,
+            borderTopColor: token().colorSplit,
             backgroundColor: "transparent",
+            transitionProperty: "background-color",
+            transitionDuration: 200,
+            transitionTimingFunction: "cubic-bezier(0.645, 0.045, 0.355, 1)",
           },
           sem().styles.item,
         )}
@@ -471,7 +384,7 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
             cursor: currentPage() <= 1 ? "not-allowed" : "pointer",
           }}
         >
-          <Icon name="left" size={12} color={token().colorText} />
+          <LeftIcon size={12} color={token().colorText} />
         </Button>
         <Text
           style={{
@@ -497,7 +410,7 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
             cursor: currentPage() >= totalPages() ? "not-allowed" : "pointer",
           }}
         >
-          <Icon name="right" size={12} color={token().colorText} />
+          <RightIcon size={12} color={token().colorText} />
         </Button>
       </View>
     </If>
@@ -520,11 +433,12 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
         props.style,
       )}
     >
-      {/* Virtualized NSH <List> when fixed numeric height is supplied */}
+      {/* Virtualized via shared internal VirtualList (native recycling mode) */}
       <If when={useVirtual()}>
-        <List<FlattenedRow<T>>
+        <VirtualList<FlattenedRow<T>>
+          mode="native"
           ref={(el) => listRef.set(el)}
-          each={flattened().rows}
+          items={flattened().rows}
           keyExtractor={(r) => r.taggedKey}
           estimatedItemSize={props.estimatedItemSize ?? (props.size === "small" ? 38 : props.size === "large" ? 56 : 46)}
           stickyHeaderIndices={props.sticky && props.group ? flattened().stickyIndices : undefined}
@@ -532,13 +446,10 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
           footer={props.footer ? renderFooter : undefined}
           empty={renderEmpty}
           onScroll={props.onScroll ? (e) => props.onScroll?.({ offset: e.offset }) : undefined}
-          style={{
-            height: props.height as number,
-            width: "100%",
-          }}
+          height={props.height as number}
         >
           {renderRow}
-        </List>
+        </VirtualList>
       </If>
 
       {/* Standard flow / grid rendering */}
@@ -606,7 +517,7 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
             zIndex: 4,
           }}
         >
-          <Icon name="loading" size={24} color={token().colorPrimary} spin />
+          <LoadingIcon size={24} color={token().colorPrimary} spin />
         </View>
       </If>
     </View>

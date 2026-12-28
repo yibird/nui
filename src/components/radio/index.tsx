@@ -1,72 +1,17 @@
-import { cleanup, context, signal, View } from "nsh";
-import type { JSX, StyleProp, TextStyle, ViewStyle } from "nsh";
+import { cleanup, computed, context, signal, View } from "nsh";
+import type { JSX, ViewStyle } from "nsh";
 import { useMergedState } from "../_hooks";
 import { genUid, renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
-import { normalizeSize, useConfig, type SizeType } from "../config-provider";
+import { normalizeSize, useConfig } from "../config-provider";
 import { useFormItemInputContext } from "../form/context";
 import { useToken } from "../../theme";
+import type { RadioGroupButtonStyle, RadioGroupOptionType, RadioOptionType, RadioGroupContextValue, RadioProps, RadioButtonProps, RadioGroupProps } from "./types";
 
-export type RadioGroupButtonStyle = "outline" | "solid";
-export type RadioGroupOptionType = "default" | "button";
-
-export interface RadioOptionType {
-  label: JSX.Element;
-  value: unknown;
-  disabled?: boolean;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-  title?: string;
-}
-
-export interface RadioChangeEvent {
-  target: {
-    checked: boolean;
-    value?: unknown;
-    name?: string;
-  };
-  checked: boolean;
-  value?: unknown;
-}
-
-export interface RadioGroupContextValue {
-  value: () => unknown;
-  disabled: () => boolean | undefined;
-  name: () => string | undefined;
-  optionType: () => RadioGroupOptionType;
-  buttonStyle: () => RadioGroupButtonStyle;
-  size: () => "small" | "middle" | "large";
-  block: () => boolean;
-  vertical: () => boolean;
-  select: (value: unknown) => void;
-  registerButton: (id: string) => () => void;
-  getButtonPos: (id: string) => { isFirst: boolean; isLast: boolean } | null;
-  hasButtons: () => boolean;
-}
+export type { RadioGroupButtonStyle, RadioGroupOptionType, RadioOptionType, RadioChangeEvent, RadioGroupContextValue, RadioSemanticName, RadioProps, RadioButtonProps, RadioGroupSemanticName, RadioGroupProps } from "./types";
 
 export const RadioGroupContext = context<RadioGroupContextValue | null>(null);
-
-export type RadioSemanticName = "root" | "icon" | "label";
-
-export interface RadioProps {
-  checked?: boolean;
-  defaultChecked?: boolean;
-  disabled?: boolean;
-  value?: unknown;
-  name?: string;
-  optionType?: RadioGroupOptionType;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<RadioProps, RadioSemanticName>;
-  styles?: SemanticStylesType<RadioProps, RadioSemanticName, ViewStyle & TextStyle>;
-  children?: JSX.Element;
-  onChange?: (e: RadioChangeEvent) => void;
-  onClick?: () => void;
-  onFocus?: () => void;
-  onBlur?: () => void;
-}
 
 function RadioComponent(props: RadioProps): JSX.Element {
   const { token } = useToken();
@@ -92,7 +37,7 @@ function RadioComponent(props: RadioProps): JSX.Element {
   const effectiveOptionType = (): RadioGroupOptionType => props.optionType ?? groupCtx?.optionType() ?? "default";
   const isChecked = () => (groupCtx ? groupCtx.value() === props.value : innerChecked());
   const isDisabled = () => Boolean(props.disabled ?? groupCtx?.disabled() ?? cfg.componentDisabled());
-  const sem = () => resolveSemantic(props, props.classes, props.styles);
+  const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
   const circleSize = () => token().controlInteractiveSize || 16;
 
   const handlePress = () => {
@@ -153,18 +98,22 @@ function RadioComponent(props: RadioProps): JSX.Element {
                 borderColor: isDisabled()
                   ? token().colorBorderDisabled
                   : isChecked() || hovered()
-                    ? token().colorPrimary
+                    ? hovered() && isChecked()
+                      ? token().colorPrimaryHover
+                      : token().colorPrimary
                     : token().colorBorder,
                 backgroundColor: isDisabled()
                   ? token().colorBgContainerDisabled
                   : isChecked()
-                    ? token().colorPrimary
+                    ? hovered()
+                      ? token().colorPrimaryHover
+                      : token().colorPrimary
                     : token().colorBgContainer,
                 alignItems: "center",
                 justifyContent: "center",
                 flexShrink: 0,
                 transitionProperty: "all",
-                transitionDuration: 150,
+                transitionDuration: 200,
               },
               sem().styles.icon,
             )}
@@ -172,8 +121,8 @@ function RadioComponent(props: RadioProps): JSX.Element {
             <If when={isChecked()}>
               <View
                 style={{
-                  width: Math.max(6, Math.round(circleSize() * 0.42)),
-                  height: Math.max(6, Math.round(circleSize() * 0.42)),
+                  width: 6,
+                  height: 6,
                   borderRadius: 999,
                   backgroundColor: isDisabled() ? token().colorTextDisabled : token().colorWhite,
                 }}
@@ -219,12 +168,6 @@ function RadioComponent(props: RadioProps): JSX.Element {
 // ---------------------------------------------------------------------------
 // RadioButton
 // ---------------------------------------------------------------------------
-
-export interface RadioButtonProps extends RadioProps {
-  /** Internal position flags applied by RadioGroup when rendering options */
-  _isFirst?: boolean;
-  _isLast?: boolean;
-}
 
 export function RadioButton(props: RadioButtonProps): JSX.Element {
   const { token } = useToken();
@@ -353,8 +296,8 @@ export function RadioButton(props: RadioButtonProps): JSX.Element {
           zIndex: isChecked() ? 1 : 0,
           flex: isBlock() && !isVertical() ? 1 : undefined,
           cursor: isDisabled() ? "not-allowed" : "pointer",
-          transitionProperty: "all",
-          transitionDuration: 150,
+          transitionProperty: "color, background-color, border-color",
+          transitionDuration: 200,
         },
         radiusStyle(),
         props.style,
@@ -368,30 +311,6 @@ export function RadioButton(props: RadioButtonProps): JSX.Element {
 // ---------------------------------------------------------------------------
 // RadioGroup
 // ---------------------------------------------------------------------------
-
-export type RadioGroupSemanticName = "root" | "item" | "itemIcon" | "itemLabel";
-
-export interface RadioGroupProps {
-  options?: Array<RadioOptionType | string | number>;
-  value?: unknown;
-  defaultValue?: unknown;
-  size?: SizeType;
-  disabled?: boolean;
-  name?: string;
-  optionType?: RadioGroupOptionType;
-  buttonStyle?: RadioGroupButtonStyle;
-  block?: boolean;
-  vertical?: boolean;
-  orientation?: "horizontal" | "vertical";
-  labelRender?: (params: { item: RadioOptionType; index: number }) => JSX.Element;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<RadioGroupProps, RadioGroupSemanticName>;
-  styles?: SemanticStylesType<RadioGroupProps, RadioGroupSemanticName, ViewStyle & TextStyle>;
-  children?: JSX.Element;
-  onChange?: (value: unknown) => void;
-}
 
 export function RadioGroup(props: RadioGroupProps): JSX.Element {
   const { token } = useToken();
@@ -415,7 +334,7 @@ export function RadioGroup(props: RadioGroupProps): JSX.Element {
   const effOptionType = (): RadioGroupOptionType => props.optionType ?? "default";
   const effButtonStyle = (): RadioGroupButtonStyle => props.buttonStyle ?? "outline";
   const effSize = () => normalizeSize(props.size ?? cfg.componentSize());
-  const sem = () => resolveSemantic(props, props.classes, props.styles);
+  const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
   const buttonIds = signal<string[]>([]);
 
   const registerButton = (id: string): (() => void) => {

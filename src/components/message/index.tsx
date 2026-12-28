@@ -1,82 +1,15 @@
-import { Animated, cleanup, createAnimatedValue, Easing, effect, Overlay, signal, View } from "nsh";
-import type { JSX, Signal, StyleProp, TextStyle, ViewStyle } from "nsh";
+import { Animated, cleanup, createAnimatedValue, effect, Overlay, signal, View } from "nsh";
+import type { JSX, Signal, StyleProp, TextStyle } from "nsh";
+import { EASE_IN_OUT } from "../_utils/motion";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles, toNumber } from "../_utils/style";
 import { useToken } from "../../theme";
 import { appOverlayHooks } from "../app";
-import { Icon, type IconName } from "../icon";
+import { CheckCircleFilledIcon, CloseCircleFilledIcon, ExclamationCircleFilledIcon, InfoCircleFilledIcon, LoadingIcon } from "../_icons";
+import type { NoticeType, MessageSemanticClassNames, MessageSemanticStyles, ConfigOptions, ArgsProps, JointContent, MessageType, TypeOpen, MessageInstance } from "./types";
 
-export type NoticeType = "info" | "success" | "error" | "warning" | "loading";
-
-export interface MessageSemanticClassNames {
-  list?: string;
-  listContent?: string;
-  root?: string;
-  wrapper?: string;
-  icon?: string;
-  title?: string;
-}
-
-export interface MessageSemanticStyles {
-  list?: StyleProp<ViewStyle>;
-  listContent?: StyleProp<ViewStyle>;
-  root?: StyleProp<ViewStyle>;
-  wrapper?: StyleProp<ViewStyle>;
-  icon?: StyleProp<ViewStyle>;
-  title?: StyleProp<TextStyle>;
-}
-
-export type ArgsClassNamesType = SemanticClassNamesType<ArgsProps, keyof MessageSemanticClassNames>;
-export type ArgsStylesType = MessageSemanticStyles | ((info: { props: ArgsProps }) => MessageSemanticStyles);
-
-export interface ConfigOptions {
-  top?: string | number;
-  duration?: number;
-  prefixCls?: string;
-  maxCount?: number;
-  rtl?: boolean;
-  pauseOnHover?: boolean;
-  classes?: ArgsClassNamesType;
-  styles?: ArgsStylesType;
-}
-
-export interface ArgsProps {
-  content: JSX.Element;
-  duration?: number;
-  type?: NoticeType;
-  onClose?: () => void;
-  icon?: JSX.Element;
-  key?: string | number;
-  style?: StyleProp<ViewStyle>;
-  class?: string;
-  classes?: ArgsClassNamesType;
-  styles?: ArgsStylesType;
-  onClick?: () => void;
-  pauseOnHover?: boolean;
-}
-
-export type JointContent = ArgsProps | JSX.Element;
-
-export interface MessageType extends PromiseLike<boolean> {
-  (): void;
-}
-
-export type TypeOpen = (
-  content: JointContent,
-  duration?: number | (() => void),
-  onClose?: () => void,
-) => MessageType;
-
-export interface MessageInstance {
-  info: TypeOpen;
-  success: TypeOpen;
-  error: TypeOpen;
-  warning: TypeOpen;
-  loading: TypeOpen;
-  open: (args: ArgsProps) => MessageType;
-  destroy: (key?: string | number) => void;
-}
+export type { NoticeType, MessageSemanticClassNames, MessageSemanticStyles, ArgsClassNamesType, ArgsStylesType, ConfigOptions, ArgsProps, JointContent, MessageType, TypeOpen, MessageInstance } from "./types";
 
 interface InternalMessageItem extends ArgsProps {
   _key: string;
@@ -241,21 +174,31 @@ function MessageToastItem(props: {
 }): JSX.Element {
   const { token } = useToken();
 
-  const opacity = createAnimatedValue(0);
-  const translateY = createAnimatedValue(-12);
+  const useMotion = token().motion !== false;
+  const opacity = createAnimatedValue(useMotion ? 0 : 1);
+  const translateY = createAnimatedValue(useMotion ? -64 : 0);
 
-  Animated.parallel([
-    Animated.timing(opacity, {
-      toValue: 1,
-      duration: 200,
-      easing: Easing.bezier(0.215, 0.61, 0.355, 1),
-    }),
-    Animated.timing(translateY, {
-      toValue: 0,
-      duration: 200,
-      easing: Easing.bezier(0.215, 0.61, 0.355, 1),
-    }),
-  ]).start();
+  const enterAnim = useMotion
+    ? Animated.parallel([
+        Animated.timing(opacity, {
+          toValue: 1,
+          duration: 200,
+          easing: EASE_IN_OUT,
+        }),
+        Animated.timing(translateY, {
+          toValue: 0,
+          duration: 200,
+          easing: EASE_IN_OUT,
+        }),
+      ])
+    : null;
+  enterAnim?.start();
+  let exitAnim: { stop: () => void } | null = null;
+  cleanup(() => {
+    enterAnim?.stop();
+    exitAnim?.stop();
+    exitAnim = null;
+  });
 
   let timer: number | undefined;
   let remainingMs = (props.item().duration ?? 3) * 1000;
@@ -283,10 +226,19 @@ function MessageToastItem(props: {
     const it = props.item();
     if (it._closing) {
       clearTimer();
-      Animated.parallel([
-        Animated.timing(opacity, { toValue: 0, duration: 160, easing: "easeIn" }),
-        Animated.timing(translateY, { toValue: -10, duration: 160, easing: "easeIn" }),
-      ]).start();
+      enterAnim?.stop();
+      exitAnim?.stop();
+      if (token().motion === false) {
+        opacity.set(0);
+        translateY.set(-64);
+        return;
+      }
+      const anim = Animated.parallel([
+        Animated.timing(opacity, { toValue: 0, duration: 200, easing: EASE_IN_OUT }),
+        Animated.timing(translateY, { toValue: -64, duration: 200, easing: EASE_IN_OUT }),
+      ]);
+      exitAnim = anim;
+      anim.start();
       return;
     }
     if (it._version !== trackedVersion) {
@@ -303,7 +255,7 @@ function MessageToastItem(props: {
 
   cleanup(clearTimer);
 
-  const iconMeta = (): { name: IconName; color: string; spin?: boolean } => {
+  const iconMeta = (): { name: "check-circle-filled" | "exclamation-circle-filled" | "close-circle-filled" | "loading" | "info-circle-filled"; color: string; spin?: boolean } => {
     const t = token();
     switch (props.item().type) {
       case "success":
@@ -361,7 +313,7 @@ function MessageToastItem(props: {
           borderRadius: token().borderRadiusLG,
           paddingVertical: 9,
           paddingHorizontal: 12,
-          boxShadow: token().boxShadowSecondary,
+          boxShadow: token().boxShadow,
           borderWidth: token().isDark ? token().lineWidth : 0,
           borderColor: token().colorBorderSecondary,
           flexDirection: "row",
@@ -382,7 +334,17 @@ function MessageToastItem(props: {
           {props.item().icon !== undefined ? (
             renderNode(props.item().icon, { fontSize: token().fontSizeLG, color: iconMeta().color })
           ) : (
-            <Icon name={iconMeta().name} size={token().fontSizeLG} color={iconMeta().color} spin={iconMeta().spin} />
+            (() => {
+              const m = iconMeta();
+              const sz = token().fontSizeLG;
+              switch (m.name) {
+                case "check-circle-filled": return <CheckCircleFilledIcon size={sz} color={m.color} />;
+                case "exclamation-circle-filled": return <ExclamationCircleFilledIcon size={sz} color={m.color} />;
+                case "close-circle-filled": return <CloseCircleFilledIcon size={sz} color={m.color} />;
+                case "loading": return <LoadingIcon size={sz} color={m.color} spin={m.spin} />;
+                default: return <InfoCircleFilledIcon size={sz} color={m.color} />;
+              }
+            })()
           )}
         </View>
       </If>
@@ -433,7 +395,7 @@ function ScopedMessageContainer(props: { store: MessageStore }): JSX.Element {
           left: 0,
           right: 0,
           bottom: 0,
-          zIndex: 1070,
+          zIndex: 2010,
           pointerEvents: "box-none",
         }}
       >
@@ -444,7 +406,7 @@ function ScopedMessageContainer(props: { store: MessageStore }): JSX.Element {
             alignItems: "center",
             paddingTop: topOffset(),
             paddingHorizontal: 16,
-            gap: 8,
+            gap: 16,
             pointerEvents: "box-none",
           }}
         >

@@ -3,105 +3,14 @@ import type { JSX, PressEvent, StyleProp, TextStyle, ViewStyle } from "nsh";
 import { Input as BaseInput } from "nsh/base";
 import { useMergedState } from "../_hooks";
 import { isEmptyNode, nodeToText, renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { useLocale } from "../config-provider";
-import { Icon } from "../icon";
+import { CheckIcon, CloseIcon, CopyIcon, EditIcon, EnterIcon } from "../_icons";
+import type { CopyConfig, EditConfig, EllipsisConfig, TypographyProps, TypographyBlockProps, TypographyTextProps, TypographyTitleProps, TypographyParagraphProps, TypographyLinkProps } from "./types";
 
-export type BaseType = "secondary" | "success" | "warning" | "danger";
-export type TypographySemanticName = "root" | "actions" | "action" | "textarea";
-
-export interface CopyConfig {
-  text?: string | (() => string | Promise<string>);
-  onCopy?: (e?: PressEvent) => void;
-  icon?: JSX.Element | [JSX.Element, JSX.Element];
-  tooltips?: JSX.Element | [JSX.Element, JSX.Element] | false;
-  format?: "text/plain" | "text/html";
-}
-
-export interface EditConfig {
-  text?: string;
-  editing?: boolean;
-  icon?: JSX.Element;
-  tooltip?: JSX.Element;
-  onStart?: () => void;
-  onChange?: (value: string) => void;
-  onCancel?: () => void;
-  onEnd?: () => void;
-  maxLength?: number;
-  autoSize?: boolean | { minRows?: number; maxRows?: number };
-  triggerType?: Array<"icon" | "text">;
-  enterIcon?: JSX.Element | null;
-}
-
-export interface EllipsisConfig {
-  rows?: number;
-  expandable?: boolean | "collapsible";
-  suffix?: string;
-  symbol?: JSX.Element | ((expanded: boolean) => JSX.Element);
-  defaultExpanded?: boolean;
-  expanded?: boolean;
-  onExpand?: (e: PressEvent | undefined, info: { expanded: boolean }) => void;
-  onEllipsis?: (ellipsis: boolean) => void;
-  tooltip?: JSX.Element;
-}
-
-export interface ActionsConfig {
-  placement?: "start" | "end";
-}
-
-export interface TypographyProps {
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  id?: string;
-  testID?: string;
-  children?: JSX.Element;
-}
-
-export interface TypographyBlockProps {
-  title?: string;
-  editable?: boolean | EditConfig;
-  copyable?: boolean | CopyConfig;
-  type?: BaseType;
-  disabled?: boolean;
-  ellipsis?: boolean | EllipsisConfig;
-  actions?: ActionsConfig;
-  code?: boolean;
-  mark?: boolean;
-  underline?: boolean;
-  delete?: boolean;
-  strong?: boolean;
-  keyboard?: boolean;
-  italic?: boolean;
-  classes?: SemanticClassNamesType<TypographyBlockProps, TypographySemanticName>;
-  styles?: SemanticStylesType<TypographyBlockProps, TypographySemanticName, ViewStyle | TextStyle>;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<TextStyle>;
-  id?: string;
-  testID?: string;
-  onClick?: (e?: PressEvent) => void;
-  onPress?: (e?: PressEvent) => void;
-  onCopy?: (e?: PressEvent) => void;
-  onExpand?: (expanded: boolean, e?: PressEvent) => void;
-  children?: JSX.Element;
-}
-
-export type TypographyTextProps = TypographyBlockProps;
-
-export interface TypographyTitleProps extends Omit<TypographyBlockProps, "strong"> {
-  level?: 1 | 2 | 3 | 4 | 5;
-}
-
-export type TypographyParagraphProps = TypographyBlockProps;
-
-export interface TypographyLinkProps extends TypographyBlockProps {
-  href?: string;
-  target?: string;
-  rel?: string;
-}
+export type { BaseType, TypographySemanticName, CopyConfig, EditConfig, EllipsisConfig, ActionsConfig, TypographyProps, TypographyBlockProps, TypographyTextProps, TypographyTitleProps, TypographyParagraphProps, TypographyLinkProps } from "./types";
 
 function TypographyComponent(props: TypographyProps): JSX.Element {
   const { token } = useToken();
@@ -251,7 +160,7 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
 
     const style: TextStyle = {
       color,
-      fontSize: h ? h.fontSize : isCode || isKbd ? Math.max(11, Math.round(t.fontSize * 0.85)) : t.fontSize,
+      fontSize: h ? h.fontSize : isKbd ? Math.max(12, Math.round(t.fontSize * 0.9)) : isCode ? Math.max(11, Math.round(t.fontSize * 0.85)) : t.fontSize,
       lineHeight: h ? h.lineHeight : Math.round(t.fontSize * t.lineHeight),
       fontWeight: h ? t.fontWeightStrong : props.strong ? t.fontWeightStrong : 400,
       fontStyle: props.italic ? "italic" : "normal",
@@ -262,17 +171,21 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
           : (decorations.join(" ") as TextStyle["textDecorationLine"]),
       backgroundColor: isMark
         ? (t.isDark ? "#876800" : "#ffe58f")
-        : isCode || isKbd
-          ? (t.isDark ? "rgba(255,255,255,0.08)" : "rgba(150,150,150,0.1)")
-          : undefined,
+        : isKbd
+          ? (t.isDark ? "rgba(255,255,255,0.06)" : "rgba(150,150,150,0.06)")
+          : isCode
+            ? (t.isDark ? "rgba(255,255,255,0.08)" : "rgba(150,150,150,0.1)")
+            : undefined,
       borderWidth: isCode || isKbd ? t.lineWidth : 0,
       borderBottomWidth: isKbd ? t.lineWidth + 1 : isCode ? t.lineWidth : 0,
       borderColor: isCode || isKbd ? (t.isDark ? "rgba(255,255,255,0.16)" : "rgba(100,100,100,0.2)") : undefined,
-      borderRadius: isCode || isKbd ? t.borderRadiusSM : undefined,
+      borderRadius: isCode || isKbd ? 3 : undefined,
       paddingHorizontal: isCode || isKbd ? 5 : undefined,
       paddingVertical: isCode || isKbd ? 1 : undefined,
-      marginBottom: h ? h.marginBottom : props.kind === "paragraph" ? t.margin : undefined,
+      marginBottom: h ? h.marginBottom : props.kind === "paragraph" ? t.fontSize : undefined,
       cursor: props.kind === "link" && !props.disabled ? "pointer" : undefined,
+      transitionProperty: props.kind === "link" ? "color" : undefined,
+      transitionDuration: props.kind === "link" ? 300 : undefined,
     };
 
     const elCfg = ellipsisConfig();
@@ -358,7 +271,7 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
         >
           {!isEmptyNode(eCfg.icon)
             ? renderNode(eCfg.icon, { color: t.colorLink, fontSize: 14 })
-            : <Icon name="edit" size={14} color={t.colorLink} />}
+            : <EditIcon size={14} color={t.colorLink} />}
         </View>,
       );
     }
@@ -385,10 +298,10 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
           {isCopied
             ? !isEmptyNode(customIcons?.[1])
               ? renderNode(customIcons![1], { color: t.colorSuccess, fontSize: 14 })
-              : <Icon name="check" size={14} color={t.colorSuccess} />
+              : <CheckIcon size={14} color={t.colorSuccess} />
             : !isEmptyNode(customIcons?.[0])
               ? renderNode(customIcons![0], { color: t.colorLink, fontSize: 14 })
-              : <Icon name="copy" size={14} color={t.colorLink} />}
+              : <CopyIcon size={14} color={t.colorLink} />}
         </View>,
       );
     }
@@ -450,11 +363,11 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
             >
               {!isEmptyNode(editConfig()?.enterIcon)
                 ? renderNode(editConfig()?.enterIcon, { color: token().colorPrimary, fontSize: 14 })
-                : <Icon name="enter" size={14} color={token().colorPrimary} />}
+                : <EnterIcon size={14} color={token().colorPrimary} />}
             </View>
           </If>
           <View role="button" onPress={cancelEdit} style={{ padding: 4, cursor: "pointer" }}>
-            <Icon name="close" size={14} color={token().colorTextSecondary} />
+            <CloseIcon size={14} color={token().colorTextSecondary} />
           </View>
         </View>
       }
@@ -491,7 +404,7 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
                 alignItems: props.kind === "paragraph" && !expanded() ? "flex-end" : "center",
                 gap: 4,
                 maxWidth: "100%",
-                marginBottom: headingMetrics()?.marginBottom ?? (props.kind === "paragraph" ? token().margin : undefined),
+                marginBottom: headingMetrics()?.marginBottom ?? (props.kind === "paragraph" ? token().fontSize : undefined),
               }}
             >
               <Text

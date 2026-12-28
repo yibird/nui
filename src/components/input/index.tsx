@@ -1,108 +1,19 @@
 import { cleanup, computed, signal, Text, View } from "nsh";
-import type { InputRef, InputStyle, JSX, KeyboardType, ReturnKeyType, StyleProp, TextStyle, ViewStyle } from "nsh";
+import type { InputRef, InputStyle, JSX, KeyboardType, ViewStyle } from "nsh";
 import { Input as BaseInput } from "nsh/base";
 import { useMergedState } from "../_hooks";
+import { getFieldBoxStyle, resolveControlStatus, resolveControlVariant } from "../_internal";
 import { genUid, renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
-import { alphaColor, cx, mergeStyles } from "../_utils/style";
-import { normalizeSize, useConfig, type SizeType, type VariantType } from "../config-provider";
+import { resolveSemantic } from "../_utils/semantic";
+import { cx, mergeStyles } from "../_utils/style";
+import { normalizeSize, useConfig, type VariantType } from "../config-provider";
 import { useFormItemInputContext } from "../form/context";
-import { Icon } from "../icon";
-import { SpaceCompactContext, type SpaceCompactPosition } from "../space/context";
+import { CloseCircleFilledIcon, EyeIcon, EyeInvisibleIcon, LoadingIcon, SearchIcon } from "../_icons";
+import { getCompactRadiusStyle, SpaceCompactContext, useCompactItem, type SpaceCompactPosition } from "../space/context";
 import { useToken } from "../../theme";
+import type { InputStatus, InputChangeEvent, InputCountConfig, InputProps, TextAreaProps, InputPasswordProps, InputSearchProps, InputOTPProps, InputGroupProps } from "./types";
 
-export type InputStatus = "" | "warning" | "error";
-
-export type AllowClearConfig = boolean | { clearIcon?: JSX.Element };
-
-export interface InputChangeEvent {
-  value: string;
-  target: { value: string };
-}
-
-export interface InputCountConfig {
-  max?: number;
-  show?: boolean | ((info: { value: string; count: number; maxLength?: number }) => JSX.Element);
-  strategy?: (value: string) => number;
-  exceedFormatter?: (value: string, config: { max: number }) => string;
-}
-
-export type InputSemanticName = "root" | "prefix" | "suffix" | "clear" | "input" | "count";
-
-export interface InputSemanticClassNames {
-  root?: string;
-  prefix?: string;
-  suffix?: string;
-  clear?: string;
-  input?: string;
-  count?: string;
-}
-
-export interface InputSemanticStyles {
-  root?: StyleProp<ViewStyle>;
-  prefix?: StyleProp<ViewStyle>;
-  suffix?: StyleProp<ViewStyle>;
-  clear?: StyleProp<ViewStyle>;
-  input?: StyleProp<TextStyle>;
-  count?: StyleProp<TextStyle>;
-}
-
-export interface InputProps {
-  value?: string | number;
-  defaultValue?: string | number;
-  type?: string;
-  placeholder?: string;
-  size?: SizeType;
-  variant?: VariantType;
-  bordered?: boolean;
-  status?: InputStatus;
-  disabled?: boolean;
-  readonly?: boolean;
-  readOnly?: boolean;
-  allowClear?: AllowClearConfig;
-  prefix?: JSX.Element;
-  suffix?: JSX.Element;
-  addonBefore?: JSX.Element;
-  addonAfter?: JSX.Element;
-  showCount?: boolean | ((info: { value: string; count: number; maxLength?: number }) => JSX.Element);
-  maxLength?: number;
-  maxlength?: number;
-  count?: InputCountConfig;
-  autoFocus?: boolean;
-  autoComplete?: string;
-  keyboardType?: KeyboardType;
-  returnKeyType?: ReturnKeyType;
-  selectTextOnFocus?: boolean;
-  masked?: boolean;
-  hidden?: boolean;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<InputProps, InputSemanticName>;
-  styles?: SemanticStylesType<InputProps, InputSemanticName, ViewStyle & TextStyle & InputStyle>;
-  ref?: InputRef | ((node: InputRef) => void);
-  onChange?: (e: InputChangeEvent) => void;
-  onInput?: (e: InputChangeEvent) => void;
-  onPressEnter?: (e: { value: string; text: string }) => void;
-  onSubmit?: (e: { text: string }) => void;
-  onFocus?: () => void;
-  onBlur?: () => void;
-  onClear?: () => void;
-  onKeyPress?: (e: { key: string }) => void;
-  onCompositionChange?: (e: { composing: boolean; text: string }) => void;
-}
-
-function resolveInputStatus(explicit: InputStatus | undefined, formStatus: string): InputStatus {
-  if (explicit === "error" || explicit === "warning") return explicit;
-  if (formStatus === "error" || formStatus === "warning") return formStatus;
-  return "";
-}
-
-function resolveInputVariant(explicit: VariantType | undefined, bordered: boolean | undefined, cfgVariant: VariantType | undefined): VariantType {
-  if (explicit) return explicit;
-  if (bordered === false) return "borderless";
-  return cfgVariant ?? "outlined";
-}
+export type { InputStatus, AllowClearConfig, InputChangeEvent, InputCountConfig, InputSemanticName, InputSemanticClassNames, InputSemanticStyles, InputProps, TextAreaSemanticName, TextAreaProps, VisibilityToggle, InputPasswordProps, InputSearchProps, OTPSemanticName, InputOTPProps, InputGroupProps } from "./types";
 
 function getSizeMetrics(size: "small" | "middle" | "large", t: ReturnType<ReturnType<typeof useToken>["token"]>) {
   if (size === "small") {
@@ -135,83 +46,6 @@ function getSizeMetrics(size: "small" | "middle" | "large", t: ReturnType<Return
   };
 }
 
-function buildFieldBoxStyle(
-  variant: VariantType,
-  status: InputStatus,
-  focused: boolean,
-  hovered: boolean,
-  disabled: boolean,
-  radius: number,
-  t: ReturnType<ReturnType<typeof useToken>["token"]>,
-): ViewStyle {
-  const statusBorder = status === "error" ? t.colorError : status === "warning" ? t.colorWarning : undefined;
-  const statusHoverBorder = status === "error" ? t.colorErrorBorderHover : status === "warning" ? t.colorWarningBorderHover : undefined;
-  const statusBg = status === "error" ? t.colorErrorBg : status === "warning" ? t.colorWarningBg : undefined;
-  const statusOutline = status === "error" ? t.colorErrorOutline : status === "warning" ? t.colorWarningOutline : alphaColor(t.colorPrimary, 0.14);
-
-  if (variant === "borderless") {
-    return {
-      backgroundColor: disabled ? "transparent" : "transparent",
-      borderWidth: 0,
-      borderRadius: 0,
-    };
-  }
-
-  if (variant === "underlined") {
-    const lineColor = disabled
-      ? t.colorBorderDisabled
-      : focused
-        ? (statusBorder ?? t.colorPrimary)
-        : hovered
-          ? (statusHoverBorder ?? t.colorPrimaryHover)
-          : (statusBorder ?? t.colorBorder);
-    return {
-      backgroundColor: disabled ? "transparent" : t.colorBgContainer,
-      borderWidth: 0,
-      borderBottomWidth: t.lineWidth,
-      borderBottomColor: lineColor,
-      borderRadius: 0,
-    };
-  }
-
-  if (variant === "filled") {
-    const bg = disabled
-      ? t.colorBgContainerDisabled
-      : focused
-        ? t.colorBgContainer
-        : hovered
-          ? (status === "error" ? t.colorErrorBgFilledHover : status === "warning" ? t.colorWarningBgHover : t.colorFillSecondary)
-          : (statusBg ?? t.colorFillTertiary);
-    const borderColor = focused
-      ? (statusBorder ?? t.colorPrimary)
-      : disabled
-        ? t.colorBorderDisabled
-        : "transparent";
-    return {
-      backgroundColor: bg,
-      borderWidth: t.lineWidth,
-      borderColor,
-      borderRadius: radius,
-    };
-  }
-
-  // outlined (default)
-  const borderColor = disabled
-    ? t.colorBorderDisabled
-    : focused
-      ? (statusBorder ?? t.colorPrimary)
-      : hovered
-        ? (statusHoverBorder ?? t.colorPrimaryHover)
-        : (statusBorder ?? t.colorBorder);
-  return {
-    backgroundColor: disabled ? t.colorBgContainerDisabled : t.colorBgContainer,
-    borderWidth: t.lineWidth,
-    borderColor,
-    borderRadius: radius,
-    boxShadow: focused && !disabled && t.focusOutline ? `0 0 0 ${t.controlOutlineWidth}px ${statusOutline}` : undefined,
-  };
-}
-
 function mapTypeToKeyboard(type?: string): KeyboardType | undefined {
   switch (type) {
     case "number": return "decimal-pad";
@@ -236,22 +70,11 @@ function InputComponent(props: InputProps): JSX.Element {
   const { token } = useToken();
   const cfg = useConfig();
   const formCtx = useFormItemInputContext();
-  const compact = SpaceCompactContext();
-  const compactId = genUid("input");
-  if (compact?.register) {
-    const unregister = compact.register(compactId);
+  const { compact, compactPos } = useCompactItem("input");
+  if (formCtx.registerFeedbackHost) {
+    const unregister = formCtx.registerFeedbackHost();
     cleanup(unregister);
   }
-  const compactPos = computed<SpaceCompactPosition | null>(() => {
-    if (!compact) return null;
-    if (compact.getPosition) return compact.getPosition(compactId);
-    return {
-      index: compact.isFirstItem() ? 0 : 1,
-      total: compact.isFirstItem() && compact.isLastItem() ? 1 : 2,
-      isFirst: compact.isFirstItem(),
-      isLast: compact.isLastItem(),
-    };
-  });
   const focused = signal(false);
   const hovered = signal(false);
   let inputRef: InputRef | null = null;
@@ -270,13 +93,13 @@ function InputComponent(props: InputProps): JSX.Element {
   });
 
   const effectiveSize = () => normalizeSize(props.size ?? compact?.compactSize() ?? cfg.componentSize());
-  const effectiveVariant = () => resolveInputVariant(props.variant, props.bordered, cfg.variant());
-  const effectiveStatus = () => resolveInputStatus(props.status, formCtx.status());
+  const effectiveVariant = () => resolveControlVariant(props.variant, props.bordered, cfg.variant());
+  const effectiveStatus = () => resolveControlStatus(props.status, formCtx.status());
   const effectiveDisabled = () => Boolean(props.disabled ?? cfg.componentDisabled());
   const effectiveReadonly = () => Boolean(props.readonly ?? props.readOnly);
   const effectiveMaxLength = () => props.count?.max ?? props.maxLength ?? props.maxlength;
   const metrics = () => getSizeMetrics(effectiveSize(), token());
-  const sem = () => resolveSemantic(props, props.classes, props.styles);
+  const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
   const hasAddon = () => Boolean(props.addonBefore !== undefined || props.addonAfter !== undefined);
   const affixColor = () => {
     const t = token();
@@ -289,22 +112,7 @@ function InputComponent(props: InputProps): JSX.Element {
     effectiveVariant() === "borderless" || effectiveVariant() === "underlined" ? 0 : token().lineWidth;
   const compactRadiusStyle = (): ViewStyle | undefined => {
     const p = compactPos();
-    if (!p) return undefined;
-    const r = metrics().borderRadius;
-    if (compact?.compactDirection() === "vertical") {
-      return {
-        borderTopLeftRadius: p.isFirst ? r : 0,
-        borderTopRightRadius: p.isFirst ? r : 0,
-        borderBottomLeftRadius: p.isLast ? r : 0,
-        borderBottomRightRadius: p.isLast ? r : 0,
-      };
-    }
-    return {
-      borderTopLeftRadius: p.isFirst ? r : 0,
-      borderBottomLeftRadius: p.isFirst ? r : 0,
-      borderTopRightRadius: p.isLast ? r : 0,
-      borderBottomRightRadius: p.isLast ? r : 0,
-    };
+    return p ? getCompactRadiusStyle(metrics().borderRadius, p, compact?.compactDirection() === "vertical") : undefined;
   };
   const compactOverlapStyle = (): ViewStyle | undefined => {
     const p = compactPos();
@@ -417,13 +225,12 @@ function InputComponent(props: InputProps): JSX.Element {
           alignItems: "center",
           height: metrics().height,
           paddingHorizontal: metrics().paddingHorizontal,
-          gap: 6,
+          gap: 4,
           flex: hasAddon() ? 1 : undefined,
-          opacity: effectiveDisabled() ? 0.92 : 1,
           transitionProperty: "all",
-          transitionDuration: 150,
+          transitionDuration: 200,
         },
-        buildFieldBoxStyle(
+        getFieldBoxStyle(
           effectiveVariant(),
           effectiveStatus(),
           focused(),
@@ -513,11 +320,15 @@ function InputComponent(props: InputProps): JSX.Element {
         >
           {typeof props.allowClear === "object" && props.allowClear?.clearIcon !== undefined
             ? renderNode(props.allowClear.clearIcon, { fontSize: 12, color: token().colorTextQuaternary })
-            : <Icon name="close-circle-filled" size={14} color={token().colorTextQuaternary} />}
+            : <CloseCircleFilledIcon size={12} color={token().colorTextQuaternary} />}
         </View>
       </If>
 
       <If when={showCountNode()}>{renderCount()}</If>
+
+      <If when={formCtx.hasFeedback() && formCtx.status() !== "" && Boolean(formCtx.feedbackIcon)}>
+        {() => formCtx.feedbackIcon!()}
+      </If>
 
       <If when={props.suffix !== undefined}>
         <View class={sem().classes.suffix} style={mergeStyles({ flexShrink: 0, alignItems: "center", justifyContent: "center" }, sem().styles.suffix)}>
@@ -557,46 +368,14 @@ function InputComponent(props: InputProps): JSX.Element {
 // TextArea
 // ---------------------------------------------------------------------------
 
-export type TextAreaSemanticName = "root" | "textarea" | "count";
-
-export interface TextAreaProps {
-  value?: string | number;
-  defaultValue?: string | number;
-  placeholder?: string;
-  size?: SizeType;
-  variant?: VariantType;
-  bordered?: boolean;
-  status?: InputStatus;
-  disabled?: boolean;
-  readonly?: boolean;
-  readOnly?: boolean;
-  allowClear?: AllowClearConfig;
-  showCount?: boolean | ((info: { value: string; count: number; maxLength?: number }) => JSX.Element);
-  maxLength?: number;
-  maxlength?: number;
-  count?: InputCountConfig;
-  rows?: number;
-  autoSize?: boolean | { minRows?: number; maxRows?: number };
-  autoFocus?: boolean;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<TextAreaProps, TextAreaSemanticName>;
-  styles?: SemanticStylesType<TextAreaProps, TextAreaSemanticName, ViewStyle & TextStyle & InputStyle>;
-  ref?: InputRef | ((node: InputRef) => void);
-  onChange?: (e: InputChangeEvent) => void;
-  onInput?: (e: InputChangeEvent) => void;
-  onPressEnter?: (e: { value: string; text: string }) => void;
-  onFocus?: () => void;
-  onBlur?: () => void;
-  onClear?: () => void;
-  onResize?: (size: { width: number; height: number }) => void;
-}
-
 export function TextArea(props: TextAreaProps): JSX.Element {
   const { token } = useToken();
   const cfg = useConfig();
   const formCtx = useFormItemInputContext();
+  if (formCtx.registerFeedbackHost) {
+    const unregister = formCtx.registerFeedbackHost();
+    cleanup(unregister);
+  }
   const focused = signal(false);
   const hovered = signal(false);
   const measuredHeight = signal<number | null>(null);
@@ -616,13 +395,13 @@ export function TextArea(props: TextAreaProps): JSX.Element {
   });
 
   const effectiveSize = () => normalizeSize(props.size ?? cfg.componentSize());
-  const effectiveVariant = () => resolveInputVariant(props.variant, props.bordered, cfg.variant());
-  const effectiveStatus = () => resolveInputStatus(props.status, formCtx.status());
+  const effectiveVariant = () => resolveControlVariant(props.variant, props.bordered, cfg.variant());
+  const effectiveStatus = () => resolveControlStatus(props.status, formCtx.status());
   const effectiveDisabled = () => Boolean(props.disabled ?? cfg.componentDisabled());
   const effectiveReadonly = () => Boolean(props.readonly ?? props.readOnly);
   const effectiveMaxLength = () => props.count?.max ?? props.maxLength ?? props.maxlength;
   const metrics = () => getSizeMetrics(effectiveSize(), token());
-  const sem = () => resolveSemantic(props, props.classes, props.styles);
+  const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
 
   const countLength = () => toCountLength(val(), props.count);
   const countExceeded = () => {
@@ -680,13 +459,13 @@ export function TextArea(props: TextAreaProps): JSX.Element {
             position: "relative",
             paddingHorizontal: metrics().paddingHorizontal,
             paddingVertical: metrics().paddingVertical,
-            paddingRight: props.allowClear ? metrics().paddingHorizontal + 18 : metrics().paddingHorizontal,
+            paddingRight: props.allowClear ? 24 : metrics().paddingHorizontal,
             minHeight: computedHeight(),
             height: computedHeight(),
             transitionProperty: "all",
-            transitionDuration: 150,
+            transitionDuration: 300,
           },
-          buildFieldBoxStyle(
+          getFieldBoxStyle(
             effectiveVariant(),
             effectiveStatus(),
             focused(),
@@ -754,14 +533,26 @@ export function TextArea(props: TextAreaProps): JSX.Element {
             }}
             style={{
               position: "absolute",
-              top: metrics().paddingVertical + 2,
-              right: 8,
+              top: 8,
+              right: 11,
               cursor: "pointer",
             }}
           >
             {typeof props.allowClear === "object" && props.allowClear?.clearIcon !== undefined
               ? renderNode(props.allowClear.clearIcon, { fontSize: 12, color: token().colorTextQuaternary })
-              : <Icon name="close-circle-filled" size={14} color={token().colorTextQuaternary} />}
+              : <CloseCircleFilledIcon size={12} color={token().colorTextQuaternary} />}
+          </View>
+        </If>
+        <If when={formCtx.hasFeedback() && formCtx.status() !== "" && Boolean(formCtx.feedbackIcon)}>
+          <View
+            style={{
+              position: "absolute",
+              top: metrics().paddingVertical + 2,
+              right: Boolean(props.allowClear) && !effectiveDisabled() && !effectiveReadonly() && val().length > 0 ? 28 : 8,
+              pointerEvents: "none",
+            }}
+          >
+            {() => formCtx.feedbackIcon!()}
           </View>
         </If>
       </View>
@@ -805,20 +596,6 @@ export function TextArea(props: TextAreaProps): JSX.Element {
 // InputPassword
 // ---------------------------------------------------------------------------
 
-export type VisibilityToggle =
-  | boolean
-  | {
-      visible?: boolean;
-      onVisibleChange?: (visible: boolean) => void;
-    };
-
-export interface InputPasswordProps extends Omit<InputProps, "type" | "masked"> {
-  visibilityToggle?: VisibilityToggle;
-  action?: "click" | "hover";
-  iconRender?: (params: { visible: boolean }) => JSX.Element;
-  iconVisible?: boolean;
-}
-
 export function InputPassword(props: InputPasswordProps): JSX.Element {
   const { token } = useToken();
   const [innerVisible, setInnerVisible] = useMergedState<boolean>(false, {
@@ -841,7 +618,9 @@ export function InputPassword(props: InputPasswordProps): JSX.Element {
     if (!canToggle()) return props.suffix;
     const icon = props.iconRender
       ? props.iconRender({ visible: innerVisible() })
-      : <Icon name={innerVisible() ? "eye" : "eye-invisible"} size={15} color={token().colorIcon} />;
+      : innerVisible()
+        ? <EyeIcon size={14} color={token().colorIcon} />
+        : <EyeInvisibleIcon size={14} color={token().colorIcon} />;
     return (
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
         {props.suffix !== undefined ? renderNode(props.suffix) : null}
@@ -908,13 +687,6 @@ export function InputPassword(props: InputPasswordProps): JSX.Element {
 // InputSearch
 // ---------------------------------------------------------------------------
 
-export interface InputSearchProps extends InputProps {
-  enterButton?: boolean | JSX.Element;
-  searchIcon?: JSX.Element;
-  loading?: boolean;
-  onSearch?: (value: string, info?: { source?: "clear" | "input" }) => void;
-}
-
 export function InputSearch(props: InputSearchProps): JSX.Element {
   const { token } = useToken();
   const cfg = useConfig();
@@ -951,7 +723,7 @@ export function InputSearch(props: InputSearchProps): JSX.Element {
   });
 
   const effectiveSize = () => normalizeSize(props.size ?? (ownsOuterBorder ? compact?.compactSize() : undefined) ?? cfg.componentSize());
-  const effectiveVariant = () => resolveInputVariant(props.variant, props.bordered, cfg.variant());
+  const effectiveVariant = () => resolveControlVariant(props.variant, props.bordered, cfg.variant());
   const effectiveDisabled = () => Boolean(props.disabled ?? cfg.componentDisabled());
   const metrics = () => getSizeMetrics(effectiveSize(), token());
   const hasButton = () => Boolean(props.enterButton);
@@ -1014,12 +786,12 @@ export function InputSearch(props: InputSearchProps): JSX.Element {
   const buttonContent = (): JSX.Element => {
     const t = token();
     if (props.loading) {
-      return <Icon name="loading" spin size={14} color={t.colorTextLightSolid} />;
+      return <LoadingIcon spin size={14} color={t.colorTextLightSolid} />;
     }
     if (props.enterButton === true) {
       return props.searchIcon
         ? renderNode(props.searchIcon, { color: t.colorTextLightSolid, fontSize: metrics().fontSize })
-        : <Icon name="search" size={14} color={t.colorTextLightSolid} />;
+        : <SearchIcon size={14} color={t.colorTextLightSolid} />;
     }
     return renderNode(props.enterButton, {
       color: t.colorTextLightSolid,
@@ -1040,10 +812,10 @@ export function InputSearch(props: InputSearchProps): JSX.Element {
           style={{ cursor: effectiveDisabled() ? "not-allowed" : "pointer", alignItems: "center", justifyContent: "center" }}
         >
           {props.loading
-            ? <Icon name="loading" spin size={14} color={token().colorPrimary} />
+            ? <LoadingIcon spin size={14} color={token().colorPrimary} />
             : props.searchIcon
               ? renderNode(props.searchIcon, { color: token().colorIcon })
-              : <Icon name="search" size={14} color={token().colorIcon} />}
+              : <SearchIcon size={14} color={token().colorIcon} />}
         </View>
       </View>
     );
@@ -1118,8 +890,9 @@ export function InputSearch(props: InputSearchProps): JSX.Element {
           onPress={() => triggerSearch("input")}
           style={mergeStyles(
             {
+              width: props.enterButton === true ? metrics().height : undefined,
               height: metrics().height,
-              paddingHorizontal: props.enterButton === true ? 14 : 15,
+              paddingHorizontal: props.enterButton === true ? 0 : 15,
               backgroundColor: effectiveDisabled()
                 ? token().colorBgContainerDisabled
                 : btnHover()
@@ -1144,30 +917,6 @@ export function InputSearch(props: InputSearchProps): JSX.Element {
 // ---------------------------------------------------------------------------
 // InputOTP
 // ---------------------------------------------------------------------------
-
-export type OTPSemanticName = "root" | "input" | "separator";
-
-export interface InputOTPProps {
-  length?: number;
-  variant?: VariantType;
-  size?: SizeType;
-  defaultValue?: string;
-  value?: string;
-  formatter?: (value: string) => string;
-  separator?: JSX.Element | ((index: number) => JSX.Element);
-  disabled?: boolean;
-  status?: InputStatus;
-  mask?: boolean | string;
-  autoFocus?: boolean;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<InputOTPProps, OTPSemanticName>;
-  styles?: SemanticStylesType<InputOTPProps, OTPSemanticName, ViewStyle & TextStyle & InputStyle>;
-  onChange?: (value: string) => void;
-  onInput?: (cells: string[]) => void;
-  onFocus?: (index: number) => void;
-}
 
 export function InputOTP(props: InputOTPProps): JSX.Element {
   const { token } = useToken();
@@ -1195,11 +944,11 @@ export function InputOTP(props: InputOTPProps): JSX.Element {
   });
 
   const effectiveSize = () => normalizeSize(props.size ?? cfg.componentSize());
-  const effectiveVariant = () => resolveInputVariant(props.variant, undefined, cfg.variant());
-  const effectiveStatus = () => resolveInputStatus(props.status, formCtx.status());
+  const effectiveVariant = () => resolveControlVariant(props.variant, undefined, cfg.variant());
+  const effectiveStatus = () => resolveControlStatus(props.status, formCtx.status());
   const effectiveDisabled = () => Boolean(props.disabled ?? cfg.componentDisabled());
   const metrics = () => getSizeMetrics(effectiveSize(), token());
-  const sem = () => resolveSemantic(props, props.classes, props.styles);
+  const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
 
   const cellWidth = () => (effectiveSize() === "small" ? 28 : effectiveSize() === "large" ? 44 : 36);
   const indices = () => Array.from({ length: len() }, (_, i) => i);
@@ -1280,7 +1029,7 @@ export function InputOTP(props: InputOTPProps): JSX.Element {
                     alignItems: "center",
                     justifyContent: "center",
                   },
-                  buildFieldBoxStyle(
+                  getFieldBoxStyle(
                     effectiveVariant(),
                     effectiveStatus(),
                     focusedIdx() === idx(),
@@ -1345,15 +1094,6 @@ export function InputOTP(props: InputOTPProps): JSX.Element {
 // ---------------------------------------------------------------------------
 // InputGroup
 // ---------------------------------------------------------------------------
-
-export interface InputGroupProps {
-  size?: "large" | "small" | "default" | "middle";
-  compact?: boolean;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  children?: JSX.Element;
-}
 
 export function InputGroup(props: InputGroupProps): JSX.Element {
   return (

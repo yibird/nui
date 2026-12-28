@@ -1,166 +1,17 @@
-import { Animated, createAnimatedValue, Easing, effect, Overlay, Scroll, signal, View } from "nsh";
+import { Animated, cleanup, computed, createAnimatedValue, effect, Overlay, Scroll, signal, View } from "nsh";
 import type { JSX, Signal, StyleProp, TextStyle, ViewStyle } from "nsh";
 import { Button } from "nsh/base";
+import { EASE_IN_OUT_CIRC, EASE_OUT_CIRC } from "../_utils/motion";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles, parseSize } from "../_utils/style";
 import { useToken } from "../../theme";
 import { appOverlayHooks } from "../app";
-import { useLocale } from "../config-provider";
-import { Icon, type IconName } from "../icon";
+import { useConfig, useLocale } from "../config-provider";
+import { CheckCircleFilledIcon, CloseCircleFilledIcon, CloseIcon, ExclamationCircleFilledIcon, InfoCircleFilledIcon, LoadingIcon } from "../_icons";
+import type { ModalButtonType, ModalSemanticClassNames, ModalSemanticStyles, ModalProps, ModalFuncProps, ModalFuncHandle, ModalHookAPI } from "./types";
 
-export type ModalButtonType = "primary" | "default" | "dashed" | "link" | "text" | "danger";
-
-export interface ModalActionButtonProps {
-  disabled?: boolean;
-  danger?: boolean;
-  loading?: boolean;
-  style?: StyleProp<ViewStyle>;
-  class?: string;
-}
-
-export interface ModalSemanticClassNames {
-  root?: string;
-  header?: string;
-  body?: string;
-  footer?: string;
-  container?: string;
-  title?: string;
-  wrapper?: string;
-  mask?: string;
-  close?: string;
-}
-
-export interface ModalSemanticStyles {
-  root?: StyleProp<ViewStyle>;
-  header?: StyleProp<ViewStyle>;
-  body?: StyleProp<ViewStyle>;
-  footer?: StyleProp<ViewStyle>;
-  container?: StyleProp<ViewStyle>;
-  title?: StyleProp<TextStyle>;
-  wrapper?: StyleProp<ViewStyle>;
-  mask?: StyleProp<ViewStyle>;
-  close?: StyleProp<ViewStyle>;
-}
-
-export type ModalClassNamesType = SemanticClassNamesType<ModalProps, keyof ModalSemanticClassNames>;
-export type ModalStylesType = ModalSemanticStyles | ((info: { props: ModalProps }) => ModalSemanticStyles);
-
-export type ModalClosableType =
-  | boolean
-  | {
-      closeIcon?: JSX.Element;
-      disabled?: boolean;
-      "aria-label"?: string;
-      onClose?: () => void;
-      afterClose?: () => void;
-    };
-
-export type ModalMaskType =
-  | boolean
-  | {
-      enabled?: boolean;
-      closable?: boolean;
-      blur?: boolean;
-    };
-
-export interface ModalFooterExtra {
-  OkBtn: () => JSX.Element;
-  CancelBtn: () => JSX.Element;
-}
-
-export type ModalFooterType =
-  | JSX.Element
-  | false
-  | null
-  | ((params: { originNode: JSX.Element; extra: ModalFooterExtra }) => JSX.Element);
-
-export interface ModalProps {
-  open?: boolean;
-  confirmLoading?: boolean;
-  title?: JSX.Element;
-  width?: string | number | Record<string, string | number>;
-  centered?: boolean;
-  closable?: ModalClosableType;
-  closeIcon?: JSX.Element;
-  mask?: ModalMaskType;
-  /** @deprecated Please use `mask.closable` instead */
-  maskClosable?: boolean;
-  keyboard?: boolean;
-  okText?: JSX.Element;
-  cancelText?: JSX.Element;
-  okType?: ModalButtonType;
-  okButtonProps?: ModalActionButtonProps;
-  cancelButtonProps?: ModalActionButtonProps;
-  footer?: ModalFooterType;
-  loading?: boolean;
-  zIndex?: number;
-  destroyOnHidden?: boolean;
-  /** @deprecated Please use `destroyOnHidden` instead */
-  destroyOnClose?: boolean;
-  onOk?: () => void;
-  onCancel?: () => void;
-  afterClose?: () => void;
-  afterOpenChange?: (open: boolean) => void;
-  modalRender?: (node: JSX.Element) => JSX.Element;
-  class?: string;
-  rootClass?: string;
-  wrapClassName?: string;
-  style?: StyleProp<ViewStyle>;
-  bodyStyle?: StyleProp<ViewStyle>;
-  maskStyle?: StyleProp<ViewStyle>;
-  classes?: ModalClassNamesType;
-  styles?: ModalStylesType;
-  children?: JSX.Element;
-}
-
-export interface ModalFuncProps {
-  class?: string;
-  rootClass?: string;
-  wrapClassName?: string;
-  open?: boolean;
-  title?: JSX.Element;
-  content?: JSX.Element;
-  onOk?: () => unknown;
-  onCancel?: () => unknown;
-  afterClose?: () => void;
-  okButtonProps?: ModalActionButtonProps;
-  cancelButtonProps?: ModalActionButtonProps;
-  centered?: boolean;
-  width?: string | number;
-  okText?: JSX.Element;
-  okType?: ModalButtonType;
-  cancelText?: JSX.Element;
-  icon?: JSX.Element;
-  mask?: ModalMaskType;
-  maskClosable?: boolean;
-  zIndex?: number;
-  okCancel?: boolean;
-  style?: StyleProp<ViewStyle>;
-  bodyStyle?: StyleProp<ViewStyle>;
-  maskStyle?: StyleProp<ViewStyle>;
-  type?: "info" | "success" | "error" | "warn" | "warning" | "confirm";
-  keyboard?: boolean;
-  closable?: ModalClosableType;
-  closeIcon?: JSX.Element;
-  footer?: ModalFooterType;
-  classes?: ModalClassNamesType;
-  styles?: ModalStylesType;
-}
-
-export interface ModalFuncHandle {
-  destroy: () => void;
-  update: (next: ModalFuncProps | ((prev: ModalFuncProps) => ModalFuncProps)) => void;
-}
-
-export interface ModalHookAPI {
-  info: (config: ModalFuncProps) => ModalFuncHandle;
-  success: (config: ModalFuncProps) => ModalFuncHandle;
-  error: (config: ModalFuncProps) => ModalFuncHandle;
-  warning: (config: ModalFuncProps) => ModalFuncHandle;
-  warn: (config: ModalFuncProps) => ModalFuncHandle;
-  confirm: (config: ModalFuncProps) => ModalFuncHandle;
-}
+export type { ModalButtonType, ModalActionButtonProps, ModalSemanticClassNames, ModalSemanticStyles, ModalClassNamesType, ModalStylesType, ModalClosableType, ModalMaskType, ModalFooterExtra, ModalFooterType, ModalProps, ModalFuncProps, ModalFuncHandle, ModalHookAPI } from "./types";
 
 function ModalButton(props: {
   variant: ModalButtonType;
@@ -224,7 +75,7 @@ function ModalButton(props: {
         borderColor: resolved() === "default" || resolved() === "dashed" ? token().colorPrimaryHover : borderColor(),
       }}
       activeStyle={{ opacity: 0.85 }}
-      disabledStyle={{ opacity: 0.55, cursor: "not-allowed" }}
+      disabledStyle={{ cursor: "not-allowed" }}
       style={mergeStyles(
         {
           height: token().controlHeight,
@@ -244,7 +95,7 @@ function ModalButton(props: {
       )}
     >
       <If when={props.loading}>
-        <Icon name="loading" size={14} color={textColor()} spin />
+        <LoadingIcon size={14} color={textColor()} spin />
       </If>
       {renderNode(props.children, {
         fontSize: token().fontSize,
@@ -290,66 +141,105 @@ function resolveModalWidth(width: ModalProps["width"], fallback = 520): number |
 export function ModalComponent(props: ModalProps): JSX.Element {
   const { token } = useToken();
   const locale = useLocale();
-  const sem = (): { classes: ModalSemanticClassNames; styles: ModalSemanticStyles } => ({
+  const sem = computed((): { classes: ModalSemanticClassNames; styles: ModalSemanticStyles } => ({
     classes: resolveSemantic(props, props.classes).classes,
     styles: typeof props.styles === "function" ? props.styles({ props }) : (props.styles ?? {}),
-  });
+  }));
 
   const mounted = signal(Boolean(props.open));
   const maskOpacity = createAnimatedValue(props.open ? 1 : 0);
   const dialogOpacity = createAnimatedValue(props.open ? 1 : 0);
-  const dialogScale = createAnimatedValue(props.open ? 1 : 0.94);
+  const dialogScale = createAnimatedValue(props.open ? 1 : 0.2);
 
   let animGen = 0;
+  let activeAnim: { stop: () => void } | null = null;
+
+  cleanup(() => {
+    animGen += 1;
+    activeAnim?.stop();
+    activeAnim = null;
+  });
 
   effect(() => {
     const isOpen = Boolean(props.open);
     const gen = ++animGen;
+    activeAnim?.stop();
+    const useMotion = token().motion !== false;
     if (isOpen) {
+      if (!useMotion) {
+        maskOpacity.set(1);
+        dialogOpacity.set(1);
+        dialogScale.set(1);
+        if (!mounted()) mounted.set(true);
+        activeAnim = null;
+        props.afterOpenChange?.(true);
+        return;
+      }
       if (!mounted()) {
         maskOpacity.set(0);
         dialogOpacity.set(0);
-        dialogScale.set(0.94);
+        dialogScale.set(0.2);
         mounted.set(true);
       }
-      Animated.parallel([
+      const anim = Animated.parallel([
         Animated.timing(maskOpacity, {
           toValue: 1,
           duration: 200,
-          easing: Easing.bezier(0.08, 0.82, 0.17, 1),
+          easing: "linear",
         }),
         Animated.timing(dialogOpacity, {
           toValue: 1,
-          duration: 200,
-          easing: Easing.bezier(0.08, 0.82, 0.17, 1),
+          duration: 300,
+          easing: EASE_OUT_CIRC,
         }),
         Animated.timing(dialogScale, {
           toValue: 1,
-          duration: 220,
-          easing: Easing.bezier(0.08, 0.82, 0.17, 1),
+          duration: 300,
+          easing: EASE_OUT_CIRC,
         }),
-      ]).start(({ finished }) => {
-        if (finished && gen === animGen) props.afterOpenChange?.(true);
+      ]);
+      activeAnim = anim;
+      anim.start(({ finished }) => {
+        if (finished && gen === animGen) {
+          activeAnim = null;
+          props.afterOpenChange?.(true);
+        }
       });
     } else if (mounted()) {
-      Animated.parallel([
+      if (!useMotion) {
+        maskOpacity.set(0);
+        dialogOpacity.set(0);
+        dialogScale.set(0.2);
+        activeAnim = null;
+        mounted.set(false);
+        props.afterOpenChange?.(false);
+        props.afterClose?.();
+        if (props.closable && typeof props.closable === "object") {
+          props.closable.afterClose?.();
+        }
+        return;
+      }
+      const anim = Animated.parallel([
         Animated.timing(maskOpacity, {
           toValue: 0,
-          duration: 160,
-          easing: Easing.bezier(0.78, 0.14, 0.15, 0.86),
+          duration: 200,
+          easing: "linear",
         }),
         Animated.timing(dialogOpacity, {
           toValue: 0,
-          duration: 160,
-          easing: Easing.bezier(0.78, 0.14, 0.15, 0.86),
+          duration: 200,
+          easing: EASE_IN_OUT_CIRC,
         }),
         Animated.timing(dialogScale, {
-          toValue: 0.94,
-          duration: 160,
-          easing: Easing.bezier(0.78, 0.14, 0.15, 0.86),
+          toValue: 0.2,
+          duration: 200,
+          easing: EASE_IN_OUT_CIRC,
         }),
-      ]).start(({ finished }) => {
+      ]);
+      activeAnim = anim;
+      anim.start(({ finished }) => {
         if (finished && gen === animGen && !props.open) {
+          activeAnim = null;
           mounted.set(false);
           props.afterOpenChange?.(false);
           props.afterClose?.();
@@ -374,8 +264,16 @@ export function ModalComponent(props: ModalProps): JSX.Element {
     return props.maskClosable !== false;
   };
 
-  const isClosable = () => props.closable !== false && props.closeIcon !== false;
-  const closableCfg = () => (props.closable && typeof props.closable === "object" ? props.closable : undefined);
+  const cfg = useConfig();
+  const resolvedClosable = () =>
+    props.closable !== undefined && props.closable !== null
+      ? props.closable
+      : (cfg.components().modal as { closable?: typeof props.closable } | undefined)?.closable;
+  const isClosable = () => resolvedClosable() !== false && props.closeIcon !== false;
+  const closableCfg = () => {
+    const c = resolvedClosable();
+    return c && typeof c === "object" ? c : undefined;
+  };
 
   const handleClose = () => {
     closableCfg()?.onClose?.();
@@ -430,6 +328,7 @@ export function ModalComponent(props: ModalProps): JSX.Element {
   const renderDialogContainer = () => {
     const content = (
       <View
+        role="dialog"
         class={sem().classes.container}
         style={mergeStyles(
           {
@@ -437,7 +336,7 @@ export function ModalComponent(props: ModalProps): JSX.Element {
             borderRadius: token().borderRadiusLG,
             paddingVertical: 20,
             paddingHorizontal: 24,
-            boxShadow: token().boxShadowSecondary,
+            boxShadow: token().boxShadow,
             borderWidth: token().isDark ? token().lineWidth : 0,
             borderColor: token().colorBorderSecondary,
             position: "relative",
@@ -466,6 +365,8 @@ export function ModalComponent(props: ModalProps): JSX.Element {
                 justifyContent: "center",
                 cursor: "pointer",
                 zIndex: 1,
+                transitionProperty: "background-color, color",
+                transitionDuration: 200,
               },
               sem().styles.close,
             )}
@@ -475,7 +376,7 @@ export function ModalComponent(props: ModalProps): JSX.Element {
             ) : closableCfg()?.closeIcon !== undefined ? (
               renderNode(closableCfg()?.closeIcon, { color: token().colorIcon, fontSize: token().fontSizeLG })
             ) : (
-              <Icon name="close" size={token().fontSizeIcon + 2} color={token().colorIcon} />
+              <CloseIcon size={token().fontSizeIcon + 2} color={token().colorIcon} />
             )}
           </Button>
         </If>
@@ -558,7 +459,7 @@ export function ModalComponent(props: ModalProps): JSX.Element {
           zIndex: props.zIndex ?? token().zIndexPopupBase,
         }}
         onCancel={() => {
-          if (props.keyboard !== false) props.onCancel?.();
+          if (props.open && props.keyboard !== false) props.onCancel?.();
         }}
       >
         <View
@@ -569,7 +470,7 @@ export function ModalComponent(props: ModalProps): JSX.Element {
               width: "100%",
               height: "100%",
               position: "relative",
-              pointerEvents: maskEnabled() ? "auto" : "box-none",
+              pointerEvents: !props.open ? "none" : maskEnabled() ? "auto" : "box-none",
             },
             sem().styles.root,
           )}
@@ -663,7 +564,7 @@ const globalConfirmStore = createConfirmStore();
 function confirmIconMeta(
   type: ModalFuncProps["type"],
   token: ReturnType<ReturnType<typeof useToken>["token"]>,
-): { name: IconName; color: string } {
+): { name: "check-circle-filled" | "close-circle-filled" | "info-circle-filled" | "exclamation-circle-filled"; color: string } {
   switch (type) {
     case "success":
       return { name: "check-circle-filled", color: token.colorSuccess };
@@ -773,7 +674,15 @@ function ConfirmDialogItem(props: {
             {cfg().icon !== undefined ? (
               renderNode(cfg().icon, { fontSize: 22, color: iconMeta().color })
             ) : (
-              <Icon name={iconMeta().name} size={22} color={iconMeta().color} />
+              (() => {
+                const m = iconMeta();
+                switch (m.name) {
+                  case "check-circle-filled": return <CheckCircleFilledIcon size={22} color={m.color} />;
+                  case "close-circle-filled": return <CloseCircleFilledIcon size={22} color={m.color} />;
+                  case "info-circle-filled": return <InfoCircleFilledIcon size={22} color={m.color} />;
+                  default: return <ExclamationCircleFilledIcon size={22} color={m.color} />;
+                }
+              })()
             )}
           </View>
         </If>

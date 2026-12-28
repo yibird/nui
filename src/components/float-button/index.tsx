@@ -1,94 +1,17 @@
 import { computed, context, openUrl, Text, View } from "nsh";
-import type { JSX, MouseEvent as NshMouseEvent, PressEvent, ScrollRef, StyleProp, TextStyle, ViewStyle } from "nsh";
+import type { JSX, PressEvent, StyleProp, TextStyle, ViewStyle } from "nsh";
 import { useMergedState } from "../_hooks";
 import { TransitionBox } from "../_internal";
 import { isEmptyNode, renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
-import { Icon } from "../icon";
+import { CloseIcon, FileTextIcon, VerticalAlignTopIcon } from "../_icons";
+import type { FloatButtonShape, FloatButtonGroupTrigger, FloatButtonPlacement, FloatButtonBadgeProps, FloatButtonGroupContextValue, FloatButtonProps, FloatButtonGroupProps, BackTopProps } from "./types";
 
-export type FloatButtonType = "default" | "primary";
-export type FloatButtonShape = "circle" | "square";
-export type FloatButtonGroupTrigger = "click" | "hover";
-export type FloatButtonPlacement = "top" | "left" | "right" | "bottom";
-export type FloatButtonSemanticName = "root" | "icon" | "content";
-export type FloatButtonGroupSemanticName =
-  | "root"
-  | "list"
-  | "item"
-  | "itemIcon"
-  | "itemContent"
-  | "trigger"
-  | "triggerIcon"
-  | "triggerContent";
-
-export interface FloatButtonBadgeProps {
-  count?: number;
-  dot?: boolean;
-  overflowCount?: number;
-  color?: string;
-  showZero?: boolean;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-}
-
-export interface FloatButtonGroupContextValue {
-  shape: () => FloatButtonShape;
-  inGroup: boolean;
-}
+export type { FloatButtonType, FloatButtonShape, FloatButtonGroupTrigger, FloatButtonPlacement, FloatButtonSemanticName, FloatButtonGroupSemanticName, FloatButtonBadgeProps, FloatButtonGroupContextValue, FloatButtonProps, FloatButtonGroupProps, BackTopProps } from "./types";
 
 export const FloatButtonGroupContext = context<FloatButtonGroupContextValue | null>(null);
-
-export interface FloatButtonProps {
-  icon?: JSX.Element;
-  /** @deprecated Use `content` instead */
-  description?: JSX.Element;
-  content?: JSX.Element;
-  type?: FloatButtonType;
-  shape?: FloatButtonShape;
-  tooltip?: JSX.Element;
-  href?: string;
-  target?: "_self" | "_blank" | "_parent" | "_top" | string;
-  badge?: FloatButtonBadgeProps;
-  disabled?: boolean;
-  ariaLabel?: string;
-  accessibilityLabel?: string;
-  classes?: SemanticClassNamesType<FloatButtonProps, FloatButtonSemanticName>;
-  styles?: SemanticStylesType<FloatButtonProps, FloatButtonSemanticName, ViewStyle | TextStyle>;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  testID?: string;
-  onClick?: (e?: PressEvent) => void;
-  onPress?: (e?: PressEvent) => void;
-  onMouseEnter?: (e: NshMouseEvent) => void;
-  onMouseLeave?: (e: NshMouseEvent) => void;
-  onFocus?: () => void;
-  onBlur?: () => void;
-}
-
-export interface FloatButtonGroupProps extends Omit<FloatButtonProps, "classes" | "styles"> {
-  trigger?: FloatButtonGroupTrigger;
-  open?: boolean;
-  defaultOpen?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  closeIcon?: JSX.Element;
-  placement?: FloatButtonPlacement;
-  classes?: SemanticClassNamesType<FloatButtonGroupProps, FloatButtonGroupSemanticName>;
-  styles?: SemanticStylesType<FloatButtonGroupProps, FloatButtonGroupSemanticName, ViewStyle | TextStyle>;
-  children?: JSX.Element;
-}
-
-export interface BackTopProps extends Omit<FloatButtonProps, "target"> {
-  visibilityHeight?: number;
-  duration?: number;
-  /** Optional scroll view ref to scroll to top on press */
-  scrollRef?: ScrollRef | null | (() => ScrollRef | null | undefined);
-  /** Optional reactive scroll offset to toggle visibility against `visibilityHeight` */
-  scrollTop?: number;
-  showProgress?: boolean;
-}
 
 function renderBadge(badge: FloatButtonBadgeProps | undefined, errorColor: string): JSX.Element {
   if (!badge) return null;
@@ -183,22 +106,20 @@ function FloatButtonComponent(props: FloatButtonProps): JSX.Element {
       position: inGroup ? "relative" : "fixed",
       right: inGroup ? undefined : 24,
       bottom: inGroup ? undefined : 48,
-      width: 40,
-      minHeight: 40,
-      paddingVertical: hasLabel() ? 6 : 0,
+      width: t.controlHeightLG,
+      minHeight: t.controlHeightLG,
+      paddingVertical: hasLabel() ? 4 : 0,
       paddingHorizontal: 4,
-      borderRadius: isCircle ? 20 : t.borderRadiusLG,
+      borderRadius: isCircle ? t.controlHeightLG / 2 : t.borderRadiusLG,
       backgroundColor: bg(),
       alignItems: "center",
       justifyContent: "center",
       gap: 2,
-      zIndex: inGroup ? undefined : 99,
+      zIndex: inGroup ? undefined : 1000,
       cursor: isDisabled() ? "not-allowed" : "pointer",
-      boxShadow: t.isDark
-        ? "0 6px 16px rgba(0, 0, 0, 0.36)"
-        : "0 6px 16px 0 rgba(0, 0, 0, 0.08), 0 3px 6px -4px rgba(0, 0, 0, 0.12), 0 9px 28px 8px rgba(0, 0, 0, 0.05)",
+      boxShadow: t.boxShadowSecondary,
       transitionProperty: "all",
-      transitionDuration: 150,
+      transitionDuration: 200,
     };
   });
 
@@ -206,7 +127,7 @@ function FloatButtonComponent(props: FloatButtonProps): JSX.Element {
     if (isDisabled()) return {};
     const t = token();
     return {
-      backgroundColor: isPrimary() ? t.colorPrimaryHover : t.isDark ? "#2b2b2b" : "#f5f5f5",
+      backgroundColor: isPrimary() ? t.colorPrimaryHover : t.colorFillTertiary,
     };
   });
 
@@ -214,7 +135,7 @@ function FloatButtonComponent(props: FloatButtonProps): JSX.Element {
     if (isDisabled()) return {};
     const t = token();
     return {
-      backgroundColor: isPrimary() ? t.colorPrimaryActive : t.isDark ? "#353535" : "#ebebeb",
+      backgroundColor: isPrimary() ? t.colorPrimaryActive : t.colorFillSecondary,
     };
   });
 
@@ -245,7 +166,7 @@ function FloatButtonComponent(props: FloatButtonProps): JSX.Element {
         >
           {!isEmptyNode(props.icon)
             ? renderNode(props.icon, { fontSize: 18, color: fg() })
-            : <Icon name="file-text" size={18} color={fg()} />}
+            : <FileTextIcon size={18} color={fg()} />}
         </View>
       </If>
       <If when={hasLabel()}>
@@ -290,13 +211,13 @@ export function FloatButtonGroup(props: FloatButtonGroupProps): JSX.Element {
       position: "absolute",
       display: "flex",
       flexDirection: isHoriz ? "row" : "column",
-      gap: 12,
-      zIndex: 99,
+      gap: 16,
+      zIndex: 1000,
     };
-    if (p === "top") return { ...base, bottom: 52, left: 0 };
-    if (p === "bottom") return { ...base, top: 52, left: 0 };
-    if (p === "left") return { ...base, right: 52, top: 0 };
-    return { ...base, left: 52, top: 0 };
+    if (p === "top") return { ...base, bottom: 56, left: 0 };
+    if (p === "bottom") return { ...base, top: 56, left: 0 };
+    if (p === "left") return { ...base, right: 56, top: 0 };
+    return { ...base, left: 56, top: 0 };
   });
 
   const animMode = () => {
@@ -338,7 +259,7 @@ export function FloatButtonGroup(props: FloatButtonGroupProps): JSX.Element {
             flexDirection: "column",
             alignItems: "center",
             gap: isStaticGroup() ? 8 : 0,
-            zIndex: 99,
+            zIndex: 1000,
           },
           sem().styles.root as StyleProp<ViewStyle>,
           props.style,
@@ -375,7 +296,7 @@ export function FloatButtonGroup(props: FloatButtonGroupProps): JSX.Element {
               <If when={open()}>
                 <TransitionBox
                   mode={animMode()}
-                  duration={180}
+                  duration={300}
                   class={sem().classes.list}
                   style={mergeStyles(listPositionStyle(), sem().styles.list as StyleProp<ViewStyle>)}
                 >
@@ -394,8 +315,8 @@ export function FloatButtonGroup(props: FloatButtonGroupProps): JSX.Element {
                 style={sem().styles.trigger as StyleProp<ViewStyle>}
                 icon={
                   open()
-                    ? (props.closeIcon ?? <Icon name="close" size={18} color={props.type === "primary" ? token().colorTextLightSolid : token().colorText} />)
-                    : (props.icon ?? <Icon name="file-text" size={18} color={props.type === "primary" ? token().colorTextLightSolid : token().colorText} />)
+                    ? (props.closeIcon ?? <CloseIcon size={18} color={props.type === "primary" ? token().colorTextLightSolid : token().colorText} />)
+                    : (props.icon ?? <FileTextIcon size={18} color={props.type === "primary" ? token().colorTextLightSolid : token().colorText} />)
                 }
                 onClick={(e) => {
                   if (triggerMode() === "click") {
@@ -446,11 +367,7 @@ export function BackTop(props: BackTopProps): JSX.Element {
         testID={props.testID}
         icon={
           props.icon ?? (
-            <Icon
-              name="vertical-align-top"
-              size={18}
-              color={props.type === "primary" ? token().colorTextLightSolid : token().colorText}
-            />
+            <VerticalAlignTopIcon size={18} color={props.type === "primary" ? token().colorTextLightSolid : token().colorText} />
           )
         }
         onClick={handlePress}

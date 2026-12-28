@@ -2,121 +2,20 @@ import { Button } from "nsh/base";
 import { Scroll, Text, View, computed, signal } from "nsh";
 import type { JSX, StyleProp, TextStyle, ViewRef, ViewStyle } from "nsh";
 import { useMergedState } from "../_hooks";
-import { PopupOverlay, type AntdPlacement } from "../_internal";
-import {
-  buildCalendarMonth,
-  formatDate,
-  getQuarter,
-  getWeekOfYear,
-  isDateInRange,
-  isSameDay,
-  isSameMonth,
-  isSameYear,
-  pad2,
-  parseDate,
-  type DateInput,
-} from "../_utils/date";
+import { getControlFrameStyle, PopupOverlay, resolveControlFontSize, resolveControlHeight, resolveControlRadius, resolveControlStatus, resolveControlVariant } from "../_internal";
+import { buildCalendarMonth, formatDate, getQuarter, getWeekOfYear, isDateInRange, isSameDay, isSameMonth, isSameYear, pad2, parseDate, type DateInput } from "../_utils/date";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
-import { normalizeSize, useConfig, useLocale, type SizeType, type VariantType } from "../config-provider";
+import { normalizeSize, useConfig, useLocale, type VariantType } from "../config-provider";
 import { useFormItemInputContext, type ValidateStatus } from "../form/context";
-import { Icon } from "../icon";
+import { CalendarIcon, CloseCircleFilledIcon, DoubleLeftIcon, DoubleRightIcon, LeftIcon, RightIcon, SwapRightIcon } from "../_icons";
+import type { PickerMode, ShowTimeOptions, DatePickerProps, RangeValue, DateRangePickerProps } from "./types";
 
-export type PickerMode = "date" | "week" | "month" | "quarter" | "year";
+export type { PickerMode, ShowTimeOptions, DatePresetItem, DatePickerSemanticName, DatePickerProps, RangeValue, DateRangePickerProps } from "./types";
+
 type InternalPanelMode = PickerMode | "decade";
-
-export interface ShowTimeOptions {
-  format?: string;
-  hourStep?: number;
-  minuteStep?: number;
-  secondStep?: number;
-  use12Hours?: boolean;
-}
-
-export interface DatePresetItem<T = DateInput> {
-  label: JSX.Element;
-  value: T | (() => T);
-}
-
-export type DatePickerSemanticName = "root" | "prefix" | "input" | "suffix" | "popup";
-
-export interface DatePickerProps {
-  picker?: PickerMode;
-  value?: DateInput;
-  defaultValue?: DateInput;
-  format?: string;
-  showTime?: boolean | ShowTimeOptions;
-  showToday?: boolean;
-  showNow?: boolean;
-  presets?: DatePresetItem<DateInput>[];
-  disabledDate?: (date: Date) => boolean;
-  allowClear?: boolean | { clearIcon?: JSX.Element };
-  disabled?: boolean;
-  size?: SizeType;
-  variant?: VariantType;
-  /** @deprecated Use `variant` instead. */
-  bordered?: boolean;
-  status?: "" | "error" | "warning" | ValidateStatus;
-  placeholder?: string;
-  needConfirm?: boolean;
-  placement?: AntdPlacement;
-  open?: boolean;
-  defaultOpen?: boolean;
-  renderExtraFooter?: (mode: PickerMode) => JSX.Element;
-  prefix?: JSX.Element;
-  suffix?: JSX.Element;
-  suffixIcon?: JSX.Element;
-  rootClass?: string;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<DatePickerProps, DatePickerSemanticName>;
-  styles?: SemanticStylesType<DatePickerProps, DatePickerSemanticName, ViewStyle>;
-  onChange?: (date: Date | null, dateString: string) => void;
-  onPanelChange?: (date: Date, mode: PickerMode) => void;
-  onOk?: (date: Date) => void;
-  onOpenChange?: (open: boolean) => void;
-  onClear?: () => void;
-}
-
-export type RangeValue = [DateInput, DateInput] | null | undefined;
-
-export interface DateRangePickerProps {
-  picker?: PickerMode;
-  value?: RangeValue;
-  defaultValue?: RangeValue;
-  format?: string;
-  showTime?: boolean | ShowTimeOptions;
-  presets?: DatePresetItem<[DateInput, DateInput]>[];
-  disabledDate?: (date: Date) => boolean;
-  allowClear?: boolean | { clearIcon?: JSX.Element };
-  disabled?: boolean | [boolean, boolean];
-  size?: SizeType;
-  variant?: VariantType;
-  /** @deprecated Use `variant` instead. */
-  bordered?: boolean;
-  status?: "" | "error" | "warning" | ValidateStatus;
-  placeholder?: [string, string];
-  needConfirm?: boolean;
-  separator?: JSX.Element;
-  placement?: AntdPlacement;
-  open?: boolean;
-  defaultOpen?: boolean;
-  renderExtraFooter?: (mode: PickerMode) => JSX.Element;
-  prefix?: JSX.Element;
-  suffix?: JSX.Element;
-  suffixIcon?: JSX.Element;
-  rootClass?: string;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-  onChange?: (dates: [Date, Date] | null, dateStrings: [string, string]) => void;
-  onCalendarChange?: (dates: [Date | null, Date | null], dateStrings: [string, string]) => void;
-  onPanelChange?: (dates: [Date, Date], modes: [PickerMode, PickerMode]) => void;
-  onOk?: (dates: [Date, Date]) => void;
-  onOpenChange?: (open: boolean) => void;
-  onClear?: () => void;
-}
 
 function defaultFormatForPicker(picker: PickerMode, showTime?: boolean | ShowTimeOptions): string {
   switch (picker) {
@@ -157,27 +56,31 @@ function MiniTimeColumn(props: {
 }): JSX.Element {
   const { token } = useToken();
   return (
-    <Scroll style={{ width: 48, height: 220, borderLeftWidth: 1, borderLeftColor: token().colorSplit }}>
+    <Scroll style={{ width: 56, height: 224, paddingVertical: 4, borderLeftWidth: 1, borderLeftColor: token().colorSplit }}>
       <Each of={props.values} key={(v) => v}>
         {(v) => {
           const active = () => props.selected === v();
           return (
             <View
               onPress={() => props.onSelect(v())}
-              hoverStyle={{ backgroundColor: token().controlItemBgHover }}
+              hoverStyle={active() ? undefined : { backgroundColor: token().controlItemBgHover }}
               style={{
                 height: 28,
+                marginHorizontal: 4,
+                borderRadius: token().borderRadiusSM,
                 alignItems: "center",
                 justifyContent: "center",
                 backgroundColor: active() ? token().controlItemBgActive : "transparent",
                 cursor: "pointer",
+                transitionProperty: "background-color",
+                transitionDuration: 200,
               }}
             >
               <Text
                 style={{
                   fontSize: token().fontSize,
-                  color: active() ? token().colorPrimaryText : token().colorText,
-                  fontWeight: active() ? "600" : "400",
+                  color: token().colorText,
+                  fontWeight: "400",
                 }}
               >
                 {pad2(v())}
@@ -259,18 +162,19 @@ function CalendarPanel(props: CalendarPanelProps): JSX.Element {
   };
 
   return (
-    <View style={{ width: 280, paddingHorizontal: 8, paddingTop: 8, paddingBottom: 8 }}>
+    <View style={{ width: 288, paddingHorizontal: 18, paddingTop: 0, paddingBottom: 8 }}>
       {/* Header */}
       <View
         style={{
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
-          height: 36,
-          paddingHorizontal: 4,
+          height: 40,
+          marginHorizontal: -18,
+          paddingHorizontal: 8,
           borderBottomWidth: 1,
           borderBottomColor: token().colorSplit,
-          marginBottom: 6,
+          marginBottom: 8,
         }}
       >
         <View style={{ flexDirection: "row", gap: 2, width: 52 }}>
@@ -280,7 +184,7 @@ function CalendarPanel(props: CalendarPanelProps): JSX.Element {
               onPress={() => shiftYear(props.panelMode === "decade" || props.panelMode === "year" ? -10 : -1)}
               style={headerBtnStyle}
             >
-              <Icon name="double-left" size={12} color={token().colorTextSecondary} />
+              <DoubleLeftIcon size={12} color={token().colorTextSecondary} />
             </View>
             <If when={props.panelMode === "date" || props.panelMode === "week"}>
               <View
@@ -288,7 +192,7 @@ function CalendarPanel(props: CalendarPanelProps): JSX.Element {
                 onPress={() => shiftMonth(-1)}
                 style={headerBtnStyle}
               >
-                <Icon name="left" size={12} color={token().colorTextSecondary} />
+                <LeftIcon size={12} color={token().colorTextSecondary} />
               </View>
             </If>
           </If>
@@ -329,7 +233,7 @@ function CalendarPanel(props: CalendarPanelProps): JSX.Element {
                 onPress={() => shiftMonth(1)}
                 style={headerBtnStyle}
               >
-                <Icon name="right" size={12} color={token().colorTextSecondary} />
+                <RightIcon size={12} color={token().colorTextSecondary} />
               </View>
             </If>
             <View
@@ -337,7 +241,7 @@ function CalendarPanel(props: CalendarPanelProps): JSX.Element {
               onPress={() => shiftYear(props.panelMode === "decade" || props.panelMode === "year" ? 10 : 1)}
               style={headerBtnStyle}
             >
-              <Icon name="double-right" size={12} color={token().colorTextSecondary} />
+              <DoubleRightIcon size={12} color={token().colorTextSecondary} />
             </View>
           </If>
         </View>
@@ -405,40 +309,60 @@ function CalendarPanel(props: CalendarPanelProps): JSX.Element {
                           }}
                           style={{
                             flex: 1,
-                            height: 28,
+                            height: 36,
                             alignItems: "center",
                             justifyContent: "center",
-                            backgroundColor: inRange() && !isEdge() ? token().colorPrimaryBg : "transparent",
                             cursor: disabled() ? "not-allowed" : "pointer",
-                            opacity: disabled() ? 0.35 : 1,
                           }}
                         >
                           <View
-                            hoverStyle={disabled() || isSel() ? undefined : { backgroundColor: token().controlItemBgHover }}
                             style={{
-                              width: 24,
+                              width: "100%",
                               height: 24,
-                              borderRadius: token().borderRadiusSM,
                               alignItems: "center",
                               justifyContent: "center",
-                              backgroundColor: isSel() ? token().colorPrimary : "transparent",
-                              borderWidth: cell().isToday && !isSel() ? 1 : 0,
-                              borderStyle: "solid",
-                              borderColor: token().colorPrimary,
+                              backgroundColor: disabled()
+                                ? token().colorBgContainerDisabled
+                                : inRange() && !isEdge()
+                                  ? token().colorPrimaryBg
+                                  : "transparent",
                             }}
                           >
-                            <Text
+                            <View
+                              hoverStyle={disabled() || isSel() ? undefined : { backgroundColor: token().controlItemBgHover }}
                               style={{
-                                fontSize: token().fontSize,
-                                color: isSel()
-                                  ? "#ffffff"
-                                  : cell().inMonth
-                                    ? token().colorText
-                                    : token().colorTextQuaternary,
+                                width: 24,
+                                height: 24,
+                                borderRadius: token().borderRadiusSM,
+                                alignItems: "center",
+                                justifyContent: "center",
+                                backgroundColor: isSel()
+                                  ? disabled()
+                                    ? token().colorFillSecondary
+                                    : token().colorPrimary
+                                  : "transparent",
+                                borderWidth: cell().isToday && !isSel() ? 1 : 0,
+                                borderStyle: "solid",
+                                borderColor: disabled() ? token().colorTextDisabled : token().colorPrimary,
+                                transitionProperty: "background-color",
+                                transitionDuration: 200,
                               }}
                             >
-                              {String(cell().day)}
-                            </Text>
+                              <Text
+                                style={{
+                                  fontSize: token().fontSize,
+                                  color: disabled()
+                                    ? token().colorTextDisabled
+                                    : isSel()
+                                      ? "#ffffff"
+                                      : cell().inMonth
+                                        ? token().colorText
+                                        : token().colorTextQuaternary,
+                                }}
+                              >
+                                {String(cell().day)}
+                              </Text>
+                            </View>
                           </View>
                         </View>
                       );
@@ -469,18 +393,25 @@ function CalendarPanel(props: CalendarPanelProps): JSX.Element {
                       props.onChangeMode(props.baseMode);
                     }
                   }}
-                  style={{ width: "33.33%", paddingVertical: 8, alignItems: "center", cursor: disabled() ? "not-allowed" : "pointer", opacity: disabled() ? 0.35 : 1 }}
+                  style={{ width: "33.33%", paddingVertical: 8, alignItems: "center", cursor: disabled() ? "not-allowed" : "pointer" }}
                 >
                   <View
                     hoverStyle={disabled() || active() ? undefined : { backgroundColor: token().controlItemBgHover }}
                     style={{
-                      paddingHorizontal: 14,
-                      paddingVertical: 4,
+                      minWidth: 60,
+                      height: 24,
+                      paddingHorizontal: 8,
                       borderRadius: token().borderRadiusSM,
-                      backgroundColor: active() ? token().colorPrimary : "transparent",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: disabled()
+                        ? token().colorBgContainerDisabled
+                        : active()
+                          ? token().colorPrimary
+                          : "transparent",
                     }}
                   >
-                    <Text style={{ fontSize: token().fontSize, color: active() ? "#ffffff" : token().colorText }}>
+                    <Text style={{ fontSize: token().fontSize, color: disabled() ? token().colorTextDisabled : active() ? "#ffffff" : token().colorText }}>
                       {mLabel()}
                     </Text>
                   </View>
@@ -515,12 +446,15 @@ function CalendarPanel(props: CalendarPanelProps): JSX.Element {
                     paddingVertical: 8,
                     borderRadius: token().borderRadiusSM,
                     alignItems: "center",
-                    backgroundColor: active() ? token().colorPrimary : "transparent",
+                    backgroundColor: disabled()
+                      ? token().colorBgContainerDisabled
+                      : active()
+                        ? token().colorPrimary
+                        : "transparent",
                     cursor: disabled() ? "not-allowed" : "pointer",
-                    opacity: disabled() ? 0.35 : 1,
                   }}
                 >
-                  <Text style={{ fontSize: token().fontSize, color: active() ? "#ffffff" : token().colorText }}>
+                  <Text style={{ fontSize: token().fontSize, color: disabled() ? token().colorTextDisabled : active() ? "#ffffff" : token().colorText }}>
                     {`Q${q()}`}
                   </Text>
                 </View>
@@ -549,21 +483,34 @@ function CalendarPanel(props: CalendarPanelProps): JSX.Element {
                       props.onChangeMode(props.baseMode === "month" || props.baseMode === "quarter" ? props.baseMode : "month");
                     }
                   }}
-                  style={{ width: "33.33%", paddingVertical: 8, alignItems: "center", cursor: disabled() ? "not-allowed" : "pointer", opacity: disabled() ? 0.35 : 1 }}
+                  style={{ width: "33.33%", paddingVertical: 8, alignItems: "center", cursor: disabled() ? "not-allowed" : "pointer" }}
                 >
                   <View
                     hoverStyle={disabled() || active() ? undefined : { backgroundColor: token().controlItemBgHover }}
                     style={{
-                      paddingHorizontal: 10,
-                      paddingVertical: 4,
+                      minWidth: 60,
+                      height: 24,
+                      paddingHorizontal: 8,
                       borderRadius: token().borderRadiusSM,
-                      backgroundColor: active() ? token().colorPrimary : "transparent",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: disabled()
+                        ? token().colorBgContainerDisabled
+                        : active()
+                          ? token().colorPrimary
+                          : "transparent",
                     }}
                   >
                     <Text
                       style={{
                         fontSize: token().fontSize,
-                        color: active() ? "#ffffff" : inDecade() ? token().colorText : token().colorTextQuaternary,
+                        color: disabled()
+                          ? token().colorTextDisabled
+                          : active()
+                            ? "#ffffff"
+                            : inDecade()
+                              ? token().colorText
+                              : token().colorTextQuaternary,
                       }}
                     >
                       {String(y())}
@@ -589,12 +536,8 @@ function DatePickerComponent(props: DatePickerProps): JSX.Element {
   const pickerMode = (): PickerMode => props.picker ?? "date";
   const mergedSize = () => normalizeSize(props.size ?? config.componentSize());
   const mergedDisabled = () => Boolean(props.disabled ?? config.componentDisabled());
-  const mergedVariant = (): VariantType => {
-    if (props.variant) return props.variant;
-    if (props.bordered === false) return "borderless";
-    return config.variant() ?? "outlined";
-  };
-  const mergedStatus = (): ValidateStatus => (props.status ? props.status : formCtx.status());
+  const mergedVariant = () => resolveControlVariant(props.variant, props.bordered, config.variant());
+  const mergedStatus = (): ValidateStatus => resolveControlStatus(props.status, formCtx.status());
   const showTime = () => Boolean(props.showTime && pickerMode() === "date");
   const needConfirm = () => Boolean(props.needConfirm ?? showTime());
   const timeOpts = (): ShowTimeOptions => (typeof props.showTime === "object" ? props.showTime : {});
@@ -617,6 +560,8 @@ function DatePickerComponent(props: DatePickerProps): JSX.Element {
   const viewDate = signal<Date>(selectedDate() ?? new Date());
   const panelMode = signal<InternalPanelMode>(pickerMode());
   const hovered = signal(false);
+  const clearHovered = signal(false);
+  let suppressNextPress = false;
   let triggerRef: ViewRef | null = null;
 
   const [open, setOpenState] = useMergedState<boolean>(false, {
@@ -690,31 +635,10 @@ function DatePickerComponent(props: DatePickerProps): JSX.Element {
   const displayStr = () => formatPickerValue(selectedDate(), pickerMode(), props.format, props.showTime);
   const canClear = () => Boolean((props.allowClear ?? true) && !mergedDisabled() && selectedDate());
 
-  const controlHeight = () => {
-    const s = mergedSize();
-    if (s === "small") return token().controlHeightSM;
-    if (s === "large") return token().controlHeightLG;
-    return token().controlHeight;
-  };
-  const fontSize = () => (mergedSize() === "large" ? token().fontSizeLG : token().fontSize);
+  const controlHeight = () => resolveControlHeight(mergedSize(), token());
+  const fontSize = () => resolveControlFontSize(mergedSize(), token());
 
-  const borderColor = () => {
-    const st = mergedStatus();
-    if (mergedVariant() === "borderless") return "transparent";
-    if (st === "error") return token().colorError;
-    if (st === "warning") return token().colorWarning;
-    if (open()) return token().colorPrimary;
-    if (hovered() && !mergedDisabled()) return token().colorPrimaryHover;
-    if (mergedVariant() === "filled") return "transparent";
-    return token().colorBorder;
-  };
-
-  const bgColor = () => {
-    if (mergedDisabled()) return token().colorBgContainerDisabled;
-    if (mergedVariant() === "filled") return hovered() ? token().colorFillSecondary : token().colorFillTertiary;
-    if (mergedVariant() === "borderless" || mergedVariant() === "underlined") return "transparent";
-    return token().colorBgContainer;
-  };
+  const controlRadius = () => resolveControlRadius(mergedSize(), mergedVariant(), token());
 
   return (
     <View
@@ -724,23 +648,26 @@ function DatePickerComponent(props: DatePickerProps): JSX.Element {
       class={cx(props.rootClass, props.class, semantic().classes.root)}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
-      onPress={() => setOpen(!open())}
+      onPress={() => {
+        if (suppressNextPress) {
+          suppressNextPress = false;
+          return;
+        }
+        setOpen(!open());
+      }}
       style={mergeStyles(
         {
           flexDirection: "row",
           alignItems: "center",
           height: controlHeight(),
-          paddingHorizontal: mergedSize() === "small" ? 8 : 11,
-          borderRadius: mergedVariant() === "underlined" ? 0 : token().borderRadius,
-          backgroundColor: bgColor(),
-          borderWidth: mergedVariant() === "underlined" ? 0 : 1,
-          borderBottomWidth: mergedVariant() === "borderless" ? 0 : 1,
-          borderStyle: "solid",
-          borderColor: borderColor(),
-          minWidth: showTime() ? 190 : 148,
+          paddingHorizontal: mergedSize() === "small" ? 7 : 11,
+          minWidth: showTime() ? 190 : 149,
           gap: 6,
           cursor: mergedDisabled() ? "not-allowed" : "pointer",
+          transitionProperty: "all",
+          transitionDuration: 200,
         },
+        getControlFrameStyle(token(), mergedVariant(), mergedStatus(), open(), hovered(), mergedDisabled(), controlRadius()),
         props.style,
         semantic().styles.root,
       )}
@@ -775,20 +702,27 @@ function DatePickerComponent(props: DatePickerProps): JSX.Element {
         else={
           <View class={semantic().classes.suffix} style={mergeStyles({ flexShrink: 0 }, semantic().styles.suffix)}>
             {props.suffix ?? props.suffixIcon ?? (
-              <Icon name="calendar" size={14} color={token().colorTextQuaternary} />
+              <CalendarIcon size={14} color={token().colorTextQuaternary} />
             )}
           </View>
         }
       >
         <View
+          accessibilityLabel="Clear"
+          onMouseEnter={() => clearHovered.set(true)}
+          onMouseLeave={() => clearHovered.set(false)}
           onPress={() => {
+            suppressNextPress = true;
+            queueMicrotask(() => {
+              suppressNextPress = false;
+            });
             commitDate(null, false);
             props.onClear?.();
           }}
           style={{ flexShrink: 0, cursor: "pointer" }}
         >
           {(typeof props.allowClear === "object" && props.allowClear.clearIcon) || (
-            <Icon name="close-circle-filled" size={14} color={token().colorTextQuaternary} />
+            <CloseCircleFilledIcon size={14} color={clearHovered() ? token().colorIcon : token().colorTextQuaternary} />
           )}
         </View>
       </If>
@@ -797,6 +731,8 @@ function DatePickerComponent(props: DatePickerProps): JSX.Element {
         open={open()}
         anchor={triggerRef}
         placement={props.placement ?? "bottomLeft"}
+        motion="slide"
+        duration={200}
         onPressOutside={() => setOpen(false)}
         onCancel={() => setOpen(false)}
       >
@@ -808,9 +744,6 @@ function DatePickerComponent(props: DatePickerProps): JSX.Element {
               backgroundColor: token().colorBgElevated,
               borderRadius: token().borderRadiusLG,
               boxShadow: token().boxShadowSecondary,
-              borderWidth: 1,
-              borderStyle: "solid",
-              borderColor: token().colorBorderSecondary,
               overflow: "hidden",
             },
             semantic().styles.popup,
@@ -819,9 +752,8 @@ function DatePickerComponent(props: DatePickerProps): JSX.Element {
           <If when={props.presets && props.presets.length > 0}>
             <Scroll
               style={{
-                width: 112,
-                paddingVertical: 8,
-                paddingHorizontal: 6,
+                width: 120,
+                padding: 8,
                 borderRightWidth: 1,
                 borderRightColor: token().colorSplit,
               }}
@@ -979,14 +911,12 @@ export function DateRangePicker(props: DateRangePickerProps): JSX.Element {
 
   const pickerMode = (): PickerMode => props.picker ?? "date";
   const mergedSize = () => normalizeSize(props.size ?? config.componentSize());
-  const mergedVariant = (): VariantType => {
-    if (props.variant) return props.variant;
-    if (props.bordered === false) return "borderless";
-    return config.variant() ?? "outlined";
-  };
-  const mergedStatus = (): ValidateStatus => (props.status ? props.status : formCtx.status());
+  const mergedVariant = () => resolveControlVariant(props.variant, props.bordered, config.variant());
+  const mergedStatus = (): ValidateStatus => resolveControlStatus(props.status, formCtx.status());
   const isDisabled = () =>
-    Boolean(config.componentDisabled() || (Array.isArray(props.disabled) ? props.disabled[0] && props.disabled[1] : props.disabled));
+    Array.isArray(props.disabled)
+      ? Boolean(props.disabled[0] && props.disabled[1])
+      : Boolean(props.disabled ?? config.componentDisabled());
 
   const isFormBound = () => formCtx.isFormItemInput() && Boolean(formCtx.name?.());
   const [mergedValue, setMergedValue] = useMergedState<RangeValue>(null, {
@@ -1083,31 +1013,10 @@ export function DateRangePicker(props: DateRangePickerProps): JSX.Element {
   const ph = (): [string, string] => props.placeholder ?? locale().DatePicker.rangePlaceholder;
   const canClear = () => Boolean((props.allowClear ?? true) && !isDisabled() && (parsedRange()[0] || parsedRange()[1]));
 
-  const controlHeight = () => {
-    const s = mergedSize();
-    if (s === "small") return token().controlHeightSM;
-    if (s === "large") return token().controlHeightLG;
-    return token().controlHeight;
-  };
-  const fontSize = () => (mergedSize() === "large" ? token().fontSizeLG : token().fontSize);
+  const controlHeight = () => resolveControlHeight(mergedSize(), token());
+  const fontSize = () => resolveControlFontSize(mergedSize(), token());
 
-  const borderColor = () => {
-    const st = mergedStatus();
-    if (mergedVariant() === "borderless") return "transparent";
-    if (st === "error") return token().colorError;
-    if (st === "warning") return token().colorWarning;
-    if (open()) return token().colorPrimary;
-    if (hovered() && !isDisabled()) return token().colorPrimaryHover;
-    if (mergedVariant() === "filled") return "transparent";
-    return token().colorBorder;
-  };
-
-  const bgColor = () => {
-    if (isDisabled()) return token().colorBgContainerDisabled;
-    if (mergedVariant() === "filled") return hovered() ? token().colorFillSecondary : token().colorFillTertiary;
-    if (mergedVariant() === "borderless" || mergedVariant() === "underlined") return "transparent";
-    return token().colorBgContainer;
-  };
+  const controlRadius = () => resolveControlRadius(mergedSize(), mergedVariant(), token());
 
   return (
     <View
@@ -1123,17 +1032,14 @@ export function DateRangePicker(props: DateRangePickerProps): JSX.Element {
           flexDirection: "row",
           alignItems: "center",
           height: controlHeight(),
-          paddingHorizontal: mergedSize() === "small" ? 8 : 11,
-          borderRadius: mergedVariant() === "underlined" ? 0 : token().borderRadius,
-          backgroundColor: bgColor(),
-          borderWidth: mergedVariant() === "underlined" ? 0 : 1,
-          borderBottomWidth: mergedVariant() === "borderless" ? 0 : 1,
-          borderStyle: "solid",
-          borderColor: borderColor(),
-          minWidth: 240,
+          paddingHorizontal: mergedSize() === "small" ? 7 : 11,
+          minWidth: 288,
           gap: 6,
           cursor: isDisabled() ? "not-allowed" : "pointer",
+          transitionProperty: "all",
+          transitionDuration: 200,
         },
+        getControlFrameStyle(token(), mergedVariant(), mergedStatus(), open(), hovered(), isDisabled(), controlRadius()),
         props.style,
       )}
     >
@@ -1157,7 +1063,7 @@ export function DateRangePicker(props: DateRangePickerProps): JSX.Element {
       <View style={{ flexShrink: 0 }}>
         {props.separator !== undefined
           ? renderNode(props.separator, { color: token().colorTextQuaternary })
-          : <Icon name="swap-right" size={14} color={token().colorTextQuaternary} />}
+          : <SwapRightIcon size={14} color={token().colorTextQuaternary} />}
       </View>
 
       <Text
@@ -1175,7 +1081,7 @@ export function DateRangePicker(props: DateRangePickerProps): JSX.Element {
         when={canClear() && hovered()}
         else={
           <View style={{ flexShrink: 0 }}>
-            {props.suffix ?? props.suffixIcon ?? <Icon name="calendar" size={14} color={token().colorTextQuaternary} />}
+            {props.suffix ?? props.suffixIcon ?? <CalendarIcon size={14} color={token().colorTextQuaternary} />}
           </View>
         }
       >
@@ -1189,7 +1095,7 @@ export function DateRangePicker(props: DateRangePickerProps): JSX.Element {
           style={{ flexShrink: 0, cursor: "pointer" }}
         >
           {(typeof props.allowClear === "object" && props.allowClear.clearIcon) || (
-            <Icon name="close-circle-filled" size={14} color={token().colorTextQuaternary} />
+            <CloseCircleFilledIcon size={14} color={token().colorTextQuaternary} />
           )}
         </View>
       </If>
@@ -1198,6 +1104,8 @@ export function DateRangePicker(props: DateRangePickerProps): JSX.Element {
         open={open()}
         anchor={triggerRef}
         placement={props.placement ?? "bottomLeft"}
+        motion="slide"
+        duration={200}
         onPressOutside={() => setOpen(false)}
         onCancel={() => setOpen(false)}
       >
@@ -1207,9 +1115,6 @@ export function DateRangePicker(props: DateRangePickerProps): JSX.Element {
             backgroundColor: token().colorBgElevated,
             borderRadius: token().borderRadiusLG,
             boxShadow: token().boxShadowSecondary,
-            borderWidth: 1,
-            borderStyle: "solid",
-            borderColor: token().colorBorderSecondary,
             overflow: "hidden",
           }}
         >

@@ -1,85 +1,19 @@
 import { cleanup, computed, effect, openUrl, signal, Text, View } from "nsh";
-import type { JSX, MouseEvent as NshMouseEvent, PressEvent, StyleProp, TextStyle, ViewStyle } from "nsh";
+import type { JSX, PressEvent, StyleProp, TextStyle, ViewStyle } from "nsh";
 import { Button as BaseButton } from "nsh/base";
-import { genUid, isEmptyNode, renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { useWave } from "../_internal/WaveEffect";
+import { isEmptyNode, renderNode } from "../_utils/render";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
-import { useToken, type GlobalToken, type PresetColorKey } from "../../theme";
+import { useToken, type GlobalToken } from "../../theme";
 import { TriggerActionContext } from "../_internal/TriggerContext";
-import { normalizeSize, useConfig, type SizeType } from "../config-provider";
+import { normalizeSize, useConfig } from "../config-provider";
 import { FormActionsContext } from "../form/context";
-import { Icon, IconColorContext } from "../icon";
-import { SpaceCompactContext, type SpaceCompactPosition } from "../space/context";
+import { IconColorContext, LoadingIcon } from "../_icons";
+import { getCompactRadiusStyle, useCompactItem } from "../space/context";
+import type { LegacyButtonType, ButtonShape, ButtonVariantType, ButtonColorType, BaseButtonProps, ButtonProps } from "./types";
 
-export type ButtonType = "default" | "primary" | "dashed" | "link" | "text";
-export type LegacyButtonType = ButtonType | "danger";
-export type ButtonShape = "default" | "circle" | "round" | "square";
-export type ButtonHTMLType = "submit" | "button" | "reset";
-export type ButtonVariantType = "outlined" | "dashed" | "solid" | "filled" | "text" | "link";
-export type ButtonColorType = "default" | "primary" | "danger" | PresetColorKey;
-
-export type ButtonSemanticName = "root" | "icon" | "content";
-
-export interface ButtonSemanticClassNames {
-  root?: string;
-  icon?: string;
-  content?: string;
-}
-
-export interface ButtonSemanticStyles {
-  root?: StyleProp<ViewStyle>;
-  icon?: StyleProp<ViewStyle>;
-  content?: StyleProp<TextStyle>;
-}
-
-export type ButtonClassNamesType = SemanticClassNamesType<BaseButtonProps, ButtonSemanticName>;
-export type ButtonStylesType = SemanticStylesType<BaseButtonProps, ButtonSemanticName, ViewStyle | TextStyle>;
-
-export interface ButtonLoadingConfig {
-  delay?: number;
-  icon?: JSX.Element | (() => JSX.Element);
-}
-
-export interface BaseButtonProps {
-  type?: ButtonType;
-  color?: ButtonColorType;
-  variant?: ButtonVariantType;
-  icon?: JSX.Element;
-  iconPlacement?: "start" | "end";
-  /** @deprecated Alias for `iconPlacement` */
-  iconPosition?: "start" | "end";
-  shape?: ButtonShape;
-  size?: SizeType;
-  disabled?: boolean;
-  loading?: boolean | ButtonLoadingConfig;
-  ghost?: boolean;
-  danger?: boolean;
-  block?: boolean;
-  autoFocus?: boolean;
-  classes?: ButtonClassNamesType;
-  styles?: ButtonStylesType;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  accessibilityLabel?: string;
-  accessibilityHint?: string;
-  testID?: string;
-  tooltip?: JSX.Element;
-  children?: JSX.Element;
-}
-
-export interface ButtonProps extends BaseButtonProps {
-  href?: string;
-  htmlType?: ButtonHTMLType;
-  target?: "_self" | "_blank" | "_parent" | "_top" | string;
-  autoInsertSpace?: boolean;
-  onClick?: (e?: PressEvent) => void;
-  onPress?: (e?: PressEvent) => void;
-  onMouseEnter?: (e: NshMouseEvent) => void;
-  onMouseLeave?: (e: NshMouseEvent) => void;
-  onFocus?: () => void;
-  onBlur?: () => void;
-}
+export type { ButtonType, LegacyButtonType, ButtonShape, ButtonHTMLType, ButtonVariantType, ButtonColorType, ButtonSemanticName, ButtonSemanticClassNames, ButtonSemanticStyles, ButtonClassNamesType, ButtonStylesType, ButtonLoadingConfig, BaseButtonProps, ButtonProps } from "./types";
 
 const CJK_TWO_CHAR_RE = /^[\u4e00-\u9fa5]{2}$/;
 
@@ -383,29 +317,13 @@ function resolveVisual(
 export function Button(props: ButtonProps): JSX.Element {
   const { token } = useToken();
   const cfg = useConfig();
-  const compact = SpaceCompactContext();
-  const compactId = genUid("btn");
+  const { compact, compactPos } = useCompactItem("btn");
   const triggerCtx = TriggerActionContext();
   const formActions = FormActionsContext();
 
-  if (compact?.register) {
-    const unregister = compact.register(compactId);
-    cleanup(unregister);
-  }
-
-  const compactPos = computed<SpaceCompactPosition | null>(() => {
-    if (!compact) return null;
-    if (compact.getPosition) return compact.getPosition(compactId);
-    return {
-      index: compact.isFirstItem() ? 0 : 1,
-      total: compact.isFirstItem() && compact.isLastItem() ? 1 : 2,
-      isFirst: compact.isFirstItem(),
-      isLast: compact.isLastItem(),
-    };
-  });
-
   const hovered = signal(false);
   const pressed = signal(false);
+  const wave = useWave();
 
   const loadingDelay = computed<number>(() => {
     const l = props.loading;
@@ -434,7 +352,7 @@ export function Button(props: ButtonProps): JSX.Element {
     cleanup(() => clearTimeout(timer));
   });
 
-  const isDisabled = computed(() => Boolean(props.disabled) || cfg.componentDisabled());
+  const isDisabled = computed(() => Boolean(props.disabled ?? cfg.componentDisabled()));
   const isBlockedPress = computed(() => isDisabled() || innerLoading());
 
   const resolvedVariant = computed<ButtonVariantType>(() => {
@@ -471,6 +389,34 @@ export function Button(props: ButtonProps): JSX.Element {
     resolveVisual(resolvedColor(), resolvedVariant(), Boolean(props.ghost), isDisabled(), token()),
   );
 
+  const resolvedWaveColor = computed(() => {
+    const t = token();
+    const color = resolvedColor();
+    const variant = resolvedVariant();
+    const v = visual();
+    if (variant === "solid") {
+      if (props.ghost) return color === "default" ? t.colorWhite : v.border;
+      return v.bg;
+    }
+    if (variant === "outlined" || variant === "dashed") {
+      if (props.ghost) return color === "default" ? t.colorWhite : v.border;
+      return color === "default" ? t.colorPrimary : v.border;
+    }
+    // filled
+    return color === "default" ? t.colorPrimary : getColorSet(color, t).base;
+  });
+
+  const canWave = computed(() => {
+    if (isBlockedPress()) return false;
+    if (isUnBorderedButtonVariant(resolvedVariant())) return false;
+    return true;
+  });
+
+  const triggerWave = () => {
+    if (!canWave()) return;
+    wave.trigger(resolvedWaveColor());
+  };
+
   const metrics = computed(() => {
     const t = token();
     const s = mergedSize();
@@ -481,7 +427,7 @@ export function Button(props: ButtonProps): JSX.Element {
         fontSize: t.fontSize,
         borderRadius: t.borderRadiusSM,
         iconSize: 14,
-        gap: 6,
+        gap: 8,
       };
     }
     if (s === "large") {
@@ -508,25 +454,12 @@ export function Button(props: ButtonProps): JSX.Element {
     const m = metrics();
     const sh = shape();
     const baseRadius = sh === "circle" || sh === "round" ? m.height / 2 : m.borderRadius;
-    const p = compactPos();
-    if (!p) return { borderRadius: baseRadius };
-    const isVert = compact?.compactDirection() === "vertical";
-    if (isVert) {
-      return {
-        borderTopLeftRadius: p.isFirst ? baseRadius : 0,
-        borderTopRightRadius: p.isFirst ? baseRadius : 0,
-        borderBottomLeftRadius: p.isLast ? baseRadius : 0,
-        borderBottomRightRadius: p.isLast ? baseRadius : 0,
-        marginTop: p.isFirst ? 0 : -visual().borderWidth,
-      };
-    }
-    return {
-      borderTopLeftRadius: p.isFirst ? baseRadius : 0,
-      borderBottomLeftRadius: p.isFirst ? baseRadius : 0,
-      borderTopRightRadius: p.isLast ? baseRadius : 0,
-      borderBottomRightRadius: p.isLast ? baseRadius : 0,
-      marginLeft: p.isFirst ? 0 : -visual().borderWidth,
-    };
+    return getCompactRadiusStyle(
+      baseRadius,
+      compactPos(),
+      compact?.compactDirection() === "vertical",
+      visual().borderWidth,
+    );
   });
 
   const activeTextColor = computed(() => {
@@ -577,7 +510,7 @@ export function Button(props: ButtonProps): JSX.Element {
       }
       return (
         <View class={sem().classes.icon} style={mergeStyles({ alignItems: "center", justifyContent: "center" }, sem().styles.icon as StyleProp<ViewStyle>)}>
-          <Icon name="loading" spin size={metrics().iconSize} color={activeTextColor()} />
+          <LoadingIcon spin size={metrics().iconSize} color={activeTextColor()} />
         </View>
       );
     }
@@ -593,6 +526,7 @@ export function Button(props: ButtonProps): JSX.Element {
 
   const handlePress = (e?: PressEvent) => {
     if (isBlockedPress()) return;
+    triggerWave();
     if (props.href) {
       openUrl(props.href).catch(() => {});
     }
@@ -635,8 +569,8 @@ export function Button(props: ButtonProps): JSX.Element {
       flexShrink: props.block ? 1 : 0,
       zIndex: elevatedZ,
       transitionProperty: "all",
-      transitionDuration: 150,
-      transitionTimingFunction: "ease-out",
+      transitionDuration: 200,
+      transitionTimingFunction: "cubic-bezier(0.645, 0.045, 0.355, 1)",
       ...radiusStyle(),
     };
   });
@@ -694,6 +628,19 @@ export function Button(props: ButtonProps): JSX.Element {
         props.onMouseLeave?.(e);
       }}
     >
+      {wave.view({
+        borderWidth: visual().borderWidth,
+        borderRadii: (() => {
+          const rs = radiusStyle();
+          const base = rs.borderRadius ?? 0;
+          return [
+            rs.borderTopLeftRadius ?? base,
+            rs.borderTopRightRadius ?? base,
+            rs.borderBottomRightRadius ?? base,
+            rs.borderBottomLeftRadius ?? base,
+          ];
+        })(),
+      })}
       <IconColorContext.Provider value={() => activeTextColor()}>
         {renderedIcon()}
         {renderedChildren()}

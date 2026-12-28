@@ -1,42 +1,10 @@
 import { computed, context, signal, View } from "nsh";
 import type { JSX } from "nsh";
 import { enUS, zhCN, type Locale } from "../../locale";
-import {
-  DesignTokenContext,
-  getDesignToken,
-  useToken,
-  type GlobalToken,
-  type ThemeConfig,
-} from "../../theme";
+import { DesignTokenContext, getDesignToken, useToken, type GlobalToken, type ThemeConfig } from "../../theme";
+import type { SizeType, GlobalConfigOptions, ConfigContextValue, ConfigProviderProps } from "./types";
 
-export type SizeType = "small" | "medium" | "middle" | "large" | undefined;
-export type VariantType = "outlined" | "filled" | "borderless" | "underlined";
-export type DirectionType = "ltr" | "rtl" | undefined;
-
-export interface WaveConfig {
-  disabled?: boolean;
-}
-
-export interface CSPConfig {
-  nonce?: string;
-}
-
-export interface ButtonGlobalConfig {
-  autoInsertSpace?: boolean;
-  classes?: Record<string, string>;
-  styles?: Record<string, unknown>;
-}
-
-export type ComponentConfigMap = Record<string, Record<string, unknown> | undefined> & {
-  button?: ButtonGlobalConfig;
-};
-
-export interface GlobalConfigOptions {
-  prefixCls?: string;
-  iconPrefixCls?: string;
-  theme?: ThemeConfig;
-  locale?: Locale;
-}
+export type { SizeType, VariantType, DirectionType, WaveConfig, CSPConfig, ButtonGlobalConfig, ComponentConfigMap, GlobalConfigOptions, ConfigContextValue, ConfigProviderProps } from "./types";
 
 export const defaultPrefixCls = "n";
 export const defaultIconPrefixCls = "nuiicon";
@@ -52,22 +20,6 @@ export function createGetPrefixCls(rootPrefixCls: () => string) {
     const base = rootPrefixCls() || defaultPrefixCls;
     return suffixCls ? `${base}-${suffixCls}` : base;
   };
-}
-
-export interface ConfigContextValue {
-  getPrefixCls: (suffixCls?: string, customizePrefixCls?: string) => string;
-  iconPrefixCls: () => string;
-  locale: () => Locale;
-  direction: () => DirectionType;
-  componentSize: () => SizeType;
-  componentDisabled: () => boolean;
-  variant: () => VariantType | undefined;
-  theme: () => ThemeConfig;
-  token: () => GlobalToken;
-  csp: () => CSPConfig | undefined;
-  wave: () => WaveConfig | undefined;
-  renderEmpty: () => ((componentName?: string) => JSX.Element) | undefined;
-  components: () => ComponentConfigMap;
 }
 
 const fallbackToken = getDesignToken();
@@ -89,22 +41,6 @@ export const defaultConfig: ConfigContextValue = {
 };
 
 export const ConfigContext = context<ConfigContextValue>(defaultConfig);
-
-export interface ConfigProviderProps {
-  prefixCls?: string;
-  iconPrefixCls?: string;
-  locale?: Locale;
-  direction?: DirectionType;
-  componentSize?: SizeType;
-  componentDisabled?: boolean;
-  variant?: VariantType;
-  theme?: ThemeConfig;
-  csp?: CSPConfig;
-  wave?: WaveConfig;
-  renderEmpty?: (componentName?: string) => JSX.Element;
-  components?: ComponentConfigMap;
-  children?: JSX.Element;
-}
 
 export function normalizeSize(size: SizeType): "small" | "middle" | "large" {
   if (size === "small") return "small";

@@ -1,80 +1,21 @@
 import { cleanup, computed, context, effect, Image, signal, Text, View } from "nsh";
-import type { ImageAsset, JSX, StyleProp, TextStyle, ViewRef, ViewStyle } from "nsh";
+import type { ImageAsset, JSX, TextStyle, ViewRef } from "nsh";
 import { useBreakpoint } from "../_hooks";
-import { PopupOverlay, type AntdPlacement } from "../_internal";
+import { PopupOverlay } from "../_internal";
 import { renderNode } from "../_utils/render";
 import { resolveResponsiveValue, type Breakpoint } from "../_utils/responsive";
 import { clamp, cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
-import { IconColorContext } from "../icon";
+import { IconColorContext } from "../_icons";
+import type { AvatarShape, AvatarSize, AvatarContextValue, AvatarProps, AvatarGroupProps } from "./types";
 
-export type AvatarShape = "circle" | "square";
-
-export type ScreenSizeMap = Partial<Record<Breakpoint | "xxxl", number>>;
-
-export type AvatarSize = "small" | "middle" | "medium" | "default" | "large" | number | ScreenSizeMap;
-
-export interface AvatarContextValue {
-  size: () => AvatarSize | undefined;
-  shape: () => AvatarShape | undefined;
-}
+export type { AvatarShape, ScreenSizeMap, AvatarSize, AvatarContextValue, AvatarProps, AvatarRef, AvatarGroupPopoverProps, AvatarGroupMaxConfig, AvatarGroupProps, AvatarGroupRef } from "./types";
 
 const AvatarContext = context<AvatarContextValue>({
   size: () => undefined,
   shape: () => undefined,
+  inGroup: () => false,
 });
-
-export interface AvatarProps {
-  shape?: AvatarShape;
-  size?: AvatarSize;
-  gap?: number;
-  src?: string | ImageAsset | JSX.Element;
-  srcSet?: string;
-  draggable?: boolean | "true" | "false";
-  icon?: JSX.Element;
-  alt?: string;
-  crossOrigin?: "" | "anonymous" | "use-credentials";
-  onError?: () => boolean | void;
-  onClick?: () => void;
-  onPress?: () => void;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  children?: JSX.Element;
-}
-
-export interface AvatarRef {
-  nativeElement?: ViewRef;
-}
-
-export interface AvatarGroupPopoverProps {
-  title?: JSX.Element;
-  content?: JSX.Element;
-  trigger?: "hover" | "click";
-  placement?: AntdPlacement;
-  style?: StyleProp<ViewStyle>;
-}
-
-export interface AvatarGroupMaxConfig {
-  count?: number;
-  style?: StyleProp<ViewStyle>;
-  popover?: AvatarGroupPopoverProps;
-}
-
-export interface AvatarGroupProps {
-  prefixCls?: string;
-  max?: AvatarGroupMaxConfig;
-  size?: AvatarSize;
-  shape?: AvatarShape;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  children?: JSX.Element;
-}
-
-export interface AvatarGroupRef {
-  nativeElement?: ViewRef;
-}
 
 function resolveAvatarPixelSize(
   raw: AvatarSize | undefined,
@@ -139,8 +80,13 @@ function AvatarBase(props: AvatarProps): JSX.Element {
 
   const fontSize = computed(() => {
     const s = pxSize();
-    if (props.icon && !hasAnyMedia()) return Math.round(s * 0.5);
-    return s <= 24 ? 12 : s >= 40 ? 18 : 14;
+    if (props.icon && !hasAnyMedia()) {
+      if (s === 40) return 24;
+      if (s === 32) return 18;
+      if (s === 24) return 14;
+      return Math.round(s * 0.5);
+    }
+    return 14;
   });
 
   const textScale = computed(() => {
@@ -162,7 +108,7 @@ function AvatarBase(props: AvatarProps): JSX.Element {
     fontSize: fontSize(),
     lineHeight: Math.round(fontSize() * 1.25),
     color: token().colorTextLightSolid,
-    fontWeight: "500",
+    fontWeight: "400",
     textAlign: "center",
   }));
 
@@ -191,6 +137,8 @@ function AvatarBase(props: AvatarProps): JSX.Element {
           width: pxSize(),
           height: pxSize(),
           borderRadius: radius(),
+          borderWidth: 1,
+          borderColor: groupCtx.inGroup() ? token().colorBgContainer : "transparent",
           backgroundColor: hasAnyMedia() ? "transparent" : token().colorTextPlaceholder,
           alignItems: "center",
           justifyContent: "center",
@@ -295,15 +243,11 @@ export function AvatarGroup(props: AvatarGroupProps): JSX.Element {
   const ctxValue: AvatarContextValue = {
     size: () => props.size,
     shape: () => props.shape,
+    inGroup: () => true,
   };
 
   const pxSize = computed(() =>
     resolveAvatarPixelSize(props.size ?? "default", screens()),
-  );
-
-  const shape = (): AvatarShape => props.shape ?? "circle";
-  const ringBorderRadius = computed(() =>
-    shape() === "circle" ? pxSize() / 2 + 1 : token().borderRadius + 1,
   );
 
   const allChildren = computed(() => flattenChildren(props.children));
@@ -341,14 +285,7 @@ export function AvatarGroup(props: AvatarGroupProps): JSX.Element {
       >
         <Each of={visibleChildren()}>
           {(child, idx) => (
-            <View
-              style={{
-                marginLeft: idx() > 0 ? -8 : 0,
-                borderWidth: 1,
-                borderColor: token().colorBgContainer,
-                borderRadius: ringBorderRadius(),
-              }}
-            >
+            <View style={{ marginLeft: idx() > 0 ? -8 : 0 }}>
               {child()}
             </View>
           )}
@@ -368,19 +305,14 @@ export function AvatarGroup(props: AvatarGroupProps): JSX.Element {
                 popoverOpen.update((v) => !v);
               }
             }}
-            style={{
-              marginLeft: visibleChildren().length > 0 ? -8 : 0,
-              borderWidth: 1,
-              borderColor: token().colorBgContainer,
-              borderRadius: ringBorderRadius(),
-            }}
+            style={{ marginLeft: visibleChildren().length > 0 ? -8 : 0 }}
           >
             <AvatarBase
               size={props.size}
               shape={props.shape}
               style={mergeStyles(
                 {
-                  backgroundColor: token().colorFillSecondary,
+                  backgroundColor: token().isDark ? "#2a2a2a" : "#f0f0f0",
                   cursor: "pointer",
                 },
                 props.max?.style,
@@ -388,9 +320,9 @@ export function AvatarGroup(props: AvatarGroupProps): JSX.Element {
             >
               <Text
                 style={{
-                  fontSize: pxSize() <= 24 ? 11 : 13,
+                  fontSize: pxSize() <= 24 ? 12 : 14,
                   color: token().colorText,
-                  fontWeight: "500",
+                  fontWeight: "400",
                 }}
               >
                 {`+${hiddenChildren().length}`}
@@ -401,6 +333,10 @@ export function AvatarGroup(props: AvatarGroupProps): JSX.Element {
             open={popoverOpen()}
             anchor={anchorRef()}
             placement={props.max?.popover?.placement ?? "top"}
+            motion="zoom"
+            duration={200}
+            easing="outCirc"
+            zIndex={token().zIndexPopupBase + 30}
             arrow
             arrowColor={token().colorBgElevated}
             onPressOutside={() => {
@@ -423,8 +359,6 @@ export function AvatarGroup(props: AvatarGroupProps): JSX.Element {
                 borderRadius: token().borderRadiusLG,
                 padding: 12,
                 boxShadow: token().boxShadowSecondary,
-                borderWidth: 1,
-                borderColor: token().colorBorderSecondary,
                 gap: 8,
               },
               props.max?.popover?.style,
@@ -443,7 +377,7 @@ export function AvatarGroup(props: AvatarGroupProps): JSX.Element {
               {() => renderNode(props.max?.popover?.content)}
             </If>
             <If when={props.max?.popover?.content === undefined}>
-              <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 4 }}>
                 <Each of={hiddenChildren()}>{(node) => node()}</Each>
               </View>
             </If>

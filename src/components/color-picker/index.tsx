@@ -1,91 +1,21 @@
-import { Button, Input as BaseInput } from "nsh/base";
 import { Canvas, cleanup, Text, View, computed, effect, signal } from "nsh";
-import type { CanvasRenderingContext2D, JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
+import type { JSX, ViewRef } from "nsh";
 import { useMergedState } from "../_hooks";
-import { PopupOverlay, type AntdPlacement } from "../_internal";
+import { PopupOverlay } from "../_internal";
 import { AggregationColor, type GradientColorStop } from "../_utils/color";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { clamp, cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
-import { hsvToRgb, rgbToHex } from "../../theme/palette";
-import { normalizeSize, useConfig, useLocale, type SizeType } from "../config-provider";
+import { hsvToRgb } from "../../theme/palette";
+import { normalizeSize, useConfig, useLocale } from "../config-provider";
+import { ColorBoard } from "./ColorBoard";
+import { ColorPresets, ColorValueInputs, GradientStopsBar } from "./ColorPanelSections";
+import { BAR_W, BOARD_H, BOARD_W, drawCheckerboard, formatColorText, toAggregationColor } from "./helpers";
 import { useFormItemInputContext } from "../form/context";
-import { Icon } from "../icon";
+import type { ColorFormatType, ColorModeType, ColorValueType, ColorPickerProps } from "./types";
 
-export type ColorFormatType = "hex" | "rgb" | "hsb";
-export type ColorModeType = "single" | "gradient";
-export type ColorValueType = string | AggregationColor | GradientColorStop[] | null;
-
-export interface ColorPresetItem {
-  label: JSX.Element;
-  colors: Array<string | AggregationColor | GradientColorStop[]>;
-  defaultOpen?: boolean;
-  key?: string | number;
-}
-
-export type ColorPickerSemanticName = "root" | "body" | "content" | "description";
-
-export interface ColorPickerProps {
-  value?: ColorValueType;
-  defaultValue?: ColorValueType;
-  format?: ColorFormatType;
-  defaultFormat?: ColorFormatType;
-  mode?: ColorModeType | ColorModeType[];
-  allowClear?: boolean;
-  disabled?: boolean;
-  disabledAlpha?: boolean;
-  disabledFormat?: boolean;
-  showText?: boolean | ((info: { color: AggregationColor }) => JSX.Element);
-  presets?: ColorPresetItem[];
-  size?: SizeType;
-  placement?: AntdPlacement;
-  trigger?: "click" | "hover";
-  open?: boolean;
-  defaultOpen?: boolean;
-  arrow?: boolean;
-  rootClass?: string;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<ColorPickerProps, ColorPickerSemanticName>;
-  styles?: SemanticStylesType<ColorPickerProps, ColorPickerSemanticName, ViewStyle>;
-  onChange?: (value: AggregationColor, css: string) => void;
-  onChangeComplete?: (value: AggregationColor) => void;
-  onFormatChange?: (format: ColorFormatType) => void;
-  onClear?: () => void;
-  onOpenChange?: (open: boolean) => void;
-}
-
-const BOARD_W = 234;
-const BOARD_H = 152;
-const BAR_W = 200;
-const BAR_H = 12;
-
-function toAggregationColor(val: ColorValueType | undefined): AggregationColor {
-  if (val instanceof AggregationColor) return val;
-  if (Array.isArray(val)) return new AggregationColor(val);
-  if (typeof val === "string" && val.trim()) return new AggregationColor(val);
-  return new AggregationColor("#1677ff");
-}
-
-function formatColorText(c: AggregationColor, fmt: ColorFormatType): string {
-  if (fmt === "rgb") return c.toRgbString();
-  if (fmt === "hsb") return c.toHsbString();
-  return c.toHexString().toUpperCase();
-}
-
-function drawCheckerboard(cx: CanvasRenderingContext2D, w: number, h: number, cell = 6) {
-  cx.fillStyle = "#ffffff";
-  cx.fillRect(0, 0, w, h);
-  cx.fillStyle = "rgba(0,0,0,0.08)";
-  for (let y = 0; y < h; y += cell) {
-    for (let x = 0; x < w; x += cell) {
-      if ((Math.floor(x / cell) + Math.floor(y / cell)) % 2 === 1) {
-        cx.fillRect(x, y, cell, cell);
-      }
-    }
-  }
-}
+export type { ColorFormatType, ColorModeType, ColorValueType, ColorPresetItem, ColorPickerSemanticName, ColorPickerProps } from "./types";
 
 export function ColorPicker(props: ColorPickerProps): JSX.Element {
   const { token } = useToken();
@@ -206,22 +136,6 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
     }
   };
 
-  const updateBoardAt = (x: number, y: number, complete = false) => {
-    const s = clamp(x / BOARD_W, 0, 1);
-    const v = clamp(1 - y / BOARD_H, 0, 1);
-    applyHsvChange(hue(), s, v, alpha(), complete);
-  };
-
-  const updateHueAt = (x: number, complete = false) => {
-    const h = clamp(x / BAR_W, 0, 1) * 360;
-    applyHsvChange(h, sat(), bri(), alpha(), complete);
-  };
-
-  const updateAlphaAt = (x: number, complete = false) => {
-    const a = clamp(x / BAR_W, 0, 1);
-    applyHsvChange(hue(), sat(), bri(), a, complete);
-  };
-
   const swatchColor = () => {
     const c = activeColor();
     return c.isGradient() ? (c.getColors()[0]?.color ?? "#1677ff") : c.toCssString();
@@ -235,7 +149,21 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
     if (s === "large") return token().controlHeightLG;
     return token().controlHeight;
   };
-  const swatchSize = () => (mergedSize() === "small" ? 16 : mergedSize() === "large" ? 28 : 22);
+  const swatchSize = () => (mergedSize() === "small" ? 16 : mergedSize() === "large" ? 32 : 24);
+
+  const triggerRadius = () => {
+    const s = mergedSize();
+    if (s === "small") return token().borderRadiusSM;
+    if (s === "large") return token().borderRadiusLG;
+    return token().borderRadius;
+  };
+  const swatchRadius = () => {
+    const s = mergedSize();
+    if (s === "small") return token().borderRadiusXS;
+    if (s === "large") return token().borderRadius;
+    return token().borderRadiusSM;
+  };
+  const triggerTextSize = () => (mergedSize() === "large" ? token().fontSizeLG : token().fontSize);
 
   const setOpen = (next: boolean) => {
     if (mergedDisabled() && next) return;
@@ -310,9 +238,10 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
           flexDirection: "row",
           alignItems: "center",
           height: triggerHeight(),
-          paddingHorizontal: 5,
+          paddingHorizontal: 3,
+          paddingVertical: 3,
           gap: 8,
-          borderRadius: token().borderRadius,
+          borderRadius: triggerRadius(),
           borderWidth: 1,
           borderStyle: "solid",
           borderColor: open()
@@ -320,9 +249,12 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
             : hovered() && !mergedDisabled()
               ? token().colorPrimaryHover
               : token().colorBorder,
-          backgroundColor: mergedDisabled() ? token().colorBgContainerDisabled : token().colorBgContainer,
+          backgroundColor: mergedDisabled() ? token().colorBgContainerDisabled : token().colorBgElevated,
+          boxShadow: open() && !mergedDisabled() && token().focusOutline ? `0 0 0 ${token().controlOutlineWidth}px ${token().controlOutline}` : undefined,
           cursor: mergedDisabled() ? "not-allowed" : "pointer",
           width: "fit-content",
+          transitionProperty: "all",
+          transitionDuration: 200,
         },
         props.style,
         semantic().styles.root,
@@ -333,7 +265,7 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
         style={{
           width: swatchSize(),
           height: swatchSize(),
-          borderRadius: token().borderRadiusSM,
+          borderRadius: swatchRadius(),
           borderWidth: 1,
           borderStyle: "solid",
           borderColor: token().colorBorderSecondary,
@@ -368,14 +300,14 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
       </View>
 
       <If when={props.showText}>
-        <View style={{ paddingRight: 4 }}>
+        <View style={{ paddingRight: 5 }}>
           {typeof props.showText === "function" ? (
             renderNode(props.showText({ color: activeColor() }), {
-              fontSize: token().fontSize,
+              fontSize: triggerTextSize(),
               color: mergedDisabled() ? token().colorTextDisabled : token().colorText,
             })
           ) : (
-            <Text style={{ fontSize: token().fontSize, color: mergedDisabled() ? token().colorTextDisabled : token().colorText }}>
+            <Text style={{ fontSize: triggerTextSize(), color: mergedDisabled() ? token().colorTextDisabled : token().colorText }}>
               {isCleared()
                 ? locale().ColorPicker.transparent
                 : activeColor().isGradient()
@@ -390,7 +322,10 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
         open={open()}
         anchor={triggerRef}
         placement={props.placement ?? "bottomLeft"}
-        arrow={props.arrow}
+        motion="zoom"
+        duration={200}
+        easing="outCirc"
+        arrow={props.arrow !== false}
         arrowColor={token().colorBgElevated}
         onPressOutside={() => setOpen(false)}
         onCancel={() => setOpen(false)}
@@ -409,13 +344,10 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
             {
               width: BOARD_W + 24,
               padding: 12,
-              gap: 10,
+              gap: 12,
               backgroundColor: token().colorBgElevated,
               borderRadius: token().borderRadiusLG,
               boxShadow: token().boxShadowSecondary,
-              borderWidth: 1,
-              borderStyle: "solid",
-              borderColor: token().colorBorderSecondary,
             },
             semantic().styles.body,
           )}
@@ -484,483 +416,86 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
 
           {/* Gradient Stops Bar */}
           <If when={activeMode() === "gradient"}>
-            <View style={{ gap: 6 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <Canvas
-                  style={{ width: BOARD_W - 28, height: 14, borderRadius: 7, overflow: "hidden" }}
-                  draw={(cx, size) => {
-                    drawCheckerboard(cx, size.width, size.height, 4);
-                    const g = cx.createLinearGradient(0, 0, size.width, 0);
-                    for (const st of stops()) {
-                      g.addColorStop(clamp(st.percent / 100, 0, 1), st.color);
-                    }
-                    cx.fillStyle = g;
-                    cx.fillRect(0, 0, size.width, size.height);
-                    stops().forEach((st, idx) => {
-                      const x = clamp(st.percent / 100, 0, 1) * (size.width - 10) + 5;
-                      cx.beginPath();
-                      cx.arc(x, size.height / 2, idx === activeStopIdx() ? 5 : 4, 0, Math.PI * 2);
-                      cx.fillStyle = st.color;
-                      cx.fill();
-                      cx.lineWidth = idx === activeStopIdx() ? 2 : 1.5;
-                      cx.strokeStyle = "#ffffff";
-                      cx.stroke();
-                    });
-                  }}
-                />
-                <View
-                  onPress={() => {
-                    const next = [...stops(), { color: AggregationColor.fromHsb(hue(), sat(), bri(), alpha()).toHexString(), percent: 50 }];
-                    stops.set(next);
-                    activeStopIdx.set(next.length - 1);
-                    emitColor(new AggregationColor(next), true);
-                  }}
-                  style={{
-                    width: 22,
-                    height: 22,
-                    borderRadius: token().borderRadiusSM,
-                    borderWidth: 1,
-                    borderStyle: "solid",
-                    borderColor: token().colorBorder,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    cursor: "pointer",
-                  }}
-                >
-                  <Icon name="plus" size={12} color={token().colorTextSecondary} />
-                </View>
-              </View>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
-                <Each of={stops()} key="index">
-                  {(st, idx) => (
-                    <View
-                      onPress={() => {
-                        activeStopIdx.set(idx());
-                        syncFromColor(new AggregationColor(st().color));
-                      }}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 4,
-                        paddingHorizontal: 6,
-                        paddingVertical: 2,
-                        borderRadius: token().borderRadiusSM,
-                        borderWidth: 1,
-                        borderStyle: "solid",
-                        borderColor: activeStopIdx() === idx() ? token().colorPrimary : token().colorBorder,
-                        cursor: "pointer",
-                      }}
-                    >
-                      <View style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: st().color }} />
-                      <Text style={{ fontSize: 11, color: token().colorText }}>{`${Math.round(st().percent)}%`}</Text>
-                      <If when={stops().length > 2}>
-                        <View
-                          onPress={() => {
-                            const next = stops().filter((_, i) => i !== idx());
-                            stops.set(next);
-                            activeStopIdx.set(0);
-                            emitColor(new AggregationColor(next), true);
-                          }}
-                          style={{ cursor: "pointer" }}
-                        >
-                          <Icon name="close" size={9} color={token().colorTextSecondary} />
-                        </View>
-                      </If>
-                    </View>
-                  )}
-                </Each>
-              </View>
-            </View>
+            <GradientStopsBar
+              stops={stops}
+              activeStopIdx={activeStopIdx}
+              onAddStop={() => {
+                const next = [...stops(), { color: AggregationColor.fromHsb(hue(), sat(), bri(), alpha()).toHexString(), percent: 50 }];
+                stops.set(next);
+                activeStopIdx.set(next.length - 1);
+                emitColor(new AggregationColor(next), true);
+              }}
+              onSelectStop={(idx, st) => {
+                activeStopIdx.set(idx);
+                syncFromColor(new AggregationColor(st.color));
+              }}
+              onRemoveStop={(idx) => {
+                const next = stops().filter((_, i) => i !== idx);
+                stops.set(next);
+                activeStopIdx.set(0);
+                emitColor(new AggregationColor(next), true);
+              }}
+            />
           </If>
 
-          {/* Saturation / Value 2D Board */}
-          <Canvas
-            style={{ width: BOARD_W, height: BOARD_H, borderRadius: token().borderRadius, overflow: "hidden", cursor: "pointer" }}
-            onPressDown={(e) => {
-              draggingBoard.set(true);
-              updateBoardAt(e.position.x, e.position.y, false);
-            }}
-            onMouseMove={(e) => {
-              if (draggingBoard() || e.pressedButton === "left") {
-                updateBoardAt(e.position.x, e.position.y, false);
-              }
-            }}
-            onMouseUp={(e) => {
-              if (draggingBoard()) {
-                draggingBoard.set(false);
-                updateBoardAt(e.position.x, e.position.y, true);
-              }
-            }}
-            onPress={(e) => updateBoardAt(e.position.x, e.position.y, true)}
-            draw={(cx, size) => {
-              const pureRgb = hsvToRgb({ h: hue(), s: 1, v: 1 });
-              const hGrad = cx.createLinearGradient(0, 0, size.width, 0);
-              hGrad.addColorStop(0, "#ffffff");
-              hGrad.addColorStop(1, rgbToHex(pureRgb));
-              cx.fillStyle = hGrad;
-              cx.fillRect(0, 0, size.width, size.height);
-
-              const vGrad = cx.createLinearGradient(0, 0, 0, size.height);
-              vGrad.addColorStop(0, "rgba(0,0,0,0)");
-              vGrad.addColorStop(1, "#000000");
-              cx.fillStyle = vGrad;
-              cx.fillRect(0, 0, size.width, size.height);
-
-              const tx = sat() * size.width;
-              const ty = (1 - bri()) * size.height;
-              cx.beginPath();
-              cx.arc(tx, ty, 6, 0, Math.PI * 2);
-              cx.strokeStyle = "#ffffff";
-              cx.lineWidth = 2;
-              cx.stroke();
-              cx.beginPath();
-              cx.arc(tx, ty, 7, 0, Math.PI * 2);
-              cx.strokeStyle = "rgba(0,0,0,0.25)";
-              cx.lineWidth = 1;
-              cx.stroke();
-            }}
+          <ColorBoard
+            hue={hue}
+            sat={sat}
+            bri={bri}
+            alpha={alpha}
+            rgbNow={rgbNow}
+            disabledAlpha={props.disabledAlpha}
+            draggingBoard={draggingBoard}
+            setDraggingBoard={(v) => draggingBoard.set(v)}
+            draggingHue={draggingHue}
+            setDraggingHue={(v) => draggingHue.set(v)}
+            draggingAlpha={draggingAlpha}
+            setDraggingAlpha={(v) => draggingAlpha.set(v)}
+            onBoardChange={(x, y, complete) => applyHsvChange(hue(), clamp(x / BOARD_W, 0, 1), clamp(1 - y / BOARD_H, 0, 1), alpha(), complete)}
+            onHueChange={(x, complete) => applyHsvChange(clamp(x / BAR_W, 0, 1) * 360, sat(), bri(), alpha(), complete)}
+            onAlphaChange={(x, complete) => applyHsvChange(hue(), sat(), bri(), clamp(x / BAR_W, 0, 1), complete)}
           />
 
-          {/* Hue + Alpha sliders & preview dot */}
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            <View style={{ flex: 1, gap: 8 }}>
-              {/* Hue Bar */}
-              <Canvas
-                style={{ width: BAR_W, height: BAR_H, borderRadius: 6, overflow: "hidden", cursor: "pointer" }}
-                onPressDown={(e) => {
-                  draggingHue.set(true);
-                  updateHueAt(e.position.x, false);
-                }}
-                onMouseMove={(e) => {
-                  if (draggingHue() || e.pressedButton === "left") {
-                    updateHueAt(e.position.x, false);
-                  }
-                }}
-                onMouseUp={(e) => {
-                  if (draggingHue()) {
-                    draggingHue.set(false);
-                    updateHueAt(e.position.x, true);
-                  }
-                }}
-                onPress={(e) => updateHueAt(e.position.x, true)}
-                draw={(cx, size) => {
-                  const grad = cx.createLinearGradient(0, 0, size.width, 0);
-                  grad.addColorStop(0, "#ff0000");
-                  grad.addColorStop(1 / 6, "#ffff00");
-                  grad.addColorStop(2 / 6, "#00ff00");
-                  grad.addColorStop(3 / 6, "#00ffff");
-                  grad.addColorStop(4 / 6, "#0000ff");
-                  grad.addColorStop(5 / 6, "#ff00ff");
-                  grad.addColorStop(1, "#ff0000");
-                  cx.fillStyle = grad;
-                  cx.fillRect(0, 0, size.width, size.height);
+          <ColorValueInputs
+            format={format}
+            disabledFormat={props.disabledFormat}
+            disabledAlpha={props.disabledAlpha}
+            hexDraft={hexDraft}
+            rgbNow={rgbNow}
+            hue={hue}
+            sat={sat}
+            bri={bri}
+            alpha={alpha}
+            onCycleFormat={() => {
+              if (props.disabledFormat) return;
+              const order: ColorFormatType[] = ["hex", "rgb", "hsb"];
+              setFormat(order[(order.indexOf(format()) + 1) % order.length]);
+            }}
+            onHexChange={handleHexCommit}
+            onRgbCommit={(c) => {
+              syncFromColor(c);
+              emitColor(c, true);
+            }}
+            onHsvChange={applyHsvChange}
+          />
 
-                  const tx = clamp((hue() / 360) * size.width, 5, size.width - 5);
-                  cx.beginPath();
-                  cx.arc(tx, size.height / 2, 5, 0, Math.PI * 2);
-                  cx.fillStyle = rgbToHex(hsvToRgb({ h: hue(), s: 1, v: 1 }));
-                  cx.fill();
-                  cx.strokeStyle = "#ffffff";
-                  cx.lineWidth = 2;
-                  cx.stroke();
-                }}
-              />
-
-              {/* Alpha Bar */}
-              <If when={!props.disabledAlpha}>
-                <Canvas
-                  style={{ width: BAR_W, height: BAR_H, borderRadius: 6, overflow: "hidden", cursor: "pointer" }}
-                  onPressDown={(e) => {
-                    draggingAlpha.set(true);
-                    updateAlphaAt(e.position.x, false);
-                  }}
-                  onMouseMove={(e) => {
-                    if (draggingAlpha() || e.pressedButton === "left") {
-                      updateAlphaAt(e.position.x, false);
-                    }
-                  }}
-                  onMouseUp={(e) => {
-                    if (draggingAlpha()) {
-                      draggingAlpha.set(false);
-                      updateAlphaAt(e.position.x, true);
-                    }
-                  }}
-                  onPress={(e) => updateAlphaAt(e.position.x, true)}
-                  draw={(cx, size) => {
-                    drawCheckerboard(cx, size.width, size.height, 4);
-                    const rgb = rgbNow();
-                    const grad = cx.createLinearGradient(0, 0, size.width, 0);
-                    grad.addColorStop(0, `rgba(${rgb.r},${rgb.g},${rgb.b},0)`);
-                    grad.addColorStop(1, `rgba(${rgb.r},${rgb.g},${rgb.b},1)`);
-                    cx.fillStyle = grad;
-                    cx.fillRect(0, 0, size.width, size.height);
-
-                    const tx = clamp(alpha() * size.width, 5, size.width - 5);
-                    cx.beginPath();
-                    cx.arc(tx, size.height / 2, 5, 0, Math.PI * 2);
-                    cx.fillStyle = `rgba(${rgb.r},${rgb.g},${rgb.b},${alpha()})`;
-                    cx.fill();
-                    cx.strokeStyle = "#ffffff";
-                    cx.lineWidth = 2;
-                    cx.stroke();
-                  }}
-                />
-              </If>
-            </View>
-
-            <View
-              style={{
-                width: 24,
-                height: 24,
-                borderRadius: token().borderRadiusSM,
-                borderWidth: 1,
-                borderStyle: "solid",
-                borderColor: token().colorBorderSecondary,
-                overflow: "hidden",
-                flexShrink: 0,
-              }}
-            >
-              <Canvas
-                style={{ width: 24, height: 24 }}
-                draw={(cx, size) => {
-                  drawCheckerboard(cx, size.width, size.height, 6);
-                  const rgb = rgbNow();
-                  cx.fillStyle = `rgba(${rgb.r},${rgb.g},${rgb.b},${props.disabledAlpha ? 1 : alpha()})`;
-                  cx.fillRect(0, 0, size.width, size.height);
-                }}
-              />
-            </View>
-          </View>
-
-          {/* Format + Value Inputs */}
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <View
-              onPress={() => {
-                if (props.disabledFormat) return;
-                const order: ColorFormatType[] = ["hex", "rgb", "hsb"];
-                const next = order[(order.indexOf(format()) + 1) % order.length];
-                setFormat(next);
-              }}
-              hoverStyle={props.disabledFormat ? undefined : { backgroundColor: token().controlItemBgHover }}
-              style={{
-                height: 26,
-                paddingHorizontal: 6,
-                borderRadius: token().borderRadiusSM,
-                borderWidth: 1,
-                borderStyle: "solid",
-                borderColor: token().colorBorder,
-                alignItems: "center",
-                justifyContent: "center",
-                flexDirection: "row",
-                gap: 2,
-                cursor: props.disabledFormat ? "default" : "pointer",
-              }}
-            >
-              <Text style={{ fontSize: 11, fontWeight: "600", color: token().colorText }}>
-                {format().toUpperCase()}
-              </Text>
-              <If when={!props.disabledFormat}>
-                <Icon name="down" size={10} color={token().colorTextSecondary} />
-              </If>
-            </View>
-
-            <If when={format() === "hex"}>
-              <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 2 }}>
-                <Text style={{ fontSize: token().fontSizeSM, color: token().colorTextSecondary }}>#</Text>
-                <BaseInput
-                  value={hexDraft()}
-                  onChange={(e) => handleHexCommit(e.value)}
-                  style={{
-                    flex: 1,
-                    height: 26,
-                    paddingHorizontal: 6,
-                    fontSize: token().fontSizeSM,
-                    color: token().colorText,
-                    backgroundColor: token().colorBgContainer,
-                    borderWidth: 1,
-                    borderStyle: "solid",
-                    borderColor: token().colorBorder,
-                    borderRadius: token().borderRadiusSM,
-                  }}
-                />
-              </View>
-            </If>
-
-            <If when={format() === "rgb"}>
-              <View style={{ flex: 1, flexDirection: "row", gap: 4 }}>
-                {(["r", "g", "b"] as const).map((ch) => (
-                  <BaseInput
-                    value={String(rgbNow()[ch])}
-                    onChange={(e) => {
-                      const n = clamp(parseInt(e.value, 10) || 0, 0, 255);
-                      const nextRgb = { ...rgbNow(), [ch]: n, a: props.disabledAlpha ? 1 : alpha() };
-                      const c = new AggregationColor(nextRgb);
-                      syncFromColor(c);
-                      emitColor(c, true);
-                    }}
-                    style={{
-                      flex: 1,
-                      height: 26,
-                      paddingHorizontal: 4,
-                      fontSize: 11,
-                      textAlign: "center",
-                      color: token().colorText,
-                      backgroundColor: token().colorBgContainer,
-                      borderWidth: 1,
-                      borderStyle: "solid",
-                      borderColor: token().colorBorder,
-                      borderRadius: token().borderRadiusSM,
-                    }}
-                  />
-                ))}
-              </View>
-            </If>
-
-            <If when={format() === "hsb"}>
-              <View style={{ flex: 1, flexDirection: "row", gap: 4 }}>
-                <BaseInput
-                  value={String(Math.round(hue()))}
-                  onChange={(e) => applyHsvChange(parseInt(e.value, 10) || 0, sat(), bri(), alpha(), true)}
-                  style={{
-                    flex: 1,
-                    height: 26,
-                    paddingHorizontal: 4,
-                    fontSize: 11,
-                    textAlign: "center",
-                    color: token().colorText,
-                    backgroundColor: token().colorBgContainer,
-                    borderWidth: 1,
-                    borderStyle: "solid",
-                    borderColor: token().colorBorder,
-                    borderRadius: token().borderRadiusSM,
-                  }}
-                />
-                <BaseInput
-                  value={String(Math.round(sat() * 100))}
-                  onChange={(e) => applyHsvChange(hue(), (parseInt(e.value, 10) || 0) / 100, bri(), alpha(), true)}
-                  style={{
-                    flex: 1,
-                    height: 26,
-                    paddingHorizontal: 4,
-                    fontSize: 11,
-                    textAlign: "center",
-                    color: token().colorText,
-                    backgroundColor: token().colorBgContainer,
-                    borderWidth: 1,
-                    borderStyle: "solid",
-                    borderColor: token().colorBorder,
-                    borderRadius: token().borderRadiusSM,
-                  }}
-                />
-                <BaseInput
-                  value={String(Math.round(bri() * 100))}
-                  onChange={(e) => applyHsvChange(hue(), sat(), (parseInt(e.value, 10) || 0) / 100, alpha(), true)}
-                  style={{
-                    flex: 1,
-                    height: 26,
-                    paddingHorizontal: 4,
-                    fontSize: 11,
-                    textAlign: "center",
-                    color: token().colorText,
-                    backgroundColor: token().colorBgContainer,
-                    borderWidth: 1,
-                    borderStyle: "solid",
-                    borderColor: token().colorBorder,
-                    borderRadius: token().borderRadiusSM,
-                  }}
-                />
-              </View>
-            </If>
-
-            <If when={!props.disabledAlpha}>
-              <BaseInput
-                value={String(Math.round(alpha() * 100))}
-                onChange={(e) => applyHsvChange(hue(), sat(), bri(), (parseInt(e.value, 10) || 0) / 100, true)}
-                style={{
-                  width: 38,
-                  height: 26,
-                  paddingHorizontal: 4,
-                  fontSize: 11,
-                  textAlign: "center",
-                  color: token().colorText,
-                  backgroundColor: token().colorBgContainer,
-                  borderWidth: 1,
-                  borderStyle: "solid",
-                  borderColor: token().colorBorder,
-                  borderRadius: token().borderRadiusSM,
-                }}
-              />
-            </If>
-          </View>
-
-          {/* Presets */}
           <If when={props.presets && props.presets.length > 0}>
-            <View
-              style={{
-                borderTopWidth: 1,
-                borderTopColor: token().colorSplit,
-                paddingTop: 8,
-                gap: 6,
+            <ColorPresets
+              presets={() => props.presets ?? []}
+              activeColor={activeColor}
+              isExpanded={presetExpanded}
+              onToggle={togglePreset}
+              onPickColor={(next) => {
+                syncFromColor(next);
+                if (next.isGradient()) {
+                  activeMode.set("gradient");
+                  stops.set(next.getColors());
+                } else {
+                  activeMode.set("single");
+                }
+                emitColor(next, true);
               }}
-            >
-              <Each of={props.presets ?? []} key={(p, i) => String(p.key ?? i)}>
-                {(preset, pIdx) => {
-                  const pKey = () => String(preset().key ?? pIdx());
-                  const expanded = () => presetExpanded(pKey(), preset().defaultOpen ?? true);
-                  return (
-                    <View style={{ gap: 6 }}>
-                      <View
-                        onPress={() => togglePreset(pKey(), preset().defaultOpen ?? true)}
-                        style={{ flexDirection: "row", alignItems: "center", gap: 4, cursor: "pointer" }}
-                      >
-                        <Icon
-                          name="down"
-                          size={10}
-                          color={token().colorTextSecondary}
-                          rotate={expanded() ? 0 : -90}
-                        />
-                        {renderNode(preset().label, { fontSize: token().fontSizeSM, color: token().colorTextSecondary })}
-                      </View>
-                      <If when={expanded()}>
-                        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                          <Each of={preset().colors} key="index">
-                            {(colItem) => {
-                              const c = () => toAggregationColor(colItem());
-                              const isActive = () => c().toCssString() === activeColor().toCssString();
-                              return (
-                                <Button
-                                  onPress={() => {
-                                    const next = c();
-                                    syncFromColor(next);
-                                    if (next.isGradient()) {
-                                      activeMode.set("gradient");
-                                      stops.set(next.getColors());
-                                    } else {
-                                      activeMode.set("single");
-                                    }
-                                    emitColor(next, true);
-                                  }}
-                                  style={{
-                                    width: 18,
-                                    height: 18,
-                                    borderRadius: token().borderRadiusSM,
-                                    backgroundColor: c().isGradient() ? (c().getColors()[0]?.color ?? "#1677ff") : c().toCssString(),
-                                    borderWidth: isActive() ? 2 : 1,
-                                    borderStyle: "solid",
-                                    borderColor: isActive() ? token().colorPrimary : token().colorBorderSecondary,
-                                    cursor: "pointer",
-                                  }}
-                                />
-                              );
-                            }}
-                          </Each>
-                        </View>
-                      </If>
-                    </View>
-                  );
-                }}
-              </Each>
-            </View>
+            />
           </If>
         </View>
       </PopupOverlay>

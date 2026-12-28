@@ -1,23 +1,24 @@
-import { cleanup, computed, context, effect, signal, View, windowSize } from "nsh";
-import type { JSX, StyleProp, ViewStyle } from "nsh";
+import { cleanup, computed, context, effect, signal, untracked, View, windowSize } from "nsh";
+import type { JSX, ViewRef } from "nsh";
 import { useMergedState } from "../_hooks";
 import { genUid, isEmptyNode, renderNode } from "../_utils/render";
-import { BREAKPOINT_MAP, type Breakpoint } from "../_utils/responsive";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles, parseSize } from "../_utils/style";
 import { useToken } from "../../theme";
-import { Icon } from "../icon";
+import { BarsIcon, LeftIcon, RightIcon } from "../_icons";
+import type { SiderBreakpoint, SiderTheme, LayoutContextValue, LayoutSiderContextValue, BasicLayoutProps, LayoutProps, LayoutSiderProps } from "./types";
 
-export type CollapseType = "clickTrigger" | "responsive";
-export type SiderTheme = "light" | "dark";
-export type SiderSemanticName = "root" | "body";
+export type { SiderBreakpoint, CollapseType, SiderTheme, SiderSemanticName, LayoutContextValue, LayoutSiderContextValue, BasicLayoutProps, LayoutProps, LayoutSiderSemanticClassNames, LayoutSiderSemanticStyles, LayoutSiderClassNamesType, LayoutSiderStylesType, LayoutSiderProps } from "./types";
 
-export interface LayoutContextValue {
-  siderHook: {
-    addSider: (id: string) => void;
-    removeSider: (id: string) => void;
-  };
-}
+const SIDER_BREAKPOINT_MAP: Record<SiderBreakpoint, number> = {
+  xs: 480,
+  sm: 576,
+  md: 768,
+  lg: 992,
+  xl: 1200,
+  xxl: 1600,
+  xxxl: 1920,
+};
 
 export const LayoutContext = context<LayoutContextValue>({
   siderHook: {
@@ -26,62 +27,12 @@ export const LayoutContext = context<LayoutContextValue>({
   },
 });
 
-export interface LayoutSiderContextValue {
-  siderCollapsed: () => boolean;
-}
-
 export const LayoutSiderContext = context<LayoutSiderContextValue>({
   siderCollapsed: () => false,
 });
 
 export function useLayoutSider(): LayoutSiderContextValue {
   return LayoutSiderContext();
-}
-
-export interface BasicLayoutProps {
-  hasSider?: boolean;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  testID?: string;
-  children?: JSX.Element;
-}
-
-export type LayoutProps = BasicLayoutProps;
-
-export interface LayoutSiderSemanticClassNames {
-  root?: string;
-  body?: string;
-}
-
-export interface LayoutSiderSemanticStyles {
-  root?: StyleProp<ViewStyle>;
-  body?: StyleProp<ViewStyle>;
-}
-
-export type LayoutSiderClassNamesType = SemanticClassNamesType<LayoutSiderProps, SiderSemanticName>;
-export type LayoutSiderStylesType = SemanticStylesType<LayoutSiderProps, SiderSemanticName, ViewStyle>;
-
-export interface LayoutSiderProps {
-  collapsible?: boolean;
-  collapsed?: boolean;
-  defaultCollapsed?: boolean;
-  onCollapse?: (collapsed: boolean, type: CollapseType) => void;
-  reverseArrow?: boolean;
-  zeroWidthTriggerStyle?: StyleProp<ViewStyle>;
-  trigger?: JSX.Element | null;
-  width?: number | string;
-  collapsedWidth?: number | string;
-  breakpoint?: Breakpoint;
-  onBreakpoint?: (broken: boolean) => void;
-  theme?: SiderTheme;
-  classes?: LayoutSiderClassNamesType;
-  styles?: LayoutSiderStylesType;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  testID?: string;
-  children?: JSX.Element;
 }
 
 function LayoutComponent(props: LayoutProps): JSX.Element {
@@ -193,6 +144,7 @@ export function LayoutSider(props: LayoutSiderProps): JSX.Element {
   const { token } = useToken();
   const layoutCtx = LayoutContext();
   const siderId = genUid("sider");
+  let siderRef: ViewRef | null = null;
 
   layoutCtx.siderHook.addSider(siderId);
   cleanup(() => layoutCtx.siderHook.removeSider(siderId));
@@ -202,16 +154,31 @@ export function LayoutSider(props: LayoutSiderProps): JSX.Element {
     defaultValue: () => props.defaultCollapsed,
   });
 
+  const scheduleLayoutAnim = () => {
+    if (token().motion === false) return;
+    siderRef?.animateLayout({
+      type: "bezier",
+      bezier: [0.2, 0, 0, 1],
+      duration: 200,
+    });
+  };
+
+  const broken = signal(false);
   let prevBelow: boolean | undefined;
   effect(() => {
     const bp = props.breakpoint;
-    if (!bp) return;
-    const minW = BREAKPOINT_MAP[bp];
+    if (!bp) {
+      broken.set(false);
+      return;
+    }
+    const minW = SIDER_BREAKPOINT_MAP[bp];
     const isBelow = windowSize().width < minW;
     if (prevBelow === undefined || isBelow !== prevBelow) {
       prevBelow = isBelow;
+      broken.set(isBelow);
       props.onBreakpoint?.(isBelow);
-      if (collapsed() !== isBelow) {
+      if (untracked(collapsed) !== isBelow) {
+        scheduleLayoutAnim();
         setCollapsed(isBelow);
         props.onCollapse?.(isBelow, "responsive");
       }
@@ -219,6 +186,7 @@ export function LayoutSider(props: LayoutSiderProps): JSX.Element {
   });
 
   const handleToggle = () => {
+    scheduleLayoutAnim();
     const next = !collapsed();
     setCollapsed(next);
     props.onCollapse?.(next, "clickTrigger");
@@ -236,8 +204,24 @@ export function LayoutSider(props: LayoutSiderProps): JSX.Element {
     return parseSize(w, 200) ?? 200;
   });
 
-  const isZeroWidth = computed(() => collapsed() && Number(props.collapsedWidth ?? 80) === 0);
-  const showTrigger = computed(() => Boolean(props.collapsible) && props.trigger !== null);
+  let prevWidth: number | `${number}%` | undefined;
+  effect(() => {
+    const w = widthValue();
+    if (prevWidth !== undefined && w !== prevWidth) {
+      scheduleLayoutAnim();
+    }
+    prevWidth = w;
+  });
+
+  const hasZeroCollapsedWidth = computed(
+    () => parseFloat(String(parseSize(props.collapsedWidth ?? 80, 80) ?? 80)) === 0,
+  );
+  const showBottomTrigger = computed(
+    () => Boolean(props.collapsible) && props.trigger !== null && !hasZeroCollapsedWidth(),
+  );
+  const showZeroTrigger = computed(
+    () => hasZeroCollapsedWidth() && props.trigger !== null && (Boolean(props.collapsible) || broken() || collapsed()),
+  );
 
   const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
 
@@ -247,16 +231,22 @@ export function LayoutSider(props: LayoutSiderProps): JSX.Element {
 
   const renderDefaultTriggerIcon = () => {
     const isLeft = collapsed() ? Boolean(props.reverseArrow) : !props.reverseArrow;
-    return <Icon name={isLeft ? "left" : "right"} size={14} color={fgColor()} />;
+    return isLeft
+      ? <LeftIcon size={14} color={fgColor()} />
+      : <RightIcon size={14} color={fgColor()} />;
   };
 
   const ctxValue: LayoutSiderContextValue = {
     siderCollapsed: collapsed,
+    inSider: true,
   };
 
   return (
     <LayoutSiderContext.Provider value={ctxValue}>
       <View
+        ref={(el) => {
+          siderRef = el;
+        }}
         class={cx(props.rootClass, props.class, sem().classes.root)}
         testID={props.testID}
         style={mergeStyles(
@@ -268,9 +258,10 @@ export function LayoutSider(props: LayoutSiderProps): JSX.Element {
             backgroundColor: bgColor(),
             flexDirection: "column",
             flexShrink: 0,
+            zIndex: showZeroTrigger() ? 10 : undefined,
             transitionProperty: "all",
             transitionDuration: 200,
-            transitionTimingFunction: "ease-in-out",
+            transitionTimingFunction: "cubic-bezier(0.2, 0, 0, 1)",
           },
           sem().styles.root,
           props.style,
@@ -289,7 +280,7 @@ export function LayoutSider(props: LayoutSiderProps): JSX.Element {
         >
           {renderNode(props.children, { color: fgColor(), fontSize: token().fontSize })}
         </View>
-        <If when={showTrigger() && !isZeroWidth()}>
+        <If when={showBottomTrigger()}>
           <View
             role="button"
             onPress={handleToggle}
@@ -310,7 +301,7 @@ export function LayoutSider(props: LayoutSiderProps): JSX.Element {
             {!isEmptyNode(props.trigger) ? renderNode(props.trigger, { color: fgColor() }) : renderDefaultTriggerIcon()}
           </View>
         </If>
-        <If when={showTrigger() && isZeroWidth()}>
+        <If when={showZeroTrigger()}>
           <View
             role="button"
             onPress={handleToggle}
@@ -318,23 +309,32 @@ export function LayoutSider(props: LayoutSiderProps): JSX.Element {
               {
                 position: "absolute",
                 top: 64,
-                right: -36,
-                width: 36,
-                height: 42,
+                end: -40,
+                width: 40,
+                height: 40,
                 backgroundColor: bgColor(),
-                borderTopRightRadius: token().borderRadius,
-                borderBottomRightRadius: token().borderRadius,
+                borderTopWidth: isLight() ? token().lineWidth : 0,
+                borderBottomWidth: isLight() ? token().lineWidth : 0,
+                borderEndWidth: isLight() ? token().lineWidth : 0,
+                borderColor: isLight() ? token().colorBorderSecondary : "transparent",
+                borderTopEndRadius: token().borderRadiusLG,
+                borderBottomEndRadius: token().borderRadiusLG,
                 alignItems: "center",
                 justifyContent: "center",
                 cursor: "pointer",
                 zIndex: 10,
+                transitionProperty: "background-color",
+                transitionDuration: 300,
               },
               props.zeroWidthTriggerStyle,
             )}
+            hoverStyle={{
+              backgroundColor: isLight() ? token().colorFillTertiary : "#002140",
+            }}
           >
             {!isEmptyNode(props.trigger)
               ? renderNode(props.trigger, { color: fgColor() })
-              : <Icon name="bars" size={16} color={fgColor()} />}
+              : <BarsIcon size={18} color={fgColor()} />}
           </View>
         </If>
       </View>

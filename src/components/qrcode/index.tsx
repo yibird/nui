@@ -1,48 +1,15 @@
-import { Canvas, Image, Text, View } from "nsh";
-import type { JSX, StyleProp, ViewStyle } from "nsh";
+import { Canvas, computed, Image, Text, View } from "nsh";
+import type { JSX } from "nsh";
 import { generateQRMatrix, type QRErrorLevel } from "../_utils/qrcode";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
-import type { Locale } from "../../locale";
 import { useLocale } from "../config-provider";
-import { Icon } from "../icon";
+import { CheckCircleFilledIcon, LoadingIcon, ReloadIcon } from "../_icons";
 import { useToken } from "../../theme";
+import type { QRStatus, QRCodeProps } from "./types";
 
-export type QRStatus = "active" | "expired" | "loading" | "scanned";
-export type QRCodeSemanticName = "root" | "cover";
-
-export interface StatusRenderInfo {
-  status: Exclude<QRStatus, "active">;
-  locale: Locale["QRCode"];
-  onRefresh?: () => void;
-}
-
-export interface QRCodeProps {
-  value: string;
-  type?: "canvas" | "svg";
-  icon?: string;
-  iconSize?: number | { width: number; height: number };
-  size?: number;
-  color?: string;
-  bgColor?: string;
-  bordered?: boolean;
-  errorLevel?: QRErrorLevel;
-  status?: QRStatus;
-  statusRender?: (info: StatusRenderInfo) => JSX.Element;
-  onRefresh?: () => void;
-  marginSize?: number;
-  boostLevel?: boolean;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<QRCodeProps, QRCodeSemanticName>;
-  styles?: SemanticStylesType<QRCodeProps, QRCodeSemanticName>;
-}
-
-export interface QRCodeRef {
-  nativeElement?: unknown;
-}
+export type { QRStatus, QRCodeSemanticName, StatusRenderInfo, QRCodeProps, QRCodeRef } from "./types";
 
 function buildQRSvgUri(
   matrix: boolean[][],
@@ -70,23 +37,28 @@ export function QRCode(props: QRCodeProps): JSX.Element {
   const { token } = useToken();
   const locale = useLocale();
 
-  const semantic = () => resolveSemantic(props, props.classes, props.styles);
+  const semantic = computed(() => resolveSemantic(props, props.classes, props.styles));
   const qrSize = () => props.size ?? 160;
-  const pad = 12;
-  const innerSize = () => Math.max(40, qrSize() - pad * 2);
+  const bordered = () => props.bordered !== false;
+  const pad = () => (bordered() ? 12 : 0);
+  const innerSize = () => Math.max(40, qrSize() - pad() * 2 - (bordered() ? 2 : 0));
   const fgColor = () => props.color ?? (token().isDark ? "#ffffff" : "#000000");
   const bgColor = () => props.bgColor ?? "transparent";
   const marginModules = () => Math.max(0, props.marginSize ?? 0);
-  const effectiveLevel = (): QRErrorLevel => {
+  const effectiveLevel = computed<QRErrorLevel>(() => {
     const raw = props.errorLevel ?? "M";
     if (props.icon && props.boostLevel !== false && (raw === "L" || raw === "M")) {
       return "H";
     }
     return raw;
-  };
-  const matrix = () => generateQRMatrix(props.value, effectiveLevel());
+  });
+  const matrix = computed(() => generateQRMatrix(props.value, effectiveLevel()));
+  const svgUri = computed(() =>
+    props.type === "svg"
+      ? buildQRSvgUri(matrix(), innerSize(), fgColor(), bgColor(), marginModules())
+      : "",
+  );
   const status = (): QRStatus => props.status ?? "active";
-  const bordered = () => props.bordered !== false;
 
   const iconDims = () => {
     const s = props.iconSize;
@@ -95,7 +67,7 @@ export function QRCode(props: QRCodeProps): JSX.Element {
     return { width: 40, height: 40 };
   };
 
-  const coverBg = () => (token().isDark ? "rgba(20, 20, 20, 0.92)" : "rgba(255, 255, 255, 0.96)");
+  const coverBg = () => (token().isDark ? "rgba(20, 20, 20, 0.96)" : "rgba(255, 255, 255, 0.96)");
 
   const renderStatusOverlay = (): JSX.Element => {
     const st = status();
@@ -110,12 +82,12 @@ export function QRCode(props: QRCodeProps): JSX.Element {
       );
     }
     if (st === "loading") {
-      return <Icon name="loading" size={28} color={token().colorPrimary} spin />;
+      return <LoadingIcon size={28} color={token().colorPrimary} spin />;
     }
     if (st === "scanned") {
       return (
         <View style={{ alignItems: "center", gap: 6 }}>
-          <Icon name="check-circle-filled" size={22} color={token().colorSuccess} />
+          <CheckCircleFilledIcon size={22} color={token().colorSuccess} />
           <Text style={{ fontSize: token().fontSizeSM, color: token().colorText, fontWeight: "500" }}>
             {locale().QRCode.scanned}
           </Text>
@@ -142,14 +114,14 @@ export function QRCode(props: QRCodeProps): JSX.Element {
             style={{
               flexDirection: "row",
               alignItems: "center",
-              gap: 4,
-              paddingHorizontal: 8,
-              paddingVertical: 3,
+              height: token().controlHeight,
+              gap: 8,
+              paddingHorizontal: 15,
               borderRadius: token().borderRadiusSM,
               cursor: "pointer",
             }}
           >
-            <Icon name="reload" size={14} color={token().colorPrimary} />
+            <ReloadIcon size={14} color={token().colorPrimary} />
             <Text style={{ fontSize: token().fontSize, color: token().colorPrimary }}>
               {locale().QRCode.refresh}
             </Text>
@@ -167,11 +139,11 @@ export function QRCode(props: QRCodeProps): JSX.Element {
           position: "relative",
           width: qrSize(),
           height: qrSize(),
-          padding: pad,
+          padding: pad(),
           alignItems: "center",
           justifyContent: "center",
           overflow: "hidden",
-          borderRadius: token().borderRadiusLG,
+          borderRadius: bordered() ? token().borderRadiusLG : 0,
           backgroundColor: bgColor() === "transparent" ? token().colorBgContainer : bgColor(),
           borderWidth: bordered() ? 1 : 0,
           borderColor: bordered() ? token().colorSplit : "transparent",
@@ -217,7 +189,7 @@ export function QRCode(props: QRCodeProps): JSX.Element {
         }
       >
         <Image
-          src={buildQRSvgUri(matrix(), innerSize(), fgColor(), bgColor(), marginModules())}
+          src={svgUri()}
           style={{ width: innerSize(), height: innerSize(), objectFit: "contain" }}
         />
       </If>

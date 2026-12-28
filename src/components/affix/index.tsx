@@ -1,32 +1,9 @@
 import { signal, View } from "nsh";
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { cx, mergeStyles } from "../_utils/style";
+import type { AffixProps } from "./types";
 
-export interface AffixEmits {
-  change: (affixed: boolean) => void;
-}
-
-export interface AffixEmitsProps {
-  onChange?: (affixed: boolean) => void;
-}
-
-export interface AffixProps extends AffixEmitsProps {
-  /** Triggered when the specified offset is reached from the top of the scroll viewport */
-  offsetTop?: number;
-  /** Triggered when the specified offset is reached from the bottom of the scroll viewport */
-  offsetBottom?: number;
-  /** Accepted for antdv-next API parity; NSH sticky positioning binds to the nearest scroll viewport */
-  target?: () => unknown;
-  prefixCls?: string;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  children?: JSX.Element;
-}
-
-export interface AffixRef {
-  updatePosition: () => void;
-}
+export type { AffixEmits, AffixEmitsProps, AffixProps, AffixRef } from "./types";
 
 export function Affix(props: AffixProps): JSX.Element {
   const affixed = signal(false);

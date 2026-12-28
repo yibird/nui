@@ -1,64 +1,13 @@
-import { Animated, Canvas, cleanup, createAnimatedValue, Easing, effect, Overlay, signal, View } from "nsh";
-import type { JSX, StyleProp, TextStyle, ViewStyle } from "nsh";
+import { Animated, Canvas, cleanup, computed, createAnimatedValue, effect, Overlay, signal, View } from "nsh";
+import type { JSX, StyleProp, TextStyle } from "nsh";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { clamp, cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
-import { normalizeSize, type SizeType } from "../config-provider";
+import { normalizeSize } from "../config-provider";
+import type { SpinSemanticClassNames, SpinSemanticStyles, SpinProps } from "./types";
 
-export interface SpinSemanticClassNames {
-  root?: string;
-  section?: string;
-  indicator?: string;
-  description?: string;
-  container?: string;
-  /** @deprecated Please use `description` instead */
-  tip?: string;
-  /** @deprecated Please use `root` instead */
-  mask?: string;
-}
-
-export interface SpinSemanticStyles {
-  root?: StyleProp<ViewStyle>;
-  section?: StyleProp<ViewStyle>;
-  indicator?: StyleProp<ViewStyle>;
-  description?: StyleProp<TextStyle>;
-  container?: StyleProp<ViewStyle>;
-  /** @deprecated Please use `description` instead */
-  tip?: StyleProp<TextStyle>;
-  /** @deprecated Please use `root` instead */
-  mask?: StyleProp<ViewStyle>;
-}
-
-export type SpinClassNamesType = SemanticClassNamesType<SpinProps, keyof SpinSemanticClassNames>;
-export type SpinStylesType = SpinSemanticStyles | ((info: { props: SpinProps }) => SpinSemanticStyles);
-
-export interface SpinProps {
-  /** Whether Spin is spinning */
-  spinning?: boolean;
-  /** Size of Spin */
-  size?: SizeType | "default";
-  /** @deprecated Please use `description` instead */
-  tip?: JSX.Element;
-  /** Customize description content */
-  description?: JSX.Element;
-  /** Specifies a delay in milliseconds for loading state */
-  delay?: number;
-  /** @deprecated Please use `classes.root` instead */
-  wrapperClassName?: string;
-  /** Custom spinning indicator */
-  indicator?: JSX.Element;
-  /** Display a full-screen backdrop with the Spin component */
-  fullscreen?: boolean;
-  /** Progress percentage (0-100) or `"auto"` for a Canvas progress ring */
-  percent?: number | "auto";
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SpinClassNamesType;
-  styles?: SpinStylesType;
-  children?: JSX.Element;
-}
+export type { SpinSemanticClassNames, SpinSemanticStyles, SpinClassNamesType, SpinStylesType, SpinProps } from "./types";
 
 const defaultIndicatorSignal = signal<JSX.Element | undefined>(undefined);
 
@@ -196,10 +145,10 @@ function PercentRingIndicator(props: { size: number; percent: number; color: str
 
 function SpinComponent(props: SpinProps): JSX.Element {
   const { token } = useToken();
-  const sem = (): { classes: SpinSemanticClassNames; styles: SpinSemanticStyles } => ({
+  const sem = computed((): { classes: SpinSemanticClassNames; styles: SpinSemanticStyles } => ({
     classes: resolveSemantic(props, props.classes).classes,
     styles: typeof props.styles === "function" ? props.styles({ props }) : (props.styles ?? {}),
-  });
+  }));
 
   const rawSpinning = () => (props.spinning === undefined ? true : Boolean(props.spinning));
   const shouldSpin = signal(props.delay && props.delay > 0 ? false : rawSpinning());
@@ -286,7 +235,7 @@ function SpinComponent(props: SpinProps): JSX.Element {
           {
             alignItems: "center",
             justifyContent: "center",
-            gap: token().marginXS,
+            gap: token().paddingSM,
           },
           sem().styles.section,
         )}
@@ -334,7 +283,7 @@ function SpinComponent(props: SpinProps): JSX.Element {
               left: 0,
               right: 0,
               bottom: 0,
-              zIndex: 1080,
+              zIndex: 1000,
             }}
           >
             <View
@@ -403,6 +352,8 @@ function SpinComponent(props: SpinProps): JSX.Element {
               {
                 opacity: shouldSpin() ? 0.5 : 1,
                 pointerEvents: shouldSpin() ? "none" : "auto",
+                transitionProperty: "opacity",
+                transitionDuration: 300,
               },
               sem().styles.container,
             )}

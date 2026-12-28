@@ -1,39 +1,17 @@
-import { Animated, createAnimatedValue, Easing, effect, signal, View } from "nsh";
-import type { JSX, StyleProp, TextStyle, ViewStyle } from "nsh";
+import { Animated, cleanup, computed, createAnimatedValue, effect, signal, View } from "nsh";
+import type { JSX } from "nsh";
 import { useMergedState } from "../_hooks";
+import { EASE_MATERIAL } from "../_utils/motion";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useConfig } from "../config-provider";
 import { useFormItemInputContext } from "../form/context";
-import { Icon } from "../icon";
+import { LoadingIcon } from "../_icons";
 import { useToken } from "../../theme";
+import type { SwitchCheckedValueType, SwitchProps } from "./types";
 
-export type SwitchSize = "default" | "small" | "medium" | "middle";
-export type SwitchCheckedValueType = boolean | string | number | object;
-export type SwitchSemanticName = "root" | "content" | "indicator";
-
-export interface SwitchProps {
-  size?: SwitchSize;
-  checked?: SwitchCheckedValueType;
-  defaultChecked?: SwitchCheckedValueType;
-  value?: SwitchCheckedValueType;
-  defaultValue?: SwitchCheckedValueType;
-  checkedValue?: SwitchCheckedValueType;
-  unCheckedValue?: SwitchCheckedValueType;
-  checkedChildren?: JSX.Element;
-  unCheckedChildren?: JSX.Element;
-  disabled?: boolean;
-  loading?: boolean;
-  autoFocus?: boolean;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<SwitchProps, SwitchSemanticName>;
-  styles?: SemanticStylesType<SwitchProps, SwitchSemanticName, ViewStyle & TextStyle>;
-  onChange?: (checked: SwitchCheckedValueType) => void;
-  onClick?: (checked: SwitchCheckedValueType) => void;
-}
+export type { SwitchSize, SwitchCheckedValueType, SwitchSemanticName, SwitchProps } from "./types";
 
 export function Switch(props: SwitchProps): JSX.Element {
   const { token } = useToken();
@@ -68,31 +46,45 @@ export function Switch(props: SwitchProps): JSX.Element {
 
   const isChecked = () => rawVal() === trueVal();
   const isSmall = () => props.size === "small";
-  const isDisabled = () => Boolean(props.disabled ?? props.loading ?? cfg.componentDisabled());
-  const sem = () => resolveSemantic(props, props.classes, props.styles);
+  const isDisabled = () => Boolean(props.loading || (props.disabled ?? cfg.componentDisabled()));
+  const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
 
-  const metrics = () =>
+  const metrics = computed(() =>
     isSmall()
-      ? { height: 16, minWidth: 28, handle: 12, pad: 2, fontSize: 11, innerPad: 5 }
-      : { height: 22, minWidth: 44, handle: 18, pad: 2, fontSize: 12, innerPad: 8 };
+      ? { height: 16, minWidth: 28, handle: 12, pad: 2, fontSize: 12, innerMin: 6, innerMax: 18 }
+      : { height: 22, minWidth: 44, handle: 18, pad: 2, fontSize: 12, innerMin: 9, innerMax: 24 },
+  );
 
   const thumbX = createAnimatedValue(isChecked() ? metrics().minWidth - metrics().handle - metrics().pad : metrics().pad);
-  let initialized = false;
+  let lastChecked: boolean | undefined;
+  let activeThumbAnim: { stop: () => void } | null = null;
+
+  cleanup(() => {
+    activeThumbAnim?.stop();
+    activeThumbAnim = null;
+  });
 
   effect(() => {
     const m = metrics();
+    const checked = isChecked();
     const w = trackWidth() > 0 ? trackWidth() : m.minWidth;
-    const targetX = isChecked() ? Math.max(m.pad, w - m.handle - m.pad) : m.pad;
-    if (!initialized) {
+    const targetX = checked ? Math.max(m.pad, w - m.handle - m.pad) : m.pad;
+    if (lastChecked === undefined || lastChecked === checked || token().motion === false) {
+      activeThumbAnim?.stop();
+      activeThumbAnim = null;
       thumbX.set(targetX);
-      initialized = true;
+      lastChecked = checked;
       return;
     }
-    Animated.timing(thumbX, {
+    lastChecked = checked;
+    activeThumbAnim?.stop();
+    const anim = Animated.timing(thumbX, {
       toValue: targetX,
       duration: 200,
-      easing: Easing.bezier(0.4, 0, 0.2, 1),
-    }).start();
+      easing: EASE_MATERIAL,
+    });
+    activeThumbAnim = anim;
+    anim.start();
   });
 
   const handlePress = () => {
@@ -135,8 +127,8 @@ export function Switch(props: SwitchProps): JSX.Element {
           borderRadius: metrics().height / 2,
           backgroundColor: trackBg(),
           opacity: isDisabled() ? 0.65 : 1,
-          paddingLeft: isChecked() ? metrics().innerPad : metrics().handle + metrics().pad * 2 + 2,
-          paddingRight: isChecked() ? metrics().handle + metrics().pad * 2 + 2 : metrics().innerPad,
+          paddingLeft: isChecked() ? metrics().innerMin : metrics().innerMax,
+          paddingRight: isChecked() ? metrics().innerMax : metrics().innerMin,
           justifyContent: "center",
           cursor: isDisabled() ? "not-allowed" : "pointer",
           transitionProperty: "all",
@@ -154,6 +146,8 @@ export function Switch(props: SwitchProps): JSX.Element {
             alignItems: "center",
             justifyContent: "center",
             minHeight: metrics().height - 4,
+            flexShrink: 0,
+            paddingHorizontal: 1,
           },
           sem().styles.content,
         )}
@@ -200,12 +194,7 @@ export function Switch(props: SwitchProps): JSX.Element {
         )}
       >
         <If when={props.loading}>
-          <Icon
-            name="loading"
-            spin
-            size={isSmall() ? 8 : 11}
-            color={isChecked() ? token().colorPrimary : token().colorTextTertiary}
-          />
+          <LoadingIcon spin size={isSmall() ? 9 : 14} color={isChecked() ? token().colorPrimary : token().colorTextSecondary} />
         </If>
       </View>
     </View>

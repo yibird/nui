@@ -1,73 +1,24 @@
-import { cleanup, context, Scroll, signal, View } from "nsh";
-import type { InputStyle, JSX, StyleProp, TextStyle, ViewRef, ViewStyle } from "nsh";
+import { cleanup, computed, context, Scroll, signal, View } from "nsh";
+import type { InputStyle, JSX, ViewRef, ViewStyle } from "nsh";
 import { Input as BaseInput } from "nsh/base";
 import { useMergedState } from "../_hooks";
-import { PopupOverlay, type AntdPlacement } from "../_internal";
+import { PopupOverlay } from "../_internal";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
-import { alphaColor, cx, mergeStyles } from "../_utils/style";
-import { normalizeSize, useConfig, type SizeType, type VariantType } from "../config-provider";
+import { resolveSemantic } from "../_utils/semantic";
+import { cx, mergeStyles } from "../_utils/style";
+import { normalizeSize, useConfig, type VariantType } from "../config-provider";
 import { useFormItemInputContext } from "../form/context";
-import { Icon } from "../icon";
+import { CloseCircleFilledIcon } from "../_icons";
 import { useToken } from "../../theme";
+import type { AutoCompleteOptionItem, AutoCompleteProps, AutoCompleteOptionProps } from "./types";
 
-export interface AutoCompleteOptionItem {
-  value: string;
-  label?: JSX.Element;
-  disabled?: boolean;
-  [key: string]: unknown;
-}
-
-export type AutoCompleteSemanticName = "root" | "prefix" | "input" | "placeholder" | "content" | "clear";
-
-export interface AutoCompleteProps {
-  options?: Array<AutoCompleteOptionItem | string>;
-  value?: string;
-  defaultValue?: string;
-  placeholder?: string;
-  allowClear?: boolean | { clearIcon?: JSX.Element };
-  backfill?: boolean;
-  disabled?: boolean;
-  readonly?: boolean;
-  readOnly?: boolean;
-  filterOption?: boolean | ((inputValue: string, option: AutoCompleteOptionItem) => boolean);
-  size?: SizeType;
-  variant?: VariantType;
-  bordered?: boolean;
-  status?: "" | "warning" | "error";
-  notFoundContent?: JSX.Element;
-  popupMatchSelectWidth?: boolean | number;
-  placement?: AntdPlacement;
-  open?: boolean;
-  defaultOpen?: boolean;
-  autoFocus?: boolean;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<AutoCompleteProps, AutoCompleteSemanticName>;
-  styles?: SemanticStylesType<AutoCompleteProps, AutoCompleteSemanticName, ViewStyle & TextStyle & InputStyle>;
-  children?: JSX.Element;
-  onChange?: (value: string) => void;
-  onSearch?: (value: string) => void;
-  onSelect?: (value: string, option: AutoCompleteOptionItem) => void;
-  onClear?: () => void;
-  onOpenChange?: (open: boolean) => void;
-  onFocus?: () => void;
-  onBlur?: () => void;
-}
+export type { AutoCompleteOptionItem, AutoCompleteSemanticName, AutoCompleteProps, AutoCompleteOptionProps } from "./types";
 
 interface AutoCompleteCollectionCtx {
   registerOption: (opt: AutoCompleteOptionItem) => () => void;
 }
 
 const AutoCompleteCollectionContext = context<AutoCompleteCollectionCtx | null>(null);
-
-export interface AutoCompleteOptionProps {
-  value: string;
-  label?: JSX.Element;
-  disabled?: boolean;
-  children?: JSX.Element;
-}
 
 export function AutoCompleteOption(props: AutoCompleteOptionProps): JSX.Element {
   const ctx = AutoCompleteCollectionContext();
@@ -132,7 +83,7 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
     const fs = formCtx.status();
     return fs === "error" || fs === "warning" ? fs : "";
   };
-  const sem = () => resolveSemantic(props, props.classes, props.styles);
+  const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
 
   const metrics = () => {
     const t = token();
@@ -201,7 +152,7 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
     const st = effectiveStatus();
     const disabled = isDisabled();
     const statusBorder = st === "error" ? t.colorError : st === "warning" ? t.colorWarning : undefined;
-    const statusOutline = st === "error" ? t.colorErrorOutline : st === "warning" ? t.colorWarningOutline : alphaColor(t.colorPrimary, 0.14);
+    const statusOutline = st === "error" ? t.colorErrorOutline : st === "warning" ? t.colorWarningOutline : t.controlOutline;
 
     if (v === "borderless") return { backgroundColor: "transparent", borderWidth: 0, borderRadius: 0 };
     if (v === "underlined") {
@@ -267,9 +218,9 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
             alignItems: "center",
             height: metrics().height,
             paddingHorizontal: metrics().paddingH,
-            gap: 6,
+            gap: 4,
             transitionProperty: "all",
-            transitionDuration: 150,
+            transitionDuration: 200,
           },
           boxStyle(),
           props.style,
@@ -338,7 +289,7 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
           >
             {typeof props.allowClear === "object" && props.allowClear?.clearIcon !== undefined
               ? renderNode(props.allowClear.clearIcon, { fontSize: 12, color: token().colorTextQuaternary })
-              : <Icon name="close-circle-filled" size={14} color={token().colorTextQuaternary} />}
+              : <CloseCircleFilledIcon size={12} color={token().colorTextQuaternary} />}
           </View>
         </If>
       </View>
@@ -347,6 +298,8 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
         open={shouldRenderPopup()}
         anchor={triggerRef()}
         placement={props.placement ?? "bottomLeft"}
+        motion="slide"
+        duration={200}
         onPressOutside={() => setOpen(false)}
         onCancel={() => setOpen(false)}
         style={{
@@ -354,8 +307,6 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
           minWidth: props.popupMatchSelectWidth === false ? 120 : undefined,
           backgroundColor: token().colorBgElevated,
           borderRadius: token().borderRadiusLG,
-          borderWidth: token().lineWidth,
-          borderColor: token().colorBorderSecondary,
           boxShadow: token().boxShadowSecondary,
           overflow: "hidden",
         }}
@@ -373,24 +324,32 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
               <Each of={filteredOptions()} key="index">
                 {(opt, idx) => {
                   const isActive = () => activeIdx() === idx();
+                  const isSelected = () => val() !== "" && opt().value === val();
                   return (
                     <View
                       role="option"
-                      accessibilityState={{ selected: isActive(), disabled: Boolean(opt().disabled) }}
+                      accessibilityState={{ selected: isSelected() || isActive(), disabled: Boolean(opt().disabled) }}
                       hoverStyle={!opt().disabled ? { backgroundColor: token().controlItemBgHover } : undefined}
                       onPress={() => selectOption(opt())}
                       style={{
-                        minHeight: 32,
+                        minHeight: token().controlHeight,
                         paddingHorizontal: 12,
                         paddingVertical: 5,
                         justifyContent: "center",
                         borderRadius: token().borderRadiusSM,
-                        backgroundColor: isActive() ? token().controlItemBgHover : "transparent",
+                        backgroundColor: isSelected()
+                          ? token().controlItemBgActive
+                          : isActive()
+                            ? token().controlItemBgHover
+                            : "transparent",
                         cursor: opt().disabled ? "not-allowed" : "pointer",
+                        transitionProperty: "background-color",
+                        transitionDuration: 200,
                       }}
                     >
                       {renderNode(opt().label ?? opt().value, {
                         fontSize: token().fontSize,
+                        fontWeight: isSelected() ? "600" : "400",
                         color: opt().disabled ? token().colorTextDisabled : token().colorText,
                       })}
                     </View>

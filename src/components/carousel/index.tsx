@@ -1,49 +1,14 @@
-import { Animated, cleanup, computed, createAnimatedValue, Easing, effect, signal, View } from "nsh";
-import type { JSX, StyleProp, ViewStyle } from "nsh";
+import { Animated, cleanup, computed, createAnimatedValue, effect, signal, untracked, View } from "nsh";
+import type { JSX, ViewStyle } from "nsh";
 import { Button } from "nsh/base";
+import { EASE_OUT } from "../_utils/motion";
 import { clamp, cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { useLocale } from "../config-provider";
-import { Icon } from "../icon";
+import { DownIcon, LeftIcon, RightIcon, UpIcon } from "../_icons";
+import type { CarouselEffect, DotPlacement, CarouselRef, CarouselProps } from "./types";
 
-export type CarouselEffect = "scrollx" | "fade";
-export type DotPlacement = "top" | "bottom" | "start" | "end";
-
-export interface CarouselRef {
-  goTo: (slide: number, dontAnimate?: boolean) => void;
-  next: () => void;
-  prev: () => void;
-  autoPlay: (playType?: "update" | "leave" | "blur") => void;
-}
-
-export interface CarouselProps {
-  autoplay?: boolean | { dotDuration?: boolean };
-  autoplaySpeed?: number;
-  dotPlacement?: DotPlacement;
-  /** @deprecated Please use `dotPlacement` instead */
-  dotPosition?: DotPlacement | "left" | "right";
-  dots?: boolean | { class?: string };
-  arrows?: boolean;
-  prevArrow?: JSX.Element;
-  nextArrow?: JSX.Element;
-  effect?: CarouselEffect;
-  infinite?: boolean;
-  initialSlide?: number;
-  speed?: number;
-  slickGoTo?: number;
-  waitForAnimate?: boolean;
-  beforeChange?: (current: number, next: number) => void;
-  afterChange?: (current: number) => void;
-  onSwipe?: (direction: string) => void;
-  onInit?: () => void;
-  onReInit?: () => void;
-  onEdge?: (direction: string) => void;
-  ref?: CarouselRef | ((api: CarouselRef) => void);
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  children?: JSX.Element;
-}
+export type { CarouselEffect, DotPlacement, CarouselRef, CarouselProps } from "./types";
 
 function flattenSlides(node: JSX.Element): JSX.Element[] {
   if (node === null || node === undefined || node === false || node === true) return [];
@@ -113,7 +78,7 @@ export function Carousel(props: CarouselProps): JSX.Element {
 
   const restartDotProgress = () => {
     dotAnimHandle?.stop();
-    if (!isAutoplay() || !showDotDuration() || hovered()) {
+    if (!isAutoplay() || !showDotDuration() || hovered() || token().motion === false) {
       dotProgress.set(0);
       return;
     }
@@ -121,7 +86,7 @@ export function Carousel(props: CarouselProps): JSX.Element {
     const anim = Animated.timing(dotProgress, {
       toValue: 1,
       duration: autoplaySpeed(),
-      easing: "linear",
+      easing: EASE_OUT,
     });
     dotAnimHandle = anim;
     anim.start();
@@ -148,25 +113,24 @@ export function Carousel(props: CarouselProps): JSX.Element {
     current.set(nextIdx);
     restartDotProgress();
 
-    const ease = Easing.bezier(0.215, 0.61, 0.355, 1);
-
+    const skipAnim = dontAnimate || token().motion === false;
     if (effectMode() === "fade") {
       const anims: ReturnType<typeof Animated.timing>[] = [];
       for (let i = 0; i < count; i++) {
         const a = getFadeAnim(i);
-        if (dontAnimate) {
+        if (skipAnim) {
           a.set(i === nextIdx ? 1 : 0);
         } else {
           anims.push(
             Animated.timing(a, {
               toValue: i === nextIdx ? 1 : 0,
               duration: speed(),
-              easing: ease,
+              easing: EASE_OUT,
             }),
           );
         }
       }
-      if (dontAnimate || anims.length === 0) {
+      if (skipAnim || anims.length === 0) {
         props.afterChange?.(nextIdx);
       } else {
         isAnimating.set(true);
@@ -179,7 +143,7 @@ export function Carousel(props: CarouselProps): JSX.Element {
     }
 
     const targetX = -nextIdx * containerWidth();
-    if (dontAnimate || containerWidth() <= 0) {
+    if (skipAnim || containerWidth() <= 0) {
       translateX.set(targetX);
       props.afterChange?.(nextIdx);
     } else {
@@ -187,7 +151,7 @@ export function Carousel(props: CarouselProps): JSX.Element {
       Animated.timing(translateX, {
         toValue: targetX,
         duration: speed(),
-        easing: ease,
+        easing: EASE_OUT,
       }).start(() => {
         isAnimating.set(false);
         props.afterChange?.(nextIdx);
@@ -205,11 +169,11 @@ export function Carousel(props: CarouselProps): JSX.Element {
     goTo(current() - 1);
   };
 
-  // Sync scrollx offset when container width updates
+  // Sync scrollx offset only when container width changes (don't snap active slide animation)
   effect(() => {
     const w = containerWidth();
-    if (effectMode() === "scrollx" && w > 0) {
-      translateX.set(-current() * w);
+    if (effectMode() === "scrollx" && w > 0 && !untracked(() => isAnimating())) {
+      translateX.set(-untracked(() => current()) * w);
     }
   });
 
@@ -264,21 +228,44 @@ export function Carousel(props: CarouselProps): JSX.Element {
     dotAnimHandle?.stop();
   });
 
-  const arrowBtnStyle = (side: "left" | "right"): ViewStyle => ({
-    position: "absolute",
-    top: "50%",
-    marginTop: -14,
-    left: side === "left" ? 12 : undefined,
-    right: side === "right" ? 12 : undefined,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(0,0,0,0.28)",
-    zIndex: 3,
-    cursor: "pointer",
-  });
+  const arrowBtnStyle = (side: "left" | "right"): ViewStyle => {
+    if (isVerticalDots()) {
+      return {
+        position: "absolute",
+        left: "50%",
+        marginLeft: -8,
+        top: side === "left" ? 8 : undefined,
+        bottom: side === "right" ? 8 : undefined,
+        width: 16,
+        height: 16,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: "transparent",
+        opacity: 0.4,
+        zIndex: 3,
+        cursor: "pointer",
+        transitionProperty: "opacity",
+        transitionDuration: 300,
+      };
+    }
+    return {
+      position: "absolute",
+      top: "50%",
+      marginTop: -8,
+      left: side === "left" ? 8 : undefined,
+      right: side === "right" ? 8 : undefined,
+      width: 16,
+      height: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: "transparent",
+      opacity: 0.4,
+      zIndex: 3,
+      cursor: "pointer",
+      transitionProperty: "opacity",
+      transitionDuration: 300,
+    };
+  };
 
   const dotsContainerStyle = computed<ViewStyle>(() => {
     const p = placement();
@@ -291,7 +278,7 @@ export function Carousel(props: CarouselProps): JSX.Element {
         flexDirection: "row",
         justifyContent: "center",
         alignItems: "center",
-        gap: 6,
+        gap: 8,
         zIndex: 3,
       };
     }
@@ -304,7 +291,7 @@ export function Carousel(props: CarouselProps): JSX.Element {
         flexDirection: "column",
         justifyContent: "center",
         alignItems: "center",
-        gap: 6,
+        gap: 8,
         zIndex: 3,
       };
     }
@@ -317,7 +304,7 @@ export function Carousel(props: CarouselProps): JSX.Element {
         flexDirection: "column",
         justifyContent: "center",
         alignItems: "center",
-        gap: 6,
+        gap: 8,
         zIndex: 3,
       };
     }
@@ -329,7 +316,7 @@ export function Carousel(props: CarouselProps): JSX.Element {
       flexDirection: "row",
       justifyContent: "center",
       alignItems: "center",
-      gap: 6,
+      gap: 8,
       zIndex: 3,
     };
   });
@@ -409,23 +396,33 @@ export function Carousel(props: CarouselProps): JSX.Element {
           accessibilityLabel={locale().Carousel.prevSlide}
           disabled={!isInfinite() && current() === 0}
           onPress={prev}
-          hoverStyle={{ backgroundColor: "rgba(0,0,0,0.48)" }}
+          hoverStyle={!isInfinite() && current() === 0 ? undefined : { opacity: 1 }}
           style={mergeStyles(arrowBtnStyle("left"), {
-            opacity: !isInfinite() && current() === 0 ? 0.35 : 1,
+            opacity: !isInfinite() && current() === 0 ? 0 : 0.4,
+            pointerEvents: !isInfinite() && current() === 0 ? "none" : "auto",
           })}
         >
-          {() => props.prevArrow ?? <Icon name="left" size={14} color="#ffffff" />}
+          {() =>
+            props.prevArrow ?? (isVerticalDots()
+              ? <UpIcon size={16} color="#ffffff" strokeWidth={2} />
+              : <LeftIcon size={16} color="#ffffff" strokeWidth={2} />)
+          }
         </Button>
         <Button
           accessibilityLabel={locale().Carousel.nextSlide}
           disabled={!isInfinite() && current() === slideCount() - 1}
           onPress={next}
-          hoverStyle={{ backgroundColor: "rgba(0,0,0,0.48)" }}
+          hoverStyle={!isInfinite() && current() === slideCount() - 1 ? undefined : { opacity: 1 }}
           style={mergeStyles(arrowBtnStyle("right"), {
-            opacity: !isInfinite() && current() === slideCount() - 1 ? 0.35 : 1,
+            opacity: !isInfinite() && current() === slideCount() - 1 ? 0 : 0.4,
+            pointerEvents: !isInfinite() && current() === slideCount() - 1 ? "none" : "auto",
           })}
         >
-          {() => props.nextArrow ?? <Icon name="right" size={14} color="#ffffff" />}
+          {() =>
+            props.nextArrow ?? (isVerticalDots()
+              ? <DownIcon size={16} color="#ffffff" strokeWidth={2} />
+              : <RightIcon size={16} color="#ffffff" strokeWidth={2} />)
+          }
         </Button>
       </If>
 
@@ -443,17 +440,17 @@ export function Carousel(props: CarouselProps): JSX.Element {
                 <Button
                   accessibilityLabel={`Slide ${idx() + 1}`}
                   onPress={() => goTo(idx())}
+                  hoverStyle={isActive() ? undefined : { opacity: 0.75 }}
                   style={{
                     width: w(),
                     height: h(),
-                    borderRadius: 2,
-                    backgroundColor: isActive() && !showDotDuration()
-                      ? "#ffffff"
-                      : "rgba(255,255,255,0.42)",
+                    borderRadius: 3,
+                    backgroundColor: token().colorBgContainer,
+                    opacity: isActive() ? 1 : 0.2,
                     overflow: "hidden",
                     cursor: "pointer",
                     transitionProperty: "all",
-                    transitionDuration: 220,
+                    transitionDuration: 300,
                   }}
                 >
                   <If when={isActive() && showDotDuration()}>

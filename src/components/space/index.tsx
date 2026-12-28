@@ -1,82 +1,14 @@
 import { cleanup, computed, signal, View } from "nsh";
-import type { JSX, StyleProp, TextStyle, ViewStyle } from "nsh";
+import type { JSX, TextStyle, ViewStyle } from "nsh";
 import { genUid, isEmptyNode, renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
-import {
-  normalizeSize,
-  useConfig,
-  type SizeType,
-  type VariantType,
-} from "../config-provider";
-import { SpaceCompactContext, type SpaceCompactItemContextValue, type SpaceCompactPosition } from "./context";
+import { normalizeSize, useConfig, type SizeType } from "../config-provider";
+import { getCompactRadiusStyle, SpaceCompactContext, useCompactItem, type SpaceCompactItemContextValue, type SpaceCompactPosition } from "./context";
+import type { SpaceSize, SpaceOrientation, SpaceAlign, SpaceProps, SpaceCompactProps, SpaceAddonProps } from "./types";
 
-export type SpaceSize = SizeType | number;
-export type SpaceOrientation = "horizontal" | "vertical";
-export type SpaceAlign = "start" | "end" | "center" | "baseline" | "stretch";
-export type SpaceSemanticName = "root" | "item" | "separator";
-
-export interface SpaceSemanticClassNames {
-  root?: string;
-  item?: string;
-  separator?: string;
-}
-
-export interface SpaceSemanticStyles {
-  root?: StyleProp<ViewStyle>;
-  item?: StyleProp<ViewStyle>;
-  separator?: StyleProp<ViewStyle>;
-}
-
-export type SpaceClassNamesType = SemanticClassNamesType<SpaceProps, SpaceSemanticName>;
-export type SpaceStylesType = SemanticStylesType<SpaceProps, SpaceSemanticName, ViewStyle>;
-
-export interface SpaceProps {
-  size?: SpaceSize | [SpaceSize, SpaceSize];
-  /** @deprecated Please use `orientation` instead */
-  direction?: SpaceOrientation;
-  orientation?: SpaceOrientation;
-  vertical?: boolean;
-  align?: SpaceAlign;
-  /** @deprecated Please use `separator` instead */
-  split?: JSX.Element;
-  separator?: JSX.Element;
-  wrap?: boolean;
-  compact?: boolean;
-  classes?: SpaceClassNamesType;
-  styles?: SpaceStylesType;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  testID?: string;
-  children?: JSX.Element;
-}
-
-export interface SpaceCompactProps {
-  size?: SizeType;
-  /** @deprecated Please use `orientation` instead */
-  direction?: SpaceOrientation;
-  orientation?: SpaceOrientation;
-  vertical?: boolean;
-  block?: boolean;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  testID?: string;
-  children?: JSX.Element;
-}
-
-export interface SpaceAddonProps {
-  variant?: VariantType;
-  disabled?: boolean;
-  status?: "error" | "warning";
-  size?: SizeType;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-  testID?: string;
-  children?: JSX.Element;
-}
+export type { SpaceSize, SpaceOrientation, SpaceAlign, SpaceSemanticName, SpaceSemanticClassNames, SpaceSemanticStyles, SpaceClassNamesType, SpaceStylesType, SpaceProps, SpaceCompactProps, SpaceAddonProps } from "./types";
 
 function resolveSpaceSize(
   size: SpaceSize | undefined,
@@ -175,24 +107,7 @@ export function NoCompactStyle(props: { children?: JSX.Element }): JSX.Element {
 export function SpaceAddon(props: SpaceAddonProps): JSX.Element {
   const { token } = useToken();
   const cfg = useConfig();
-  const compact = SpaceCompactContext();
-  const compactId = genUid("space-addon");
-
-  if (compact?.register) {
-    const unregister = compact.register(compactId);
-    cleanup(unregister);
-  }
-
-  const pos = computed<SpaceCompactPosition | null>(() => {
-    if (!compact) return null;
-    if (compact.getPosition) return compact.getPosition(compactId);
-    return {
-      index: compact.isFirstItem() ? 0 : 1,
-      total: compact.isFirstItem() && compact.isLastItem() ? 1 : 2,
-      isFirst: compact.isFirstItem(),
-      isLast: compact.isLastItem(),
-    };
-  });
+  const { compact, compactPos: pos } = useCompactItem("space-addon");
 
   const mergedSize = computed(() =>
     normalizeSize(props.size ?? compact?.compactSize() ?? cfg.componentSize()),
@@ -262,25 +177,10 @@ export function SpaceAddon(props: SpaceAddonProps): JSX.Element {
 
     if (isDisabled) {
       bg = t.colorBgContainerDisabled;
+      if (variant === "outlined") borderColor = t.colorBorderDisabled;
     }
 
-    const radiusStyle: ViewStyle = p
-      ? isVert
-        ? {
-            borderTopLeftRadius: p.isFirst ? r : 0,
-            borderTopRightRadius: p.isFirst ? r : 0,
-            borderBottomLeftRadius: p.isLast ? r : 0,
-            borderBottomRightRadius: p.isLast ? r : 0,
-            marginTop: p.isFirst ? 0 : -borderWidth,
-          }
-        : {
-            borderTopLeftRadius: p.isFirst ? r : 0,
-            borderBottomLeftRadius: p.isFirst ? r : 0,
-            borderTopRightRadius: p.isLast ? r : 0,
-            borderBottomRightRadius: p.isLast ? r : 0,
-            marginLeft: p.isFirst ? 0 : -borderWidth,
-          }
-      : { borderRadius: r };
+    const radiusStyle = getCompactRadiusStyle(r, p, isVert, borderWidth);
 
     return {
       height: height(),
@@ -294,7 +194,6 @@ export function SpaceAddon(props: SpaceAddonProps): JSX.Element {
       borderColor,
       borderStyle: "solid",
       flexShrink: 0,
-      opacity: isDisabled ? 0.65 : 1,
       ...radiusStyle,
     };
   });
@@ -325,7 +224,7 @@ export function SpaceAddon(props: SpaceAddonProps): JSX.Element {
 function SpaceComponent(props: SpaceProps): JSX.Element {
   const { token } = useToken();
 
-  const sem = () => resolveSemantic(props, props.classes, props.styles);
+  const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
 
   const isVertical = computed<boolean>(() => {
     if (props.vertical) return true;

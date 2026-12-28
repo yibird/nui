@@ -1,41 +1,13 @@
-import { Animated, Canvas, cleanup, createAnimatedValue, effect, View } from "nsh";
-import type { JSX, StyleProp, ViewStyle } from "nsh";
+import { Animated, Canvas, cleanup, computed, createAnimatedValue, effect, View } from "nsh";
+import type { JSX } from "nsh";
 import { alphaColor, cx, mergeStyles, toNumber } from "../_utils/style";
 import { useToken } from "../../theme";
+import type { BorderBeamColor, BorderBeamProps } from "./types";
 
-export interface BorderBeamGradientItem {
-  color: string;
-  percent: number;
-}
-
-export type BorderBeamGradient = BorderBeamGradientItem[];
-export type BorderBeamColor = string | BorderBeamGradient;
+export type { BorderBeamGradientItem, BorderBeamGradient, BorderBeamColor, BorderBeamItem, BorderBeamProps } from "./types";
 
 export const DEFAULT_BORDER_BEAM_DURATION = 6;
 export const MAX_BEAM_COLOR_STOP_PERCENT = 70;
-
-export interface BorderBeamItem {
-  color?: BorderBeamColor;
-  lineWidth?: number | string;
-  outset?: number | string;
-  size?: number | string;
-}
-
-export interface BorderBeamProps {
-  prefixCls?: string;
-  rootClass?: string;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-  color?: BorderBeamColor;
-  count?: number;
-  duration?: number;
-  items?: BorderBeamItem[];
-  lineWidth?: number | string;
-  outset?: number | string;
-  size?: number | string;
-  borderRadius?: number;
-  children?: JSX.Element;
-}
 
 export function getBorderBeamGradient(value?: BorderBeamColor): string | undefined {
   if (!value) return undefined;
@@ -50,8 +22,7 @@ export function getBorderBeamGradient(value?: BorderBeamColor): string | undefin
 }
 
 interface BeamSegmentDef {
-  color: string;
-  alpha: number;
+  strokeColor: string;
   /** Fraction of beam length covered (0..1) */
   lengthFraction: number;
   /** Offset from tail start as fraction of beam length (0..1) */
@@ -63,9 +34,9 @@ function buildBeamSegments(color: BorderBeamColor | undefined, fallbackColor: st
   if (Array.isArray(color) && color.length > 0) {
     const sorted = color.slice().sort((a, b) => a.percent - b.percent);
     const out: BeamSegmentDef[] = [];
-    // Soft outer halo using first/last gradient stops
+    // Soft halo contained inside rounded card bounds
     const haloColor = sorted[sorted.length - 1]?.color ?? fallbackColor;
-    out.push({ color: haloColor, alpha: 0.16, lengthFraction: 0.9, offsetFraction: 0.08, widthScale: 3.0 });
+    out.push({ strokeColor: alphaColor(haloColor, 0.14), lengthFraction: 0.9, offsetFraction: 0.08, widthScale: 2.2 });
     const count = sorted.length;
     for (let i = 0; i < count; i++) {
       const stop = sorted[i];
@@ -74,8 +45,7 @@ function buildBeamSegments(color: BorderBeamColor | undefined, fallbackColor: st
       const end = next ? Math.max(start + 0.08, Math.min(1, next.percent / 100)) : 1;
       const alpha = 0.25 + 0.75 * ((i + 1) / count);
       out.push({
-        color: stop.color,
-        alpha,
+        strokeColor: alphaColor(stop.color, alpha),
         lengthFraction: Math.max(0.12, end - start),
         offsetFraction: start,
         widthScale: 1,
@@ -85,12 +55,12 @@ function buildBeamSegments(color: BorderBeamColor | undefined, fallbackColor: st
   }
   const c = typeof color === "string" && color.length > 0 ? color : fallbackColor;
   return [
-    { color: c, alpha: 0.12, lengthFraction: 0.92, offsetFraction: 0.06, widthScale: 3.4 },
-    { color: c, alpha: 0.22, lengthFraction: 0.78, offsetFraction: 0.22, widthScale: 2.0 },
-    { color: c, alpha: 0.35, lengthFraction: 0.62, offsetFraction: 0.38, widthScale: 1.0 },
-    { color: c, alpha: 0.58, lengthFraction: 0.42, offsetFraction: 0.58, widthScale: 1.0 },
-    { color: c, alpha: 0.82, lengthFraction: 0.24, offsetFraction: 0.76, widthScale: 1.0 },
-    { color: c, alpha: 1.0, lengthFraction: 0.12, offsetFraction: 0.88, widthScale: 1.15 },
+    { strokeColor: alphaColor(c, 0.12), lengthFraction: 0.92, offsetFraction: 0.06, widthScale: 2.2 },
+    { strokeColor: alphaColor(c, 0.22), lengthFraction: 0.78, offsetFraction: 0.22, widthScale: 1.6 },
+    { strokeColor: alphaColor(c, 0.35), lengthFraction: 0.62, offsetFraction: 0.38, widthScale: 1.0 },
+    { strokeColor: alphaColor(c, 0.58), lengthFraction: 0.42, offsetFraction: 0.58, widthScale: 1.0 },
+    { strokeColor: alphaColor(c, 0.82), lengthFraction: 0.24, offsetFraction: 0.76, widthScale: 1.0 },
+    { strokeColor: alphaColor(c, 1.0), lengthFraction: 0.12, offsetFraction: 0.88, widthScale: 1.1 },
   ];
 }
 
@@ -107,6 +77,7 @@ export function BorderBeam(props: BorderBeamProps): JSX.Element {
         : DEFAULT_BORDER_BEAM_DURATION;
     activeAnim?.stop();
     progress.set(0);
+    if (token().motion === false) return;
     const anim = Animated.loop(
       Animated.timing(progress, {
         toValue: 1,
@@ -123,6 +94,21 @@ export function BorderBeam(props: BorderBeamProps): JSX.Element {
   });
 
   const resolvedOutset = () => toNumber(props.outset, 0);
+
+  const resolvedBeamDefs = computed(() => {
+    const items = props.items && props.items.length > 0 ? props.items : undefined;
+    const count = items
+      ? items.length
+      : typeof props.count === "number" && Number.isFinite(props.count) && props.count >= 1
+        ? Math.floor(props.count)
+        : 1;
+    const defaultColor = token().colorPrimary;
+    const out: BeamSegmentDef[][] = [];
+    for (let i = 0; i < count; i++) {
+      out.push(buildBeamSegments(items?.[i]?.color ?? props.color, defaultColor));
+    }
+    return out;
+  });
 
   return (
     <View
@@ -145,16 +131,17 @@ export function BorderBeam(props: BorderBeamProps): JSX.Element {
           if (w <= 2 || h <= 2) return;
 
           const items = props.items && props.items.length > 0 ? props.items : undefined;
-          const count = items
-            ? items.length
-            : typeof props.count === "number" && Number.isFinite(props.count) && props.count >= 1
-              ? Math.floor(props.count)
-              : 1;
+          const beamDefs = resolvedBeamDefs();
+          const count = beamDefs.length;
+          const defaultLineWidth = toNumber(props.lineWidth, 1) || 1;
+          const defaultBeamSize = toNumber(props.size, 100) || 100;
+          const rBase = Math.max(0, Math.min(props.borderRadius ?? token().borderRadiusLG, w / 2, h / 2));
 
-          const defaultColor = token().colorPrimary;
-          const defaultLineWidth = toNumber(props.lineWidth, 2) || 2;
-          const defaultBeamSize = toNumber(props.size, Math.min(180, Math.max(80, (w + h) * 0.25)));
-          const rBase = props.borderRadius ?? token().borderRadiusLG;
+          ctx.clearRect(0, 0, w, h);
+          ctx.save();
+          ctx.beginPath();
+          ctx.roundRect(0, 0, w, h, rBase);
+          ctx.clip();
 
           for (let i = 0; i < count; i++) {
             const item = items?.[i];
@@ -163,7 +150,7 @@ export function BorderBeam(props: BorderBeamProps): JSX.Element {
             const pad = Math.max(1, lw / 2);
             const rw = Math.max(1, w - pad * 2);
             const rh = Math.max(1, h - pad * 2);
-            const r = Math.max(0, Math.min(rBase, rw / 2, rh / 2));
+            const r = Math.max(0, Math.min(rBase - pad, rw / 2, rh / 2));
 
             // Exact perimeter of rounded rect
             const straightW = Math.max(0, rw - r * 2);
@@ -173,7 +160,7 @@ export function BorderBeam(props: BorderBeamProps): JSX.Element {
 
             const clampedBeamLen = Math.min(beamLen, perimeter * 0.75);
             const phase = i / count;
-            const segs = buildBeamSegments(item?.color ?? props.color, defaultColor);
+            const segs = beamDefs[i]!;
 
             ctx.lineCap = "round";
             ctx.lineJoin = "round";
@@ -186,7 +173,7 @@ export function BorderBeam(props: BorderBeamProps): JSX.Element {
 
               ctx.beginPath();
               ctx.roundRect(pad, pad, rw, rh, r);
-              ctx.strokeStyle = alphaColor(seg.color, seg.alpha);
+              ctx.strokeStyle = seg.strokeColor;
               ctx.lineWidth = lw * seg.widthScale;
               ctx.setLineDash([segLen, gapLen]);
               ctx.lineDashOffset = progress.mul(-perimeter).add(baseOffset);
@@ -194,6 +181,7 @@ export function BorderBeam(props: BorderBeamProps): JSX.Element {
             }
           }
           ctx.setLineDash([]);
+          ctx.restore();
         }}
       />
     </View>

@@ -1,86 +1,41 @@
-import { cleanup, effect, signal, Text, View } from "nsh";
-import type { JSX, StyleProp, TextStyle, ViewStyle } from "nsh";
+import { cleanup, computed, effect, signal, Text, View } from "nsh";
+import type { JSX, TextStyle } from "nsh";
 import { pad2 } from "../_utils/date";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
+import type { StatisticValueType, CountdownFormatConfig, StatisticProps, StatisticTimerProps } from "./types";
 
-export type StatisticValueType = number | string;
-export type StatisticFormatter =
-  | false
-  | "number"
-  | "countdown"
-  | ((value: StatisticValueType, config?: FormatConfig) => JSX.Element);
+export type { StatisticValueType, StatisticFormatter, FormatConfig, CountdownFormatConfig, TimerType, StatisticSemanticName, StatisticProps, StatisticRef, StatisticTimerProps } from "./types";
 
-export interface FormatConfig {
-  formatter?: StatisticFormatter;
-  decimalSeparator?: string;
-  groupSeparator?: string;
-  precision?: number;
-}
-
-export interface CountdownFormatConfig extends FormatConfig {
-  format?: string;
-}
-
-export type TimerType = "countdown" | "countup";
-
-export type StatisticSemanticName = "root" | "header" | "title" | "content" | "prefix" | "value" | "suffix";
-
-export interface StatisticProps extends FormatConfig {
-  value?: StatisticValueType;
-  valueStyle?: StyleProp<TextStyle>;
-  valueRender?: (node: JSX.Element) => JSX.Element;
-  title?: JSX.Element;
-  prefix?: JSX.Element;
-  suffix?: JSX.Element;
-  loading?: boolean;
-  onMouseEnter?: () => void;
-  onMouseLeave?: () => void;
-  class?: string;
-  rootClass?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<StatisticProps, StatisticSemanticName>;
-  styles?: SemanticStylesType<StatisticProps, StatisticSemanticName>;
-}
-
-export interface StatisticRef {
-  nativeElement?: unknown;
-}
-
-export interface StatisticTimerProps extends Omit<StatisticProps, "value"> {
-  type?: TimerType;
-  value?: number | string | Date;
-  format?: string;
-  onFinish?: () => void;
-  onChange?: (value: number) => void;
-}
-
-const TIME_UNITS: Array<[string, number]> = [
-  ["Y", 1000 * 60 * 60 * 24 * 365],
-  ["M", 1000 * 60 * 60 * 24 * 30],
-  ["D", 1000 * 60 * 60 * 24],
-  ["H", 1000 * 60 * 60],
-  ["m", 1000 * 60],
-  ["s", 1000],
-  ["S", 1],
+const TIME_UNITS: Array<[string, number, RegExp]> = [
+  ["Y", 1000 * 60 * 60 * 24 * 365, /Y+/g],
+  ["M", 1000 * 60 * 60 * 24 * 30, /M+/g],
+  ["D", 1000 * 60 * 60 * 24, /D+/g],
+  ["H", 1000 * 60 * 60, /H+/g],
+  ["m", 1000 * 60, /m+/g],
+  ["s", 1000, /s+/g],
+  ["S", 1, /S+/g],
 ];
+const ESCAPE_BRACKET_RE = /\[[^\]]*]/g;
+const PLACEHOLDER_RE = /\u0001/g;
+const NUMERIC_RE = /^(-?)(\d*)(\.(\d+))?$/;
+const GROUP_SEP_RE = /\B(?=(\d{3})+(?!\d))/g;
 
 export function formatTimeStr(duration: number, format: string): string {
   let left = Math.max(0, duration);
-  const escapeRegex = /\[[^\]]*]/g;
   const keepList: string[] = [];
-  const templateText = format.replace(escapeRegex, (match) => {
+  const templateText = format.replace(ESCAPE_BRACKET_RE, (match) => {
     keepList.push(match.slice(1, -1));
     return "\u0001";
   });
 
-  const replaced = TIME_UNITS.reduce((current, [name, unit]) => {
+  const replaced = TIME_UNITS.reduce((current, [name, unit, re]) => {
     if (current.includes(name)) {
       const val = Math.floor(left / unit);
       left -= val * unit;
-      return current.replace(new RegExp(`${name}+`, "g"), (match) => {
+      return current.replace(re, (match) => {
         const len = match.length;
         if (name === "S") return String(val).padStart(len, "0").slice(0, len);
         return len >= 2 ? pad2(val) : String(val);
@@ -90,7 +45,7 @@ export function formatTimeStr(duration: number, format: string): string {
   }, templateText);
 
   let idx = 0;
-  return replaced.replace(/\u0001/g, () => keepList[idx++] ?? "");
+  return replaced.replace(PLACEHOLDER_RE, () => keepList[idx++] ?? "");
 }
 
 function getTimestamp(val: number | string | Date | undefined): number {
@@ -120,14 +75,14 @@ function formatNumericParts(
 ): { intPart: string; decPart: string } | null {
   if (value === undefined || value === null || value === "") return null;
   const val = String(value);
-  const match = val.match(/^(-?)(\d*)(\.(\d+))?$/);
+  const match = val.match(NUMERIC_RE);
   if (!match) return null;
   const neg = match[1];
   let intStr = match[2] || "0";
   let decStr = match[4] || "";
 
   if (groupSeparator) {
-    intStr = intStr.replace(/\B(?=(\d{3})+(?!\d))/g, groupSeparator);
+    intStr = intStr.replace(GROUP_SEP_RE, groupSeparator);
   }
   if (typeof precision === "number" && precision >= 0) {
     decStr = decStr.padEnd(precision, "0").slice(0, precision);
@@ -141,7 +96,7 @@ function formatNumericParts(
 function StatisticComponent(props: StatisticProps): JSX.Element {
   const { token } = useToken();
 
-  const semantic = () => resolveSemantic(props, props.classes, props.styles);
+  const semantic = computed(() => resolveSemantic(props, props.classes, props.styles));
 
   const titleStyle = (): TextStyle => ({
     fontSize: token().fontSize,

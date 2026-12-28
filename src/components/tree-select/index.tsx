@@ -1,123 +1,23 @@
 import { Button, Input as BaseInput } from "nsh/base";
 import { Scroll, Text, View, computed, signal } from "nsh";
-import type { JSX, StyleProp, TextStyle, ViewRef, ViewStyle } from "nsh";
+import type { JSX, StyleProp, TextStyle, ViewRef } from "nsh";
 import { useMergedState } from "../_hooks";
-import { PopupOverlay, type AntdPlacement } from "../_internal";
+import { getControlFrameStyle, PopupOverlay, resolveControlFontSize, resolveControlHeight, resolveControlRadius, resolveControlStatus, resolveControlVariant } from "../_internal";
 import { renderNode } from "../_utils/render";
-import { resolveSemantic, type SemanticClassNamesType, type SemanticStylesType } from "../_utils/semantic";
+import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
-import {
-  buildTreeMap,
-  collectAllTreeKeys,
-  computeCascadeCheck,
-  flattenVisibleTree,
-  getDisplayCheckedKeys,
-  getTreeNodeChildren,
-  getTreeNodeKey,
-  type CheckedStrategy,
-  type TreeFieldNames,
-  type TreeKey,
-  type TreeNodeBase,
-} from "../_utils/tree";
+import { buildTreeMap, collectAllTreeKeys, computeCascadeCheck, flattenVisibleTree, getDisplayCheckedKeys, getTreeNodeChildren, type CheckedStrategy, type TreeFieldNames, type TreeKey } from "../_utils/tree";
 import { useToken } from "../../theme";
-import { normalizeSize, useConfig, useLocale, type SizeType, type VariantType } from "../config-provider";
+import { normalizeSize, useConfig, useLocale, type VariantType } from "../config-provider";
 import { useFormItemInputContext, type ValidateStatus } from "../form/context";
-import { Icon } from "../icon";
+import { CaretDownIcon, CheckIcon, CloseCircleFilledIcon, CloseIcon, DownIcon, FileIcon, SearchIcon, UpIcon } from "../_icons";
+import type { TreeSelectDataNode, TreeSelectLabeledValue, TreeSelectValue, TreeSelectProps } from "./types";
+
+export type { TreeSelectDataNode, TreeSelectLabeledValue, TreeSelectValue, TreeSelectSemanticName, TreeSelectProps } from "./types";
 
 export const SHOW_ALL: CheckedStrategy = "SHOW_ALL";
 export const SHOW_PARENT: CheckedStrategy = "SHOW_PARENT";
 export const SHOW_CHILD: CheckedStrategy = "SHOW_CHILD";
-
-export interface TreeSelectDataNode extends TreeNodeBase {
-  value?: TreeKey;
-  title?: JSX.Element;
-  label?: JSX.Element;
-  key?: TreeKey;
-  children?: TreeSelectDataNode[];
-  disabled?: boolean;
-  disableCheckbox?: boolean;
-  selectable?: boolean;
-  checkable?: boolean;
-  isLeaf?: boolean;
-}
-
-export interface TreeSelectLabeledValue {
-  value: TreeKey;
-  label?: JSX.Element;
-}
-
-export type TreeSelectValue =
-  | TreeKey
-  | TreeKey[]
-  | TreeSelectLabeledValue
-  | TreeSelectLabeledValue[]
-  | undefined;
-
-export type TreeSelectSemanticName =
-  | "root"
-  | "prefix"
-  | "input"
-  | "suffix"
-  | "content"
-  | "placeholder"
-  | "item"
-  | "itemContent"
-  | "itemRemove";
-
-export interface TreeSelectProps {
-  treeData?: TreeSelectDataNode[];
-  fieldNames?: TreeFieldNames;
-  value?: TreeSelectValue;
-  defaultValue?: TreeSelectValue;
-  multiple?: boolean;
-  treeCheckable?: boolean;
-  treeCheckStrictly?: boolean;
-  showCheckedStrategy?: CheckedStrategy;
-  showSearch?: boolean;
-  searchValue?: string;
-  filterTreeNode?: boolean | ((inputValue: string, treeNode: TreeSelectDataNode) => boolean);
-  treeNodeFilterProp?: string;
-  treeDefaultExpandAll?: boolean;
-  treeDefaultExpandedKeys?: TreeKey[];
-  treeExpandedKeys?: TreeKey[];
-  treeLine?: boolean | { showLeafIcon?: boolean };
-  allowClear?: boolean | { clearIcon?: JSX.Element };
-  disabled?: boolean;
-  size?: SizeType;
-  variant?: VariantType;
-  /** @deprecated Use `variant` instead. */
-  bordered?: boolean;
-  status?: "" | "error" | "warning" | ValidateStatus;
-  placeholder?: string;
-  maxTagCount?: number | "responsive";
-  placement?: AntdPlacement;
-  open?: boolean;
-  defaultOpen?: boolean;
-  notFoundContent?: JSX.Element;
-  popupMatchSelectWidth?: boolean | number;
-  popupRender?: (menu: JSX.Element) => JSX.Element;
-  popupStyle?: StyleProp<ViewStyle>;
-  switcherIcon?: JSX.Element;
-  treeTitleRender?: (node: TreeSelectDataNode) => JSX.Element;
-  tagRender?: (info: { label: JSX.Element; value: TreeKey; disabled?: boolean; onClose: () => void }) => JSX.Element;
-  prefix?: JSX.Element;
-  suffix?: JSX.Element;
-  suffixIcon?: JSX.Element;
-  rootClass?: string;
-  class?: string;
-  style?: StyleProp<ViewStyle>;
-  classes?: SemanticClassNamesType<TreeSelectProps, TreeSelectSemanticName>;
-  styles?: SemanticStylesType<TreeSelectProps, TreeSelectSemanticName, ViewStyle>;
-  onChange?: (value: TreeSelectValue, labelList: JSX.Element[], extra?: { checked?: boolean; triggerValue?: TreeKey }) => void;
-  onSelect?: (value: TreeKey, node: TreeSelectDataNode) => void;
-  onDeselect?: (value: TreeKey, node: TreeSelectDataNode) => void;
-  onSearch?: (value: string) => void;
-  onTreeExpand?: (expandedKeys: TreeKey[]) => void;
-  onOpenChange?: (open: boolean) => void;
-  onDropdownVisibleChange?: (open: boolean) => void;
-  onClear?: () => void;
-  children?: JSX.Element;
-}
 
 function getEffectiveFieldNames(fn?: TreeFieldNames): TreeFieldNames {
   return {
@@ -224,7 +124,7 @@ function TreeCheckbox(props: {
       }}
     >
       <If when={props.checked}>
-        <Icon name="check" size={11} strokeWidth={2.5} color={props.disabled ? token().colorTextDisabled : "#ffffff"} />
+        <CheckIcon size={11} strokeWidth={2.5} color={props.disabled ? token().colorTextDisabled : "#ffffff"} />
       </If>
       <If when={!props.checked && props.indeterminate}>
         <View
@@ -259,20 +159,11 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
   const strategy = (): CheckedStrategy => props.showCheckedStrategy ?? SHOW_CHILD;
   const mergedSize = () => normalizeSize(props.size ?? config.componentSize());
   const mergedDisabled = () => Boolean(props.disabled ?? config.componentDisabled());
-  const mergedVariant = (): VariantType => {
-    if (props.variant) return props.variant;
-    if (props.bordered === false) return "borderless";
-    return config.variant() ?? "outlined";
-  };
-  const mergedStatus = (): ValidateStatus => (props.status ? props.status : formCtx.status());
+  const mergedVariant = () => resolveControlVariant(props.variant, props.bordered, config.variant());
+  const mergedStatus = (): ValidateStatus => resolveControlStatus(props.status, formCtx.status());
 
-  const controlHeight = () => {
-    const s = mergedSize();
-    if (s === "small") return token().controlHeightSM;
-    if (s === "large") return token().controlHeightLG;
-    return token().controlHeight;
-  };
-  const fontSize = () => (mergedSize() === "large" ? token().fontSizeLG : token().fontSize);
+  const controlHeight = () => resolveControlHeight(mergedSize(), token());
+  const fontSize = () => resolveControlFontSize(mergedSize(), token());
 
   const isFormBound = () => formCtx.isFormItemInput() && Boolean(formCtx.name?.());
   const [mergedValue, setMergedValue] = useMergedState<TreeSelectValue>(undefined, {
@@ -314,6 +205,8 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
   });
 
   const hovered = signal(false);
+  const clearHovered = signal(false);
+  let suppressNextPress = false;
   const triggerWidth = signal(220);
   let triggerRef: ViewRef | null = null;
 
@@ -364,9 +257,11 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
     return { checked: expanded, half };
   });
 
+  const checkedKeyList = computed<TreeKey[]>(() => Array.from(cascadeInfo().checked));
+
   const displayKeys = computed<TreeKey[]>(() => {
     if (!props.treeCheckable || props.treeCheckStrictly) return selectedKeys();
-    return getDisplayCheckedKeys(treeData(), Array.from(cascadeInfo().checked), strategy(), fn());
+    return getDisplayCheckedKeys(treeData(), checkedKeyList(), strategy(), fn());
   });
 
   const filteredResult = computed(() =>
@@ -423,7 +318,7 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
       const willCheck = !currentlyChecked;
       const res = computeCascadeCheck(
         treeData(),
-        Array.from(cascadeInfo().checked),
+        checkedKeyList(),
         key,
         willCheck,
         fn(),
@@ -496,22 +391,12 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
     };
   });
 
-  const borderColor = () => {
-    const st = mergedStatus();
-    if (mergedVariant() === "borderless") return "transparent";
-    if (st === "error") return token().colorError;
-    if (st === "warning") return token().colorWarning;
-    if (open()) return token().colorPrimary;
-    if (hovered() && !mergedDisabled()) return token().colorPrimaryHover;
-    if (mergedVariant() === "filled") return "transparent";
-    return token().colorBorder;
-  };
-
-  const bgColor = () => {
-    if (mergedDisabled()) return token().colorBgContainerDisabled;
-    if (mergedVariant() === "filled") return hovered() ? token().colorFillSecondary : token().colorFillTertiary;
-    if (mergedVariant() === "borderless" || mergedVariant() === "underlined") return "transparent";
-    return token().colorBgContainer;
+  const controlRadius = () => resolveControlRadius(mergedSize(), mergedVariant(), token());
+  const tagHeight = () => {
+    const s = mergedSize();
+    if (s === "small") return 16;
+    if (s === "large") return 32;
+    return 24;
   };
 
   const popupWidth = () => {
@@ -526,12 +411,11 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
         style={{
           width: popupWidth(),
           minWidth: 200,
+          paddingVertical: 8,
+          paddingHorizontal: 4,
           backgroundColor: token().colorBgElevated,
           borderRadius: token().borderRadiusLG,
           boxShadow: token().boxShadowSecondary,
-          borderWidth: 1,
-          borderStyle: "solid",
-          borderColor: token().colorBorderSecondary,
           overflow: "hidden",
         }}
       >
@@ -595,23 +479,28 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
                     style={{
                       flexDirection: "row",
                       alignItems: "center",
-                      minHeight: 30,
-                      paddingRight: 10,
-                      paddingLeft: 8 + row().level * 18,
-                      paddingVertical: 4,
-                      backgroundColor: isSelectedSingle() || (!props.treeCheckable && isChecked())
-                        ? token().controlItemBgActive
-                        : "transparent",
-                      opacity: isRowDisabled() ? 0.5 : 1,
+                      minHeight: 24,
+                      marginBottom: 4,
+                      paddingRight: 8,
+                      paddingLeft: 4 + row().level * 24,
+                      borderRadius: token().borderRadius,
+                      backgroundColor:
+                        isSelectedSingle() || (!props.treeCheckable && isChecked())
+                          ? isRowDisabled()
+                            ? token().colorFillTertiary
+                            : token().controlItemBgActive
+                          : "transparent",
                       cursor: isRowDisabled() ? "not-allowed" : "pointer",
                       position: "relative",
+                      transitionProperty: "all",
+                      transitionDuration: 200,
                     }}
                   >
                     <If when={props.treeLine && row().level > 0}>
                       <View
                         style={{
                           position: "absolute",
-                          left: 8 + (row().level - 1) * 18 + 9,
+                          left: 4 + (row().level - 1) * 24 + 12,
                           top: 0,
                           bottom: 0,
                           width: 1,
@@ -622,20 +511,19 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
                     <If
                       when={!row().isLeaf}
                       else={
-                        <View style={{ width: 20, height: 20, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                        <View style={{ width: 24, height: 24, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                           <If when={props.treeLine && typeof props.treeLine === "object" && props.treeLine.showLeafIcon !== false}>
-                            <Icon name="file" size={12} color={token().colorTextSecondary} />
+                            <FileIcon size={12} color={token().colorTextSecondary} />
                           </If>
                         </View>
                       }
                     >
                       <View
                         onPress={() => toggleExpand(row().key)}
-                        style={{ width: 20, height: 20, alignItems: "center", justifyContent: "center", flexShrink: 0, cursor: "pointer" }}
+                        style={{ width: 24, height: 24, alignItems: "center", justifyContent: "center", flexShrink: 0, cursor: "pointer", transitionProperty: "all", transitionDuration: 300 }}
                       >
                         {props.switcherIcon ?? (
-                          <Icon
-                            name={isExpanded() ? "caret-down" : "caret-down"}
+                          <CaretDownIcon
                             size={10}
                             color={token().colorTextSecondary}
                             rotate={isExpanded() ? 0 : -90}
@@ -653,7 +541,7 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
                       />
                     </If>
 
-                    <View style={{ flex: 1 }}>
+                    <View style={{ flex: 1, paddingHorizontal: 8, minHeight: 24, justifyContent: "center" }}>
                       {props.treeTitleRender
                         ? renderNode(props.treeTitleRender(row().data), {
                             fontSize: token().fontSize,
@@ -662,7 +550,7 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
                         : renderNode(getNodeTitle(row().data, fn()), {
                             fontSize: token().fontSize,
                             color: isRowDisabled() ? token().colorTextDisabled : token().colorText,
-                            fontWeight: isSelectedSingle() ? "600" : "400",
+                            fontWeight: "400",
                           })}
                     </View>
                   </View>
@@ -687,24 +575,27 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
       }}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
-      onPress={() => setOpen(!open())}
+      onPress={() => {
+        if (suppressNextPress) {
+          suppressNextPress = false;
+          return;
+        }
+        setOpen(!open());
+      }}
       style={mergeStyles(
         {
           flexDirection: "row",
           alignItems: "center",
           minHeight: controlHeight(),
-          paddingHorizontal: mergedSize() === "small" ? 8 : 11,
+          paddingHorizontal: mergedSize() === "small" ? 7 : 11,
           paddingVertical: isMulti() ? 2 : 0,
-          borderRadius: mergedVariant() === "underlined" ? 0 : token().borderRadius,
-          backgroundColor: bgColor(),
-          borderWidth: mergedVariant() === "underlined" ? 0 : 1,
-          borderBottomWidth: mergedVariant() === "borderless" ? 0 : 1,
-          borderStyle: "solid",
-          borderColor: borderColor(),
           cursor: mergedDisabled() ? "not-allowed" : "pointer",
           minWidth: 160,
           gap: 4,
+          transitionProperty: "all",
+          transitionDuration: 200,
         },
+        getControlFrameStyle(token(), mergedVariant(), mergedStatus(), open(), hovered(), mergedDisabled(), controlRadius()),
         props.style,
         semantic().styles.root,
       )}
@@ -766,10 +657,13 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
                     {
                       flexDirection: "row",
                       alignItems: "center",
-                      backgroundColor: token().colorFillSecondary,
+                      backgroundColor: mergedVariant() === "filled" ? token().colorBgContainer : token().colorFillSecondary,
+                      borderWidth: mergedVariant() === "filled" ? 1 : 0,
+                      borderColor: mergedVariant() === "filled" ? token().colorSplit : "transparent",
                       borderRadius: token().borderRadiusSM,
-                      paddingHorizontal: 6,
-                      height: mergedSize() === "small" ? 18 : mergedSize() === "large" ? 28 : 22,
+                      paddingLeft: 8,
+                      paddingRight: isItemDisabled() ? 8 : 4,
+                      height: tagHeight(),
                       gap: 4,
                     },
                     semantic().styles.item,
@@ -785,7 +679,7 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
                       onPress={() => handleRemoveTag(k())}
                       style={mergeStyles({ padding: 1, cursor: "pointer" }, semantic().styles.itemRemove)}
                     >
-                      <Icon name="close" size={10} color={token().colorTextSecondary} />
+                      <CloseIcon size={10} color={token().colorTextSecondary} />
                     </View>
                   </If>
                 </View>
@@ -815,18 +709,30 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
         else={
           <View class={semantic().classes.suffix} style={mergeStyles({ flexShrink: 0 }, semantic().styles.suffix)}>
             {props.suffix ?? props.suffixIcon ?? (
-              <Icon
-                name={props.showSearch && open() ? "search" : open() ? "up" : "down"}
-                size={12}
-                color={token().colorTextQuaternary}
-              />
+              props.showSearch && open()
+                ? <SearchIcon size={12} color={token().colorTextQuaternary} />
+                : open()
+                  ? <UpIcon size={12} color={token().colorTextQuaternary} />
+                  : <DownIcon size={12} color={token().colorTextQuaternary} />
             )}
           </View>
         }
       >
-        <View onPress={() => handleClear()} style={{ flexShrink: 0, cursor: "pointer" }}>
+        <View
+          accessibilityLabel="Clear"
+          onMouseEnter={() => clearHovered.set(true)}
+          onMouseLeave={() => clearHovered.set(false)}
+          onPress={() => {
+            suppressNextPress = true;
+            queueMicrotask(() => {
+              suppressNextPress = false;
+            });
+            handleClear();
+          }}
+          style={{ flexShrink: 0, cursor: "pointer" }}
+        >
           {(typeof props.allowClear === "object" && props.allowClear.clearIcon) || (
-            <Icon name="close-circle-filled" size={14} color={token().colorTextQuaternary} />
+            <CloseCircleFilledIcon size={12} color={clearHovered() ? token().colorIcon : token().colorTextQuaternary} />
           )}
         </View>
       </If>
@@ -835,6 +741,8 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
         open={open()}
         anchor={triggerRef}
         placement={props.placement ?? "bottomLeft"}
+        motion="slide"
+        duration={200}
         onPressOutside={() => setOpen(false)}
         onCancel={() => setOpen(false)}
         style={props.popupStyle}
