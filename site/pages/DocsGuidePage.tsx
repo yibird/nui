@@ -52,8 +52,8 @@ export function DocsGuidePage(props: DocsGuidePageProps) {
         <View style={{ gap: 16 }}>
           {heading("nui 介绍", "Introduction to nui")}
           {para(
-            "nui 是面向 Native Shell (NSH) 的企业级跨平台 UI 组件库，严格参考 antdv-next (v1.8.7) 规范设计并实现百分百组件级复刻。它完全运行于零 DOM 的 NSH 细粒度响应式引擎之上，一套 TSX 代码可直接渲染为 Windows、macOS、Linux、iOS、Android、Web、GPUI 与终端应用。",
-            "nui is an enterprise-grade cross-platform UI component library for Native Shell (NSH), mirroring antdv-next v1.8.7 across all 70 components plus Icon. Powered by NSH's zero-DOM fine-grained reactive engine, a single TSX codebase renders natively across desktop, mobile, Web, GPUI, and terminal.",
+            "nui 是面向 Native Shell (NSH) 的企业级跨平台 UI 组件库，严格参考 antdv-next (v1.9.0) 规范设计并实现百分百组件级复刻。它完全运行于零 DOM 的 NSH 细粒度响应式引擎之上，一套 TSX 代码可直接渲染为 Windows、macOS、Linux、iOS、Android、Web、GPUI 与终端应用。",
+            "nui is an enterprise-grade cross-platform UI component library for Native Shell (NSH), mirroring antdv-next v1.9.0 across all 70 components plus Icon. Powered by NSH's zero-DOM fine-grained reactive engine, a single TSX codebase renders natively across desktop, mobile, Web, GPUI, and terminal.",
           )}
 
           <Alert
@@ -251,7 +251,15 @@ nsh test         # 运行全部无头自动化测试`}
             items={[
               {
                 color: "green",
-                title: "v1.0.0 — 2026-12-25",
+                title: "antdv-next v1.9.0 Parity — 2026-12-28",
+                content: t(
+                  "完成 71 个组件亮色/暗色/紧凑模式精修：统一 zIndexPopupBase 层级令牌、token().motion === false 动效守卫、disabled 覆盖语义，对齐 Form 设值清校验与 useInjectFormItemContext、Tag/Modal/Drawer/Notification 全局 closable 及 Popconfirm 空文案回退。",
+                  "Completed Light/Dark/Compact parity polish across 71/71 components: tokenized zIndexPopupBase, token().motion === false guards, disabled override semantics, Form setFieldValue validation clearing & useInjectFormItemContext, global closable inheritance (Tag/Modal/Drawer/Notification), and Popconfirm empty label fallback.",
+                ),
+              },
+              {
+                color: "green",
+                title: "v0.0.1 — 2026-12-25",
                 content: t(
                   "首个正式版本发布：100% 复刻 antdv-next v1.8.7 全部 70 个组件及 Icon（共 71 个），内置完整 Design Token 引擎、中英双语语言包、纯 TS ISO QRCode 编码器与交互式文档站。",
                   "Initial release with 100% antdv-next v1.8.7 parity (70 components + Icon = 71), full Design Token engine, zh_CN/en_US locales, pure-TS ISO QRCode encoder, and interactive docs site.",

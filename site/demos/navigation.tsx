@@ -4,6 +4,7 @@ import {
   Anchor,
   Breadcrumb,
   Button,
+  Divider,
   Dropdown,
   Icon,
   Menu,
@@ -197,6 +198,92 @@ import { Affix, Button } from "nui";
           );
         },
       },
+      {
+        id: "affix-offset-top",
+        title: { zh: "动态调整偏移阈值", en: "Dynamic Offset Top" },
+        description: {
+          zh: "切换 offsetTop（0 / 16 / 32px）控制固钉触发与贴顶后的留白位置。",
+          en: "Switch offsetTop (0 / 16 / 32px) to customize pinning clearance.",
+        },
+        code: `<Affix offsetTop={offset()}>
+  <Button type="primary">Affix top {offset()}px</Button>
+</Affix>`,
+        render: () => {
+          const { token } = useToken();
+          const offset = signal(16);
+          const rows = Array.from({ length: 8 }, (_, i) => i + 1);
+          return (
+            <View style={{ gap: 8 }}>
+              <Segmented
+                size="small"
+                value={String(offset())}
+                options={[
+                  { label: "0px", value: "0" },
+                  { label: "16px", value: "16" },
+                  { label: "32px", value: "32" },
+                ]}
+                onChange={(v) => offset.set(Number(v))}
+              />
+              <Scroll style={{ height: 150, borderWidth: 1, borderColor: token().colorBorderSecondary, borderRadius: token().borderRadius }}>
+                <View style={{ padding: 12, gap: 8 }}>
+                  <Affix offsetTop={offset()}>
+                    <Button size="small" type="primary">{`offsetTop: ${offset()}px`}</Button>
+                  </Affix>
+                  <Each of={rows} key={(i) => i}>
+                    {(i) => (
+                      <View style={{ padding: 8, backgroundColor: token().colorFillQuaternary, borderRadius: token().borderRadiusSM }}>
+                        <Text style={{ fontSize: 12, color: token().colorText }}>{`Row ${i()}`}</Text>
+                      </View>
+                    )}
+                  </Each>
+                </View>
+              </Scroll>
+            </View>
+          );
+        },
+      },
+      {
+        id: "affix-callback-log",
+        title: { zh: "状态变化回调记录", en: "OnChange Callback Log" },
+        description: {
+          zh: "滚动触发固钉状态切换时，通过 onChange 统计触发次数与当前状态。",
+          en: "Track affix state transitions and change counts via onChange.",
+        },
+        code: `<Affix offsetTop={0} onChange={(val) => { state.set(val); count.update((c) => c + 1); }}>
+  <Tag color={state() ? "blue" : "default"}>Sticky Status</Tag>
+</Affix>`,
+        render: () => {
+          const { token } = useToken();
+          const state = signal(false);
+          const changes = signal(0);
+          return (
+            <View style={{ gap: 8 }}>
+              <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>
+                {`${t("状态", "State")}: ${state() ? "true" : "false"} · ${t("切换次数", "Changes")}: ${changes()}`}
+              </Text>
+              <Scroll style={{ height: 140, borderWidth: 1, borderColor: token().colorBorderSecondary, borderRadius: token().borderRadius }}>
+                <View style={{ padding: 12, gap: 10 }}>
+                  <Text style={{ fontSize: 12, color: token().colorTextTertiary }}>{t("顶部说明", "Intro spacer")}</Text>
+                  <Affix
+                    offsetTop={0}
+                    onChange={(val) => {
+                      state.set(val);
+                      changes.update((c) => c + 1);
+                    }}
+                  >
+                    <Tag color={state() ? "processing" : "default"}>{state() ? "Affixed" : "Unpinned"}</Tag>
+                  </Affix>
+                  {Array.from({ length: 6 }, (_, i) => (
+                    <View style={{ padding: 8, backgroundColor: token().colorFillQuaternary, borderRadius: token().borderRadiusSM }}>
+                      <Text style={{ fontSize: 12, color: token().colorText }}>{`${t("区块", "Section")} ${i + 1}`}</Text>
+                    </View>
+                  ))}
+                </View>
+              </Scroll>
+            </View>
+          );
+        },
+      },
     ],
     api: [
       { name: "offsetTop", description: { zh: "距离窗口顶部达到指定偏移量后触发", en: "Offset from the top edge before pinning" }, type: "number", defaultValue: "0" },
@@ -343,6 +430,87 @@ import { Affix, Button } from "nui";
           );
         },
       },
+      {
+        id: "anchor-custom-highlight",
+        title: { zh: "自定义高亮锚点", en: "Custom Active Highlight" },
+        description: {
+          zh: "通过 getCurrentAnchor 强行指定高亮项，常用于联动外部路由或权限章节。",
+          en: "Override active indicator highlighting via getCurrentAnchor.",
+        },
+        code: `<Anchor
+  affix={false}
+  getCurrentAnchor={() => forced()}
+  items={items}
+/>`,
+        render: () => {
+          const forced = signal("#sec-2");
+          return (
+            <View style={{ gap: 10 }}>
+              <Segmented
+                size="small"
+                value={forced()}
+                options={[
+                  { label: "Sec 1", value: "#sec-1" },
+                  { label: "Sec 2", value: "#sec-2" },
+                  { label: "Sec 3", value: "#sec-3" },
+                ]}
+                onChange={(v) => forced.set(String(v))}
+              />
+              <Anchor
+                affix={false}
+                getCurrentAnchor={() => forced()}
+                onClick={(e, link) => {
+                  e.preventDefault();
+                  forced.set(link.href);
+                }}
+                items={[
+                  { key: "s1", href: "#sec-1", title: t("第一章 概述", "Section 1") },
+                  { key: "s2", href: "#sec-2", title: t("第二章 配置", "Section 2") },
+                  { key: "s3", href: "#sec-3", title: t("第三章 发布", "Section 3") },
+                ]}
+              />
+            </View>
+          );
+        },
+      },
+      {
+        id: "anchor-onchange-log",
+        title: { zh: "点击拦截与切换日志", en: "OnClick & OnChange Log" },
+        description: {
+          zh: "调用 e.preventDefault() 阻止默认跳转并结合 onChange 记录最近一次点击。",
+          en: "Intercept link presses with e.preventDefault() and log transitions.",
+        },
+        code: `<Anchor
+  affix={false}
+  onClick={(e, link) => { e.preventDefault(); log.set(link.href); }}
+  onChange={(href) => active.set(href)}
+  items={items}
+/>`,
+        render: () => {
+          const { token } = useToken();
+          const last = signal("-");
+          return (
+            <View style={{ gap: 8 }}>
+              <Anchor
+                affix={false}
+                direction="horizontal"
+                onClick={(e, link) => {
+                  e.preventDefault();
+                  last.set(String(link.href));
+                }}
+                items={[
+                  { key: "a", href: "#install", title: t("安装", "Install") },
+                  { key: "b", href: "#theme", title: t("主题", "Theme") },
+                  { key: "c", href: "#i18n", title: t("国际化", "i18n") },
+                ]}
+              />
+              <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>
+                {`${t("拦截记录：", "Intercepted: ")}${last()}`}
+              </Text>
+            </View>
+          );
+        },
+      },
     ],
     api: [
       { name: "items", description: { zh: "数据化配置选项内容", en: "Array of anchor link items" }, type: "AnchorLinkItemProps[]", defaultValue: "[]" },
@@ -414,7 +582,6 @@ import { Affix, Button } from "nui";
           return (
             <View style={{ gap: 12 }}>
               <Segmented
-                size="small"
                 value={sep()}
                 options={[
                   { label: "/", value: "/" },
@@ -544,26 +711,26 @@ import { Affix, Button } from "nui";
     category: "navigation",
     badge: "Action popover",
     description: {
-      zh: "向下弹出的命令列表，用于收纳非核心但常用的操作入口。",
-      en: "A floating dropdown menu triggered by hover or click to organize secondary actions.",
+      zh: "向下弹出的命令列表，用于收纳非核心但常用的操作入口，支持 hover / click / contextmenu、多级菜单、箭头与自定义弹层。",
+      en: "A floating dropdown menu triggered by hover, click, or contextMenu with submenus, rounded arrows, and popupRender.",
     },
     whenToUse: {
       zh: [
         "当页面上的操作命令过多时，用此组件可以收纳操作元素。",
-        "点击或移入触点，会出现一个下拉菜单。",
+        "点击、移入或右键触发弹层菜单，danger 项悬停呈红底白字。",
       ],
       en: [
         "When there are too many action commands on the screen.",
-        "Collect secondary operations behind a hover or click trigger.",
+        "Collect secondary operations behind hover, click, or contextMenu triggers.",
       ],
     },
     demos: [
       {
         id: "dropdown-basic",
-        title: { zh: "基础下拉与触发方式", en: "Basic & Triggers" },
+        title: { zh: "基础下拉、快捷键与触发方式", en: "Basic, Extra & Triggers" },
         description: {
-          zh: "切换 hover / click 触发方式，点击菜单项触发消息反馈。",
-          en: "Toggle between hover and click triggers and respond to item selections.",
+          zh: "切换 hover / click 触发方式，包含图标、extra 快捷键、禁用项、分割线与 danger 危险项。",
+          en: "Toggle hover/click triggers with icons, extra shortcuts, disabled items, dividers, and danger hover styling.",
         },
         code: `import { Button, Dropdown, Icon } from "nui";
 
@@ -571,10 +738,10 @@ import { Affix, Button } from "nui";
   trigger={["click"]}
   menu={{
     items: [
-      { key: "edit", label: "Edit", icon: <Icon name="edit" size={14} /> },
-      { key: "copy", label: "Duplicate", icon: <Icon name="copy" size={14} /> },
+      { key: "edit", label: "Edit", extra: "⌘E", icon: <Icon name="edit" size={12} /> },
+      { key: "copy", label: "Duplicate", extra: "⌘D", icon: <Icon name="copy" size={12} /> },
       { type: "divider" },
-      { key: "delete", label: "Delete", danger: true, icon: <Icon name="delete" size={14} /> },
+      { key: "delete", label: "Delete", danger: true, icon: <Icon name="delete" size={12} /> },
     ],
     onClick: (info) => message.info(info.key),
   }}
@@ -585,18 +752,17 @@ import { Affix, Button } from "nui";
           const trigger = signal<"hover" | "click">("click");
           const menu: MenuProps = {
             items: [
-              { key: "edit", label: t("编辑项目", "Edit item"), icon: <Icon name="edit" size={14} /> },
-              { key: "copy", label: t("创建副本", "Duplicate"), icon: <Icon name="copy" size={14} /> },
+              { key: "edit", label: t("编辑项目", "Edit item"), extra: "⌘E", icon: <Icon name="edit" size={12} /> },
+              { key: "copy", label: t("创建副本", "Duplicate"), extra: "⌘D", icon: <Icon name="copy" size={12} /> },
               { key: "disabled", label: t("已禁用项", "Disabled item"), disabled: true },
               { type: "divider" },
-              { key: "delete", label: t("删除", "Delete"), danger: true, icon: <Icon name="delete" size={14} /> },
+              { key: "delete", label: t("删除", "Delete"), danger: true, icon: <Icon name="delete" size={12} /> },
             ],
             onClick: (info) => message.info(`${t("选择了：", "Selected: ")}${info.key}`),
           };
           return (
             <View style={{ gap: 12 }}>
               <Segmented
-                size="small"
                 value={trigger()}
                 options={["click", "hover"]}
                 onChange={(v) => trigger.set(v as "hover" | "click")}
@@ -616,18 +782,18 @@ import { Affix, Button } from "nui";
         id: "dropdown-placement",
         title: { zh: "弹出位置与箭头", en: "Placements & Arrow" },
         description: {
-          zh: "支持 6 种常用弹出方位，可通过 arrow 控制是否显示指向箭头。",
-          en: "Position dropdown overlays with placement and optional arrow.",
+          zh: "支持 6 种常用弹出方位及左右扩展方位，arrow 渲染 16×8 圆角指向箭头。",
+          en: "Position dropdown overlays with placement and a rounded 16×8 pointing arrow.",
         },
         code: `import { Button, Dropdown, Space } from "nui";
 
 <Space wrap size="small">
   <Dropdown arrow placement="bottomLeft" menu={menu}><Button>bottomLeft</Button></Dropdown>
-  <Dropdown arrow placement="bottomCenter" menu={menu}><Button>bottomCenter</Button></Dropdown>
+  <Dropdown arrow placement="bottom" menu={menu}><Button>bottom</Button></Dropdown>
   <Dropdown arrow placement="topRight" menu={menu}><Button>topRight</Button></Dropdown>
 </Space>`,
         render: () => {
-          const placements: DropdownPlacement[] = ["bottomLeft", "bottomCenter", "bottomRight", "topLeft", "topRight"];
+          const placements: DropdownPlacement[] = ["bottomLeft", "bottom", "bottomRight", "topLeft", "top", "topRight"];
           const menu: MenuProps = {
             items: [
               { key: "1", label: t("选项一", "Menu item 1") },
@@ -650,20 +816,101 @@ import { Affix, Button } from "nui";
         },
       },
       {
-        id: "dropdown-button",
-        title: { zh: "带下拉框的按钮 Dropdown.Button", en: "Dropdown.Button" },
+        id: "dropdown-submenu-selectable",
+        title: { zh: "多级菜单、可选选择与右键菜单", en: "SubMenu, Selectable & ContextMenu" },
         description: {
-          zh: "左侧为主操作按钮，右侧按钮触发下拉菜单。",
-          en: "Split button combining a primary action on the left with a dropdown trigger on the right.",
+          zh: "支持嵌套子菜单、menu.selectable 选中高亮以及 trigger=['contextmenu'] 右键菜单。",
+          en: "Nested cascading submenus, selectable item highlights, and right-click context menus.",
         },
-        code: `import { Dropdown, Space } from "nui";
+        code: `<Dropdown
+  trigger={["click"]}
+  menu={{
+    selectable: true,
+    defaultSelectedKeys: ["2"],
+    items: [
+      { key: "1", label: "Light" },
+      { key: "2", label: "System" },
+      { key: "more", label: "More", children: [{ key: "m1", label: "High Contrast" }] },
+    ],
+  }}
+>
+  <Button>Theme</Button>
+</Dropdown>`,
+        render: () => {
+          const { token } = useToken();
+          const selected = signal("system");
+          const subMenu: MenuProps = {
+            selectable: true,
+            selectedKeys: [selected()],
+            onSelect: (info) => selected.set(info.key),
+            items: [
+              { key: "light", label: t("亮色", "Light") },
+              { key: "dark", label: t("暗黑", "Dark") },
+              { key: "system", label: t("跟随系统", "System") },
+              { type: "divider" },
+              {
+                key: "more",
+                label: t("更多预设", "More presets"),
+                children: [
+                  { key: "hc", label: t("高对比度", "High Contrast") },
+                  { key: "sepia", label: t("护眼模式", "Warm Sepia") },
+                ],
+              },
+            ],
+          };
+          return (
+            <Space wrap size="small">
+              <Dropdown menu={subMenu} trigger={["click"]}>
+                <Button>
+                  {`${t("主题：", "Theme: ")}${selected()}`}
+                </Button>
+              </Dropdown>
+              <Dropdown
+                trigger={["contextmenu"]}
+                menu={{
+                  items: [
+                    { key: "refresh", label: t("刷新区域", "Refresh") },
+                    { key: "inspect", label: t("查看属性", "Inspect") },
+                  ],
+                  onClick: (info) => message.info(info.key),
+                }}
+              >
+                <View
+                  style={{
+                    height: 32,
+                    paddingHorizontal: 14,
+                    borderRadius: token().borderRadius,
+                    backgroundColor: token().colorFillQuaternary,
+                    borderWidth: 1,
+                    borderStyle: "dashed",
+                    borderColor: token().colorBorder,
+                    justifyContent: "center",
+                  }}
+                >
+                  <Text style={{ fontSize: 13, color: token().colorTextSecondary }}>
+                    {t("右键点击此处", "Right click here")}
+                  </Text>
+                </View>
+              </Dropdown>
+            </Space>
+          );
+        },
+      },
+      {
+        id: "dropdown-button",
+        title: { zh: "带下拉框的按钮（Space.Compact）", en: "Split Dropdown Button (Space.Compact)" },
+        description: {
+          zh: "与 antdv-next v1.9.0 一致，推荐通过 Space.Compact 拼接 Button 与 Dropdown（同时兼容 Dropdown.Button）。",
+          en: "Matches antdv-next v1.9.0: compose Space.Compact + Button + Dropdown (Dropdown.Button remains exported for compatibility).",
+        },
+        code: `import { Button, Dropdown, Icon, Space } from "nui";
 
-<Space wrap size="small">
-  <Dropdown.Button type="primary" menu={menu} onClick={() => message.success("Saved")}>
-    Publish
-  </Dropdown.Button>
-  <Dropdown.Button danger menu={menu}>Remove</Dropdown.Button>
-</Space>`,
+<Space.Compact>
+  <Button type="primary" onClick={() => message.success("Published")}>Publish</Button>
+  <Dropdown placement="bottomRight" trigger={["click"]} menu={menu}>
+    <Button type="primary" icon={<Icon name="ellipsis" size={14} />} />
+  </Dropdown>
+</Space.Compact>`,
         render: () => {
           const menu: MenuProps = {
             items: [
@@ -674,14 +921,18 @@ import { Affix, Button } from "nui";
           };
           return (
             <Space wrap size="small">
-              <Dropdown.Button
-                type="primary"
-                trigger={["click"]}
-                menu={menu}
-                onClick={() => message.success(t("已发布", "Published!"))}
-              >
-                {t("发布", "Publish")}
-              </Dropdown.Button>
+              <Space.Compact>
+                <Button type="primary" onClick={() => message.success(t("已发布", "Published!"))}>
+                  {t("发布", "Publish")}
+                </Button>
+                <Dropdown menu={menu} placement="bottomRight" trigger={["click"]}>
+                  <Button
+                    type="primary"
+                    icon={<Icon name="ellipsis" size={14} />}
+                    style={{ borderLeftWidth: 1, borderLeftColor: "rgba(255,255,255,0.28)" }}
+                  />
+                </Dropdown>
+              </Space.Compact>
               <Dropdown.Button
                 danger
                 trigger={["click"]}
@@ -694,24 +945,81 @@ import { Affix, Button } from "nui";
           );
         },
       },
+      {
+        id: "dropdown-popup-render",
+        title: { zh: "扩展菜单 popupRender", en: "Extended Popup (popupRender)" },
+        description: {
+          zh: "使用 popupRender 在下拉菜单底部附加分割线与自定义操作区。",
+          en: "Extend the rendered dropdown menu with a custom footer section via popupRender.",
+        },
+        code: `<Dropdown
+  trigger={["click"]}
+  menu={menu}
+  popupRender={(menuNode) => (
+    <View>
+      {menuNode}
+      <Divider style={{ marginVertical: 4 }} />
+      <Button type="primary" size="small" block>Click me!</Button>
+    </View>
+  )}
+>
+  <Button>Extended</Button>
+</Dropdown>`,
+        render: () => (
+          <Dropdown
+            trigger={["click"]}
+            menu={{
+              items: [
+                { key: "a", label: t("快速导入", "Quick import") },
+                { key: "b", label: t("批量导出", "Batch export") },
+              ],
+              onClick: (info) => message.info(info.key),
+            }}
+            popupRender={(menuNode) => (
+              <View style={{ minWidth: 180 }}>
+                {menuNode}
+                <Divider style={{ marginVertical: 4 }} />
+                <View style={{ padding: 4 }}>
+                  <Button type="primary" size="small" block onClick={() => message.success(t("自定义操作已执行", "Custom action clicked"))}>
+                    {t("新建工作流", "New Workflow")}
+                  </Button>
+                </View>
+              </View>
+            )}
+          >
+            <Button>{t("扩展菜单", "Extended Menu")}</Button>
+          </Dropdown>
+        ),
+      },
     ],
     api: [
       { name: "menu", description: { zh: "下拉菜单配置对象", en: "Menu props object" }, type: "MenuProps", defaultValue: "-" },
-      { name: "trigger", description: { zh: "触发下拉的行为", en: "Trigger mode list" }, type: "('click' | 'hover' | 'contextMenu')[]", defaultValue: "['hover']" },
+      { name: "trigger", description: { zh: "触发下拉的行为", en: "Trigger mode list" }, type: "('click' | 'hover' | 'contextmenu' | 'contextMenu')[]", defaultValue: "['hover']" },
       { name: "placement", description: { zh: "菜单弹出位置", en: "Popup placement" }, type: "DropdownPlacement", defaultValue: "'bottomLeft'" },
-      { name: "arrow", description: { zh: "是否显示下拉箭头", en: "Show popup arrow" }, type: "boolean | { pointAtCenter?: boolean }", defaultValue: "false" },
+      { name: "arrow", description: { zh: "是否显示圆角下拉箭头", en: "Show rounded popup arrow" }, type: "boolean | { pointAtCenter?: boolean }", defaultValue: "false" },
       { name: "open", description: { zh: "受控菜单显示状态", en: "Controlled visible state" }, type: "boolean", defaultValue: "-" },
       { name: "disabled", description: { zh: "菜单是否禁用", en: "Disable trigger" }, type: "boolean", defaultValue: "false" },
+      { name: "mouseEnterDelay / mouseLeaveDelay", description: { zh: "移入移出延迟（秒）", en: "Hover enter/leave delay in seconds" }, type: "number", defaultValue: "0.15 / 0.1" },
       { name: "popupRender", description: { zh: "自定义下拉弹层内容", en: "Customize rendered popup element" }, type: "(node: JSX.Element) => JSX.Element", defaultValue: "-" },
+      { name: "openClassName", description: { zh: "菜单展开时附加到触发器的类名", en: "Class added to trigger while open" }, type: "string", defaultValue: "-" },
     ],
     events: [
       { name: "onOpenChange", description: { zh: "菜单显示状态改变时调用", en: "Fired when open state changes" }, type: "(open: boolean, info: { source: 'trigger' | 'menu' }) => void" },
       { name: "onMenuClick", description: { zh: "点击菜单项时调用", en: "Fired when a menu item is clicked" }, type: "(info: MenuInfo) => void" },
     ],
     semantic: [
-      { name: "root", description: { zh: "触发根容器", en: "Root trigger wrapper" } },
+      { name: "root", description: { zh: "弹出容器", en: "Popup root wrapper" } },
       { name: "menu", description: { zh: "弹出菜单容器", en: "Popup menu wrapper" } },
       { name: "item", description: { zh: "菜单项节点", en: "Menu item element" } },
+      { name: "itemTitle", description: { zh: "子菜单标题节点", en: "Submenu title element" } },
+      { name: "itemIcon", description: { zh: "菜单项图标节点", en: "Menu item icon" } },
+      { name: "itemContent", description: { zh: "菜单项内容节点", en: "Menu item content" } },
+    ],
+    tokens: [
+      { name: "boxShadowSecondary", description: { zh: "无边框弹层阴影", en: "Borderless overlay shadow" }, type: "string", defaultValue: "0 6px 16px rgba(0,0,0,0.08)..." },
+      { name: "colorError", description: { zh: "danger 菜单项悬停背景色", en: "Danger item hover background" }, type: "string", defaultValue: "#ff4d4f" },
+      { name: "borderRadiusLG", description: { zh: "弹层圆角", en: "Popup container radius" }, type: "number", defaultValue: "8" },
+      { name: "borderRadiusSM", description: { zh: "菜单项圆角", en: "Menu item radius" }, type: "number", defaultValue: "4" },
     ],
   },
   {
@@ -721,8 +1029,8 @@ import { Affix, Button } from "nui";
     category: "navigation",
     badge: "Nav menu",
     description: {
-      zh: "为页面和功能提供导航的菜单列表，支持水平顶部栏、垂直弹出与内嵌可折叠模式。",
-      en: "A versatile navigation menu supporting horizontal, vertical, and collapsible inline modes.",
+      zh: "为页面和功能提供导航的菜单列表，支持水平顶部栏（内缩下划线动画）、内嵌折叠、Tooltip 提示、暗黑与子菜单独立主题。",
+      en: "A navigation menu supporting horizontal bars with inset underline indicators, collapsible inline submenus, tooltips, and light/dark themes.",
     },
     whenToUse: {
       zh: [
@@ -741,8 +1049,8 @@ import { Affix, Button } from "nui";
         id: "menu-horizontal",
         title: { zh: "顶部导航 Horizontal 模式", en: "Horizontal Mode" },
         description: {
-          zh: "水平菜单适合作为应用顶部主导航栏，支持二级子菜单。",
-          en: "Horizontal menu bar for top navigation with nested submenu support.",
+          zh: "水平菜单适合作为应用顶部主导航栏，底部指示条内缩 16px 并平滑切换，支持分组与二级子菜单。",
+          en: "Horizontal menu bar with 16px inset bottom indicator transitions, groups, and nested submenus.",
         },
         span: 2,
         code: `import { Icon, Menu } from "nui";
@@ -753,14 +1061,13 @@ import { Affix, Button } from "nui";
   onSelect={(info) => current.set(info.key)}
   items={[
     { key: "mail", label: "Navigation One", icon: <Icon name="mail" size={14} /> },
-    { key: "app", label: "Navigation Two", icon: <Icon name="appstore" size={14} />, disabled: true },
+    { key: "app", label: "Disabled", icon: <Icon name="appstore" size={14} />, disabled: true },
     {
       key: "sub",
       label: "Settings",
       icon: <Icon name="setting" size={14} />,
       children: [
-        { key: "profile", label: "Profile" },
-        { key: "security", label: "Security" },
+        { type: "group", label: "Account", children: [{ key: "profile", label: "Profile" }, { key: "security", label: "Security" }] },
       ],
     },
   ]}
@@ -775,8 +1082,14 @@ import { Affix, Button } from "nui";
               label: t("子菜单", "Settings"),
               icon: <Icon name="setting" size={14} />,
               children: [
-                { key: "profile", label: t("个人资料", "Profile") },
-                { key: "security", label: t("安全中心", "Security") },
+                {
+                  type: "group",
+                  label: t("账号设置", "Account"),
+                  children: [
+                    { key: "profile", label: t("个人资料", "Profile") },
+                    { key: "security", label: t("安全中心", "Security") },
+                  ],
+                },
               ],
             },
           ];
@@ -792,13 +1105,12 @@ import { Affix, Button } from "nui";
       },
       {
         id: "menu-inline-collapsible",
-        title: { zh: "内嵌可折叠 Inline 模式", en: "Inline Collapsible Mode" },
+        title: { zh: "缩起内嵌菜单与 Tooltip", en: "Inline Collapsed & Tooltip" },
         description: {
-          zh: "点击按钮切换 inlineCollapsed，配合多级 SubMenu 展开收起。",
-          en: "Toggle inlineCollapsed with a button to collapse nested SubMenus.",
+          zh: "切换 inlineCollapsed 时宽度平滑过渡至 80px，悬停顶层图标自动弹出右侧 Tooltip。",
+          en: "Smoothly animates width down to 80px when collapsed with right-placed hover tooltips.",
         },
-        code: `import { signal } from "nsh";
-import { Button, Icon, Menu } from "nui";
+        code: `import { Button, Icon, Menu } from "nui";
 
 const collapsed = signal(false);
 
@@ -864,7 +1176,7 @@ const collapsed = signal(false);
                   selectedKeys={[selected()]}
                   onSelect={(info) => selected.set(info.key)}
                   items={items}
-                  style={{ width: collapsed() ? 64 : 230 }}
+                  style={{ width: collapsed() ? 80 : 230 }}
                 />
               </View>
             </View>
@@ -872,22 +1184,82 @@ const collapsed = signal(false);
         },
       },
       {
-        id: "menu-theme-vertical",
-        title: { zh: "暗黑主题与垂直模式", en: "Dark Theme & Vertical" },
+        id: "menu-inline-accordion",
+        title: { zh: "只展开当前父级菜单", en: "Accordion SubMenus" },
         description: {
-          zh: "切换 theme='dark' / 'light' 与 mode='vertical'。",
-          en: "Toggle between light/dark themes in vertical popup menu mode.",
+          zh: "受控 openKeys 每次仅保留一个展开的顶级 SubMenu，箭头旋转与子菜单渐入同步动画。",
+          en: "Keep only one top-level SubMenu open at a time with smooth arrow rotation and enter animation.",
+        },
+        code: `const openKeys = signal<string[]>(["grp1"]);
+const rootKeys = ["grp1", "grp2", "grp3"];
+
+<Menu
+  mode="inline"
+  openKeys={openKeys()}
+  onOpenChange={(keys) => {
+    const latest = keys.find((k) => !openKeys().includes(k));
+    openKeys.set(latest && rootKeys.includes(latest) ? [latest] : keys);
+  }}
+  items={items}
+/>`,
+        render: () => {
+          const openKeys = signal<string[]>(["grp1"]);
+          const selected = signal("g1a");
+          const rootKeys = ["grp1", "grp2"];
+          const items: MenuProps["items"] = [
+            {
+              key: "grp1",
+              label: t("产品管理", "Products"),
+              icon: <Icon name="appstore" size={14} />,
+              children: [
+                { key: "g1a", label: t("列表视图", "Catalog") },
+                { key: "g1b", label: t("价格策略", "Pricing") },
+              ],
+            },
+            {
+              key: "grp2",
+              label: t("数据分析", "Analytics"),
+              icon: <Icon name="bar-chart" size={14} />,
+              children: [
+                { key: "g2a", label: t("转化漏斗", "Funnel") },
+                { key: "g2b", label: t("留存报告", "Retention") },
+              ],
+            },
+          ];
+          return (
+            <Menu
+              mode="inline"
+              openKeys={openKeys()}
+              onOpenChange={(keys) => {
+                const latest = keys.find((k) => !openKeys().includes(k));
+                openKeys.set(latest && rootKeys.includes(latest) ? [latest] : keys);
+              }}
+              selectedKeys={[selected()]}
+              onSelect={(info) => selected.set(info.key)}
+              items={items}
+              style={{ width: 240 }}
+            />
+          );
+        },
+      },
+      {
+        id: "menu-theme-vertical",
+        title: { zh: "暗黑主题、子菜单主题与垂直模式", en: "Dark Theme, SubMenu Theme & Vertical" },
+        description: {
+          zh: "切换 theme='dark' / 'light' 与 mode='vertical' / 'inline'，悬停暗黑菜单仅高亮文字（无灰底），子菜单可独立设定主题。",
+          en: "Toggle light/dark themes and vertical/inline modes; dark hover highlights text without grey fill, and submenus support independent themes.",
         },
         code: `import { Menu } from "nui";
 
 <Menu
   theme={dark() ? "dark" : "light"}
-  mode="vertical"
+  mode={mode()}
   items={items}
 />`,
         render: () => {
           const { token } = useToken();
           const dark = signal(true);
+          const mode = signal<"vertical" | "inline">("vertical");
           const selected = signal("analytics");
           const items: MenuProps["items"] = [
             { key: "analytics", label: t("数据分析", "Analytics"), icon: <Icon name="line-chart" size={14} /> },
@@ -902,18 +1274,26 @@ const collapsed = signal(false);
             },
             { type: "divider" },
             { key: "billing", label: t("账单中心", "Billing"), icon: <Icon name="dollar" size={14} /> },
+            { key: "danger", label: t("危险操作", "Danger Zone"), danger: true, icon: <Icon name="delete" size={14} /> },
           ];
           return (
             <View style={{ gap: 12, alignItems: "flex-start" }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <Switch checked={dark()} onChange={(v) => dark.set(Boolean(v))} />
-                <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>
-                  {dark() ? "theme='dark'" : "theme='light'"}
-                </Text>
-              </View>
+              <Space wrap size="small">
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <Switch size="small" checked={dark()} onChange={(v) => dark.set(Boolean(v))} />
+                  <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>
+                    {dark() ? "dark" : "light"}
+                  </Text>
+                </View>
+                <Segmented
+                  value={mode()}
+                  options={["vertical", "inline"]}
+                  onChange={(v) => mode.set(v as "vertical" | "inline")}
+                />
+              </Space>
               <Menu
                 theme={dark() ? "dark" : "light"}
-                mode="vertical"
+                mode={mode()}
                 selectedKeys={[selected()]}
                 onSelect={(info) => selected.set(info.key)}
                 items={items}
@@ -930,9 +1310,12 @@ const collapsed = signal(false);
       { name: "theme", description: { zh: "主题颜色", en: "Color theme of the menu" }, type: "'light' | 'dark'", defaultValue: "'light'" },
       { name: "selectedKeys", description: { zh: "当前选中的菜单项 key 数组", en: "Controlled selected keys" }, type: "string[]", defaultValue: "-" },
       { name: "openKeys", description: { zh: "当前展开的 SubMenu 菜单项 key 数组", en: "Controlled open submenu keys" }, type: "string[]", defaultValue: "-" },
-      { name: "inlineCollapsed", description: { zh: "inline 时菜单是否收起状态", en: "Collapse inline menu to icons" }, type: "boolean", defaultValue: "false" },
+      { name: "inlineCollapsed", description: { zh: "inline 时菜单是否收起状态（80px）", en: "Collapse inline menu to 80px icons" }, type: "boolean", defaultValue: "false" },
       { name: "inlineIndent", description: { zh: "inline 模式的菜单缩进宽度", en: "Indent width per nesting level" }, type: "number", defaultValue: "24" },
       { name: "multiple", description: { zh: "是否允许多选", en: "Allow selecting multiple items" }, type: "boolean", defaultValue: "false" },
+      { name: "triggerSubMenuAction", description: { zh: "SubMenu 展开/关闭的触发行为", en: "Trigger mode for submenus" }, type: "'hover' | 'click'", defaultValue: "'hover'" },
+      { name: "subMenuOpenDelay / subMenuCloseDelay", description: { zh: "悬停展开与收起延迟（秒）", en: "Submenu open/close hover delay" }, type: "number", defaultValue: "0 / 0.1" },
+      { name: "popupRender", description: { zh: "自定义子菜单弹层内容", en: "Customize submenu popup element" }, type: "(node: JSX.Element) => JSX.Element", defaultValue: "-" },
     ],
     events: [
       { name: "onClick", description: { zh: "点击 MenuItem 调用", en: "Fired on item click" }, type: "(info: MenuInfo) => void" },
@@ -944,6 +1327,13 @@ const collapsed = signal(false);
       { name: "item", description: { zh: "菜单项节点", en: "Menu item element" } },
       { name: "itemIcon", description: { zh: "菜单项图标节点", en: "Menu item icon" } },
       { name: "itemContent", description: { zh: "菜单项文本节点", en: "Menu item content" } },
+      { name: "subMenu", description: { zh: "子菜单结构样式", en: "Submenu structure slots" } },
+      { name: "popup", description: { zh: "子菜单弹层容器", en: "Submenu popup wrapper" } },
+    ],
+    tokens: [
+      { name: "colorPrimary", description: { zh: "选中项文本/暗黑背景/水平指示条颜色", en: "Selected text, dark bg & horizontal bar color" }, type: "string", defaultValue: "#1677ff" },
+      { name: "colorFillSecondary", description: { zh: "亮色菜单项悬停背景", en: "Light item hover background" }, type: "string", defaultValue: "rgba(0,0,0,0.06)" },
+      { name: "controlItemBgActive", description: { zh: "亮色菜单项选中背景", en: "Light item selected background" }, type: "string", defaultValue: "#e6f4ff" },
     ],
   },
   {
@@ -1064,21 +1454,86 @@ const pageSize = signal(20);
         id: "pagination-mini-simple",
         title: { zh: "迷你尺寸、简洁与禁用", en: "Small, Simple & Disabled" },
         description: {
-          zh: "适用于侧边栏或空间受限场景的紧凑形态。",
-          en: "Compact variants suited for drawers, popovers, or narrow tables.",
+          zh: "适用于侧边栏或空间受限场景的紧凑形态，支持 simple={{ readOnly: true }} 只读显示。",
+          en: "Compact variants suited for drawers or narrow tables, including read-only simple mode.",
         },
         span: 2,
         code: `import { Pagination } from "nui";
 
 <Pagination size="small" total={50} showTotal={(total) => \`Total \${total}\`} />
 <Pagination simple defaultCurrent={2} total={50} />
+<Pagination simple={{ readOnly: true }} defaultCurrent={2} total={50} />
 <Pagination disabled defaultCurrent={1} total={50} />`,
         render: () => (
           <View style={{ gap: 14 }}>
             <Pagination size="small" total={50} showTotal={(total) => `Total ${total}`} />
             <Pagination simple defaultCurrent={2} total={50} />
+            <Pagination simple={{ readOnly: true }} defaultCurrent={2} total={50} />
             <Pagination disabled defaultCurrent={1} total={50} />
           </View>
+        ),
+      },
+      {
+        id: "pagination-align",
+        title: { zh: "对齐方式", en: "Alignment" },
+        description: {
+          zh: "通过 align 设置 start / center / end 三种水平对齐方式。",
+          en: "Switch horizontal alignment with align='start' | 'center' | 'end'.",
+        },
+        span: 2,
+        code: `import { signal } from "nsh";
+import { Pagination, Segmented } from "nui";
+
+const align = signal<"start" | "center" | "end">("center");
+
+<Segmented
+  options={["start", "center", "end"]}
+  value={align()}
+  onChange={(v) => align.set(v as "start" | "center" | "end")}
+/>
+<Pagination align={align()} defaultCurrent={1} total={50} />`,
+        render: () => {
+          const align = signal<"start" | "center" | "end">("center");
+          return (
+            <View style={{ gap: 12 }}>
+              <Segmented
+                options={["start", "center", "end"]}
+                value={align()}
+                onChange={(v) => align.set(v as "start" | "center" | "end")}
+              />
+              <Pagination align={align()} defaultCurrent={1} total={50} />
+            </View>
+          );
+        },
+      },
+      {
+        id: "pagination-item-render",
+        title: { zh: "上一步和下一步", en: "Custom Prev & Next" },
+        description: {
+          zh: "使用 itemRender 自定义分页按钮内容。",
+          en: "Customize pagination links and controls via itemRender.",
+        },
+        span: 2,
+        code: `import { Text } from "nsh";
+import { Pagination } from "nui";
+
+<Pagination
+  total={500}
+  itemRender={(_, type, originalElement) => {
+    if (type === "prev") return <Text>Previous</Text>;
+    if (type === "next") return <Text>Next</Text>;
+    return originalElement;
+  }}
+/>`,
+        render: () => (
+          <Pagination
+            total={500}
+            itemRender={(_, type, originalElement) => {
+              if (type === "prev") return <Text>{t("上一页", "Previous")}</Text>;
+              if (type === "next") return <Text>{t("下一页", "Next")}</Text>;
+              return originalElement;
+            }}
+          />
         ),
       },
     ],
@@ -1086,10 +1541,15 @@ const pageSize = signal(20);
       { name: "current", description: { zh: "当前页数", en: "Current page number" }, type: "number", defaultValue: "-" },
       { name: "total", description: { zh: "数据总数", en: "Total number of items" }, type: "number", defaultValue: "0" },
       { name: "pageSize", description: { zh: "每页条数", en: "Items per page" }, type: "number", defaultValue: "10" },
-      { name: "showSizeChanger", description: { zh: "是否展示 pageSize 切换器", en: "Display page-size selector" }, type: "boolean", defaultValue: "false" },
+      { name: "align", description: { zh: "对齐方式", en: "Horizontal alignment" }, type: "'start' | 'center' | 'end'", defaultValue: "'start'" },
+      { name: "showSizeChanger", description: { zh: "是否展示 Select 形态的 pageSize 切换器（可传入配置对象）", en: "Display Select-based page-size selector" }, type: "boolean | Record<string, unknown>", defaultValue: "total > 50" },
+      { name: "totalBoundaryShowSizeChanger", description: { zh: "当 total 大于该值时自动显示 pageSize 切换器", en: "Threshold to auto-show size changer" }, type: "number", defaultValue: "50" },
       { name: "showQuickJumper", description: { zh: "是否可以快速跳转至某页", en: "Enable direct page jump input" }, type: "boolean | { goButton?: JSX.Element }", defaultValue: "false" },
       { name: "showTotal", description: { zh: "用于显示数据总量和当前数据顺序", en: "Render total items summary" }, type: "(total: number, range: [number, number]) => JSX.Element", defaultValue: "-" },
+      { name: "showLessItems", description: { zh: "是否显示较少页面内容（步长 3 页）", en: "Show fewer page numbers" }, type: "boolean", defaultValue: "false" },
       { name: "simple", description: { zh: "简洁版本分页", en: "Simple compact pagination" }, type: "boolean | { readOnly?: boolean }", defaultValue: "false" },
+      { name: "hideOnSinglePage", description: { zh: "只有一页时是否隐藏分页器", en: "Hide when there is only one page" }, type: "boolean", defaultValue: "false" },
+      { name: "itemRender", description: { zh: "用于自定义页码的结构", en: "Customize item element rendering" }, type: "(page, type, originalElement) => JSX.Element", defaultValue: "-" },
       { name: "size", description: { zh: "尺寸大小", en: "Control size" }, type: "'small' | 'middle' | 'large' | 'default'", defaultValue: "'middle'" },
       { name: "disabled", description: { zh: "禁用分页", en: "Disabled state" }, type: "boolean", defaultValue: "false" },
     ],
@@ -1100,6 +1560,12 @@ const pageSize = signal(20);
     semantic: [
       { name: "root", description: { zh: "分页根容器", en: "Root pagination container" } },
       { name: "item", description: { zh: "页码按钮节点", en: "Page item button" } },
+    ],
+    tokens: [
+      { name: "controlHeight / SM / LG", description: { zh: "页码按钮高度（32 / 24 / 40）", en: "Page item heights (32 / 24 / 40)" }, type: "number", defaultValue: "32 / 24 / 40" },
+      { name: "colorPrimary", description: { zh: "激活页码边框与文字颜色", en: "Active page border & text color" }, type: "string", defaultValue: "#1677ff" },
+      { name: "colorBgTextHover", description: { zh: "未激活页码悬停背景", en: "Inactive item hover background" }, type: "string", defaultValue: "rgba(0,0,0,0.06)" },
+      { name: "colorFill", description: { zh: "禁用激活页码背景", en: "Disabled active item background" }, type: "string", defaultValue: "rgba(0,0,0,0.15)" },
     ],
   },
   {
@@ -1125,18 +1591,21 @@ const pageSize = signal(20);
     demos: [
       {
         id: "steps-basic-clickable",
-        title: { zh: "基础可点击步骤条", en: "Basic Clickable Steps" },
+        title: { zh: "基础可点击步骤条（filled / outlined）", en: "Basic Clickable Steps" },
         description: {
-          zh: "直接点击任意步骤节点或使用底部上一步/下一步按钮切换进度。",
-          en: "Click step nodes directly or use Previous/Next buttons to move across stages.",
+          zh: "切换 variant（filled / outlined）与 size（medium / small），点击节点或按钮切换进度。",
+          en: "Switch between filled/outlined variants and medium/small sizes with interactive steps.",
         },
         span: 2,
         code: `import { signal } from "nsh";
-import { Button, Space, Steps } from "nui";
+import { Button, Segmented, Space, Steps } from "nui";
 
 const current = signal(1);
+const variant = signal<"filled" | "outlined">("filled");
 
+<Segmented options={["filled", "outlined"]} value={variant()} onChange={(v) => variant.set(v as "filled" | "outlined")} />
 <Steps
+  variant={variant()}
   current={current()}
   onChange={(next) => current.set(next)}
   items={[
@@ -1148,6 +1617,8 @@ const current = signal(1);
         render: () => {
           const { token } = useToken();
           const current = signal(1);
+          const variant = signal<"filled" | "outlined">("filled");
+          const size = signal<"medium" | "small">("medium");
           const steps: StepItem[] = [
             { title: t("账号信息", "Account"), content: t("填写基础资料", "Create login") },
             { title: t("验证身份", "Verify"), content: t("确认邮箱与手机", "Confirm email") },
@@ -1155,7 +1626,21 @@ const current = signal(1);
           ];
           return (
             <View style={{ gap: 16 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <Segmented
+                  options={["filled", "outlined"]}
+                  value={variant()}
+                  onChange={(v) => variant.set(v as "filled" | "outlined")}
+                />
+                <Segmented
+                  options={["medium", "small"]}
+                  value={size()}
+                  onChange={(v) => size.set(v as "medium" | "small")}
+                />
+              </View>
               <Steps
+                variant={variant()}
+                size={size()}
                 current={current()}
                 onChange={(next) => current.set(next)}
                 items={steps}
@@ -1228,16 +1713,67 @@ const current = signal(1);
         ),
       },
       {
+        id: "steps-percent-icons",
+        title: { zh: "垂直标签与进度环 / 自定义图标", en: "Vertical Titles, Percent Ring & Icons" },
+        description: {
+          zh: "通过 titlePlacement='vertical' 与 percent 显示当前步骤环形进度，或为步骤传入自定义 icon。",
+          en: "Combine titlePlacement='vertical' with percent progress rings, or pass custom item icons.",
+        },
+        code: `import { Icon, Steps } from "nui";
+
+<Steps
+  current={1}
+  percent={60}
+  titlePlacement="vertical"
+  items={[
+    { title: "Finished", content: "Done." },
+    { title: "In Progress", subTitle: "00:00:08", content: "Running." },
+    { title: "Waiting", content: "Pending." },
+  ]}
+/>
+<Steps
+  current={1}
+  items={[
+    { title: "Login", icon: <Icon name="user" /> },
+    { title: "Verify", icon: <Icon name="check-circle" /> },
+    { title: "Done", icon: <Icon name="setting" /> },
+  ]}
+/>`,
+        render: () => (
+          <View style={{ gap: 20 }}>
+            <Steps
+              current={1}
+              percent={60}
+              titlePlacement="vertical"
+              items={[
+                { title: t("已完成", "Finished"), content: t("校验通过", "Done.") },
+                { title: t("进行中", "In Progress"), subTitle: "00:00:08", content: t("同步中", "Running.") },
+                { title: t("等待中", "Waiting"), content: t("待执行", "Pending.") },
+              ]}
+            />
+            <Steps
+              current={1}
+              items={[
+                { title: t("登录", "Login"), icon: <Icon name="user" /> },
+                { title: t("验证", "Verify"), icon: <Icon name="check-circle" /> },
+                { title: t("完成", "Done"), icon: <Icon name="setting" /> },
+              ]}
+            />
+          </View>
+        ),
+      },
+      {
         id: "steps-dot-error",
         title: { zh: "点状样式与错误状态", en: "Dot Style & Error Status" },
         description: {
-          zh: "通过 type='dot' 切换为极简点状步骤条，通过 status='error' 高亮异常节点。",
-          en: "Switch to minimalist dot indicators and highlight failed steps with status='error'.",
+          zh: "通过 type='dot'（支持 filled 与 outlined）切换为点状步骤条，通过 status='error' 高亮异常节点。",
+          en: "Switch to minimalist dot indicators (filled or outlined) and highlight failed steps with status='error'.",
         },
         span: 2,
         code: `import { Steps } from "nui";
 
 <Steps type="dot" current={1} items={items} />
+<Steps type="dot" variant="outlined" current={1} items={items} />
 <Steps current={1} status="error" items={items} />`,
         render: () => {
           const { token } = useToken();
@@ -1250,6 +1786,7 @@ const current = signal(1);
           return (
             <View style={{ gap: 18 }}>
               <Steps type="dot" current={1} items={items} />
+              <Steps type="dot" variant="outlined" current={1} items={items} />
               <View style={{ gap: 10 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                   <Switch checked={isError()} onChange={(v) => isError.set(Boolean(v))} />
@@ -1263,16 +1800,49 @@ const current = signal(1);
           );
         },
       },
+      {
+        id: "steps-types",
+        title: { zh: "面板 / 导航 / 内联步骤条", en: "Panel, Navigation & Inline Types" },
+        description: {
+          zh: "展示 type='panel'（带箭头分割与填充激活态）、type='navigation'（底部激活指示线）与 type='inline' 紧凑形态。",
+          en: "Preview panel (chevron dividers), navigation (active bottom bar), and compact inline variants.",
+        },
+        span: 2,
+        code: `import { Steps } from "nui";
+
+<Steps type="panel" current={1} items={items} />
+<Steps type="navigation" current={1} items={items} />
+<Steps type="inline" current={1} items={items} />`,
+        render: () => {
+          const navCurrent = signal(1);
+          const items: StepItem[] = [
+            { title: t("步骤一", "Step 1"), content: t("填写资料", "Fill details") },
+            { title: t("步骤二", "Step 2"), content: t("校验提交", "Verify & submit") },
+            { title: t("步骤三", "Step 3"), content: t("完成", "Complete") },
+          ];
+          return (
+            <View style={{ gap: 18 }}>
+              <Steps type="panel" current={navCurrent()} onChange={(v) => navCurrent.set(v)} items={items} />
+              <Steps type="navigation" current={navCurrent()} onChange={(v) => navCurrent.set(v)} items={items} />
+              <Steps type="inline" current={navCurrent()} onChange={(v) => navCurrent.set(v)} items={items} />
+            </View>
+          );
+        },
+      },
     ],
     api: [
       { name: "items", description: { zh: "步骤配置项列表", en: "Array of step item configs" }, type: "StepItem[]", defaultValue: "[]" },
       { name: "current", description: { zh: "指定当前步骤索引", en: "Index of current active step" }, type: "number", defaultValue: "0" },
+      { name: "initial", description: { zh: "起始序号（从 0 开始）", en: "Starting index offset" }, type: "number", defaultValue: "0" },
+      { name: "variant", description: { zh: "图标视觉变体", en: "Icon visual variant" }, type: "'filled' | 'outlined'", defaultValue: "'filled'" },
       { name: "status", description: { zh: "指定当前步骤的状态", en: "Status of the current step" }, type: "'wait' | 'process' | 'finish' | 'error'", defaultValue: "'process'" },
       { name: "orientation", description: { zh: "步骤条方向", en: "Direction of the step bar" }, type: "'horizontal' | 'vertical'", defaultValue: "'horizontal'" },
+      { name: "titlePlacement", description: { zh: "指定标题与内容放置位置", en: "Title & content placement" }, type: "'horizontal' | 'vertical'", defaultValue: "'horizontal'" },
       { name: "type", description: { zh: "步骤条类型", en: "Visual style type" }, type: "'default' | 'navigation' | 'inline' | 'panel' | 'dot'", defaultValue: "'default'" },
-      { name: "size", description: { zh: "步骤条尺寸", en: "Size preset" }, type: "'small' | 'middle' | 'default'", defaultValue: "'default'" },
+      { name: "size", description: { zh: "步骤条尺寸", en: "Size preset" }, type: "'small' | 'medium' | 'default'", defaultValue: "'medium'" },
       { name: "progressDot", description: { zh: "点状步骤条（或使用 type='dot'）", en: "Render dot style steps" }, type: "boolean | ProgressDotRender", defaultValue: "false" },
       { name: "percent", description: { zh: "当前步骤进度环百分比", en: "Progress ring percentage" }, type: "number", defaultValue: "-" },
+      { name: "iconRender", description: { zh: "自定义图标渲染函数", en: "Custom icon renderer" }, type: "IconRenderType", defaultValue: "-" },
     ],
     events: [
       { name: "onChange", description: { zh: "点击切换步骤时触发", en: "Fired when user clicks a step" }, type: "(current: number) => void" },
@@ -1284,6 +1854,13 @@ const current = signal(1);
       { name: "itemTitle", description: { zh: "步骤标题节点", en: "Step title element" } },
       { name: "itemContent", description: { zh: "步骤描述内容", en: "Step content description" } },
       { name: "itemRail", description: { zh: "连接轨道线", en: "Connector line between steps" } },
+    ],
+    tokens: [
+      { name: "colorPrimary", description: { zh: "进行中/已完成图标与轨道色", en: "Active/finish icon & rail color" }, type: "string", defaultValue: "#1677ff" },
+      { name: "colorPrimaryBg", description: { zh: "filled 非激活已完成图标背景", en: "Non-active finish icon bg (filled)" }, type: "string", defaultValue: "#e6f4ff" },
+      { name: "colorFillTertiary", description: { zh: "filled 等待态图标背景", en: "Wait icon background (filled)" }, type: "string", defaultValue: "rgba(0,0,0,0.04)" },
+      { name: "colorTextQuaternary", description: { zh: "等待态轨道线颜色", en: "Wait rail line color" }, type: "string", defaultValue: "rgba(0,0,0,0.25)" },
+      { name: "colorError", description: { zh: "错误态图标/标题/轨道颜色", en: "Error icon, title & rail color" }, type: "string", defaultValue: "#ff4d4f" },
     ],
   },
 ];

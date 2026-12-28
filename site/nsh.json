@@ -1,0 +1,67 @@
+{
+  "name": "nui — Ant Design for NSH Docs",
+  "id": "dev.nsh.nui.docs",
+  "version": "0.0.1",
+  "build": 1,
+  "entry": "App.tsx",
+  "resolve": {
+    "alias": {
+      "nui": "../src/index.ts"
+    }
+  },
+  "capabilities": {
+    "application": true,
+    "windows": true,
+    "clipboard": true,
+    "picker": true,
+    "network": {
+      "hosts": ["images.unsplash.com"]
+    }
+  },
+  "theme": {
+    "cssVars": {
+      "light": {
+        "background": "#ffffff",
+        "foreground": "rgba(0, 0, 0, 0.88)",
+        "card": "#ffffff",
+        "card-foreground": "rgba(0, 0, 0, 0.88)",
+        "popover": "#ffffff",
+        "popover-foreground": "rgba(0, 0, 0, 0.88)",
+        "primary": "#1677ff",
+        "primary-foreground": "#ffffff",
+        "secondary": "rgba(0, 0, 0, 0.04)",
+        "secondary-foreground": "rgba(0, 0, 0, 0.88)",
+        "muted": "rgba(0, 0, 0, 0.02)",
+        "muted-foreground": "rgba(0, 0, 0, 0.45)",
+        "accent": "#e6f4ff",
+        "accent-foreground": "#1677ff",
+        "destructive": "#ff4d4f",
+        "border": "#d9d9d9",
+        "input": "#d9d9d9",
+        "ring": "#1677ff",
+        "radius": 6
+      },
+      "dark": {
+        "background": "#141414",
+        "foreground": "rgba(255, 255, 255, 0.85)",
+        "card": "#1f1f1f",
+        "card-foreground": "rgba(255, 255, 255, 0.85)",
+        "popover": "#1f1f1f",
+        "popover-foreground": "rgba(255, 255, 255, 0.85)",
+        "primary": "#1668dc",
+        "primary-foreground": "#ffffff",
+        "secondary": "rgba(255, 255, 255, 0.08)",
+        "secondary-foreground": "rgba(255, 255, 255, 0.85)",
+        "muted": "rgba(255, 255, 255, 0.04)",
+        "muted-foreground": "rgba(255, 255, 255, 0.45)",
+        "accent": "#111a2c",
+        "accent-foreground": "#3c89e8",
+        "destructive": "#dc4446",
+        "border": "#424242",
+        "input": "#424242",
+        "ring": "#1668dc",
+        "radius": 6
+      }
+    }
+  }
+}

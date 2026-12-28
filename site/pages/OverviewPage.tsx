@@ -40,8 +40,8 @@ export function OverviewPage(props: OverviewPageProps) {
         </View>
         <Text style={{ fontSize: 14, color: token().colorTextSecondary }}>
           {t(
-            "nui 为 NSH 应用提供丰富完整的企业级组件，100% 复刻 antdv-next v1.8.7 全部组件与语义接口。",
-            "nui provides a complete enterprise-class component suite with 100% antdv-next v1.8.7 parity.",
+            "nui 为 NSH 应用提供丰富完整的企业级组件，100% 复刻 antdv-next v1.9.0 全部组件与语义接口。",
+            "nui provides a complete enterprise-class component suite with 100% antdv-next v1.9.0 parity.",
           )}
         </Text>
         <View style={{ maxWidth: 420, marginTop: 4 }}>

@@ -1,5 +1,7 @@
-import { computed, signal, Text, View } from "nsh";
+import { computed, Image, Scroll, signal, Text, View } from "nsh";
+import type { JSX } from "nsh";
 import {
+  Breadcrumb,
   Button,
   Col,
   Divider,
@@ -18,7 +20,6 @@ import {
   Tag,
   useToken,
   type DividerVariant,
-  type LayoutSiderProps,
   type MasonryItemType,
   type MenuProps,
   type RowAlign,
@@ -45,6 +46,72 @@ const MASONRY_SEED: SampleCardData[] = [
   { id: 6, title: "Accessibility", height: 145, color: "#eb2f96" },
   { id: 7, title: "Components", height: 115, color: "#2f54eb" },
 ];
+
+const MASONRY_BASIC_HEIGHTS = [150, 50, 90, 70, 110, 150, 130, 80, 50, 90, 100, 150, 60, 50, 80];
+
+function makeMasonryArtworkUri(label: string, w: number, h: number, bgA: string, bgB: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bgA}"/><stop offset="100%" stop-color="${bgB}"/></linearGradient></defs><rect width="${w}" height="${h}" fill="url(#g)"/><circle cx="${Math.round(w * 0.78)}" cy="${Math.round(h * 0.28)}" r="${Math.round(Math.min(w, h) * 0.18)}" fill="rgba(255,255,255,0.22)"/><circle cx="${Math.round(w * 0.22)}" cy="${Math.round(h * 0.76)}" r="${Math.round(Math.min(w, h) * 0.24)}" fill="rgba(255,255,255,0.12)"/><text x="${Math.round(w * 0.5)}" y="${Math.round(h * 0.54)}" text-anchor="middle" fill="#fff" font-family="sans-serif" font-size="16" font-weight="600">${label}</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+const MASONRY_BASIC_COVER_URL = "https://images.unsplash.com/photo-1491961865842-98f7befd1a60?w=523&auto=format";
+
+const MASONRY_IMAGE_LIST: Array<{ src: string; ratio: number }> = [
+  { src: "https://images.unsplash.com/photo-1510001618818-4b4e3d86bf0f?w=523&auto=format", ratio: 523 / 349 },
+  { src: "https://images.unsplash.com/photo-1507513319174-e556268bb244?w=523&auto=format", ratio: 523 / 785 },
+  { src: "https://images.unsplash.com/photo-1474181487882-5abf3f0ba6c2?w=523&auto=format", ratio: 523 / 349 },
+  { src: "https://images.unsplash.com/photo-1492778297155-7be4c83960c7?w=523&auto=format", ratio: 523 / 349 },
+  { src: "https://images.unsplash.com/photo-1508062878650-88b52897f298?w=523&auto=format", ratio: 523 / 930 },
+  { src: "https://images.unsplash.com/photo-1506158278516-d720e72406fc?w=523&auto=format", ratio: 523 / 785 },
+  { src: "https://images.unsplash.com/photo-1552203274-e3c7bd771d26?w=523&auto=format", ratio: 523 / 349 },
+  { src: "https://images.unsplash.com/photo-1528163186890-de9b86b54b51?w=523&auto=format", ratio: 523 / 349 },
+  { src: "https://images.unsplash.com/photo-1727423304224-6d2fd99b864c?w=523&auto=format", ratio: 523 / 294 },
+  { src: "https://images.unsplash.com/photo-1675090391405-432434e23595?w=523&auto=format", ratio: 523 / 349 },
+  { src: "https://images.unsplash.com/photo-1554196967-97a8602084d9?w=523&auto=format", ratio: 523 / 697 },
+  { src: "https://images.unsplash.com/photo-1491961865842-98f7befd1a60?w=523&auto=format", ratio: 523 / 349 },
+  { src: "https://images.unsplash.com/photo-1721728613411-d56d2ddda959?w=523&auto=format", ratio: 523 / 732 },
+  { src: "https://images.unsplash.com/photo-1731901245099-20ac7f85dbaa?w=523&auto=format", ratio: 523 / 784 },
+  { src: "https://images.unsplash.com/photo-1617694455303-59af55af7e58?w=523&auto=format", ratio: 523 / 349 },
+  { src: "https://images.unsplash.com/photo-1709198165282-1dab551df890?w=523&auto=format", ratio: 523 / 349 },
+];
+
+function MasonryPhotoTile(props: { src: string; initialRatio?: number; index: number }): JSX.Element {
+  const { token } = useToken();
+  const ratio = signal(props.initialRatio ?? 1);
+  const failed = signal(false);
+  const fallbackPalette = [
+    ["#1677ff", "#69b1ff"],
+    ["#00b96b", "#5cdbd3"],
+    ["#fa541c", "#ffbb96"],
+    ["#722ed1", "#b37feb"],
+  ];
+  const pair = fallbackPalette[props.index % fallbackPalette.length]!;
+  return (
+    <View
+      style={{
+        width: "100%",
+        borderRadius: token().borderRadius,
+        overflow: "hidden",
+        backgroundColor: token().colorFillQuaternary,
+      }}
+    >
+      <Image
+        src={failed() ? makeMasonryArtworkUri(`Photo ${props.index + 1}`, 240, 180 + (props.index % 3) * 40, pair[0]!, pair[1]!) : props.src}
+        onLoad={(e) => {
+          if (!failed() && e.size.width > 0 && e.size.height > 0) {
+            ratio.set(e.size.width / e.size.height);
+          }
+        }}
+        onError={() => failed.set(true)}
+        style={{
+          width: "100%",
+          aspectRatio: ratio(),
+          objectFit: "cover",
+        }}
+      />
+    </View>
+  );
+}
 
 export const LAYOUT_DOCS: ComponentDocSpec[] = [
   {
@@ -86,7 +153,6 @@ export const LAYOUT_DOCS: ComponentDocSpec[] = [
           return (
             <View style={{ gap: 8 }}>
               <Segmented
-                size="small"
                 value={variant()}
                 options={[
                   { label: "solid", value: "solid" },
@@ -126,7 +192,6 @@ export const LAYOUT_DOCS: ComponentDocSpec[] = [
             <View style={{ gap: 10 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                 <Segmented
-                  size="small"
                   value={placement()}
                   options={[
                     { label: "start", value: "start" },
@@ -236,7 +301,6 @@ export const LAYOUT_DOCS: ComponentDocSpec[] = [
           return (
             <View style={{ gap: 12 }}>
               <Segmented
-                size="small"
                 value={vertical() ? "vertical" : "horizontal"}
                 options={[
                   { label: "horizontal", value: "horizontal" },
@@ -289,7 +353,6 @@ export const LAYOUT_DOCS: ComponentDocSpec[] = [
           return (
             <View style={{ gap: 10 }}>
               <Segmented
-                size="small"
                 value={justify()}
                 options={[
                   { label: "start", value: "flex-start" },
@@ -300,7 +363,6 @@ export const LAYOUT_DOCS: ComponentDocSpec[] = [
                 onChange={(v) => justify.set(v as "flex-start" | "center" | "space-between" | "space-evenly")}
               />
               <Segmented
-                size="small"
                 value={align()}
                 options={[
                   { label: "top", value: "flex-start" },
@@ -348,7 +410,6 @@ export const LAYOUT_DOCS: ComponentDocSpec[] = [
           return (
             <View style={{ gap: 12 }}>
               <Segmented
-                size="small"
                 value={gapSize()}
                 options={["small", "middle", "large"]}
                 onChange={(v) => gapSize.set(v as "small" | "middle" | "large")}
@@ -578,13 +639,11 @@ export const LAYOUT_DOCS: ComponentDocSpec[] = [
           return (
             <View style={{ gap: 10 }}>
               <Segmented
-                size="small"
                 value={justify()}
                 options={["start", "center", "end", "space-between"]}
                 onChange={(v) => justify.set(v as RowJustify)}
               />
               <Segmented
-                size="small"
                 value={align()}
                 options={["top", "middle", "bottom"]}
                 onChange={(v) => align.set(v as RowAlign)}
@@ -653,162 +712,879 @@ export const LAYOUT_DOCS: ComponentDocSpec[] = [
     demos: [
       {
         id: "layout-basic",
-        title: { zh: "经典页面结构", en: "Basic Structures" },
+        title: { zh: "基本结构", en: "Basic Structure" },
         description: {
-          zh: "组合 Layout.Header、Layout.Sider、Layout.Content 与 Layout.Footer 构建常见骨架。",
-          en: "Compose Header, Sider, Content, and Footer into classic dashboard layouts.",
+          zh: "经典的页面布局。包含上中下、侧边栏左置、侧边栏右置及通高侧边栏四种常见结构。",
+          en: "Classic page layouts: Header-Content-Footer, Header-Sider-Footer (left/right), and full-height Sider.",
         },
         span: 2,
-        code: `import { Layout } from "nui";
+        code: `import { Flex, Layout } from "nui";
 
+// 1. Header / Content / Footer
 <Layout>
-  <Layout.Header>Header</Layout.Header>
+  <Layout.Header style={{ backgroundColor: "#4096ff" }}>Header</Layout.Header>
+  <Layout.Content style={{ backgroundColor: "#0958d9", minHeight: 100 }}>Content</Layout.Content>
+  <Layout.Footer style={{ backgroundColor: "#4096ff" }}>Footer</Layout.Footer>
+</Layout>
+
+// 2. Header / Sider + Content / Footer
+<Layout>
+  <Layout.Header style={{ backgroundColor: "#4096ff" }}>Header</Layout.Header>
   <Layout hasSider>
-    <Layout.Sider width={140}>Sider</Layout.Sider>
-    <Layout.Content>Content</Layout.Content>
+    <Layout.Sider width="25%" style={{ backgroundColor: "#1677ff" }}>Sider</Layout.Sider>
+    <Layout.Content style={{ backgroundColor: "#0958d9" }}>Content</Layout.Content>
   </Layout>
-  <Layout.Footer>Footer</Layout.Footer>
+  <Layout.Footer style={{ backgroundColor: "#4096ff" }}>Footer</Layout.Footer>
+</Layout>
+
+// 3. Header / Content + Sider / Footer
+<Layout>
+  <Layout.Header style={{ backgroundColor: "#4096ff" }}>Header</Layout.Header>
+  <Layout hasSider>
+    <Layout.Content style={{ backgroundColor: "#0958d9" }}>Content</Layout.Content>
+    <Layout.Sider width="25%" style={{ backgroundColor: "#1677ff" }}>Sider</Layout.Sider>
+  </Layout>
+  <Layout.Footer style={{ backgroundColor: "#4096ff" }}>Footer</Layout.Footer>
+</Layout>
+
+// 4. Sider + Header / Content / Footer
+<Layout hasSider>
+  <Layout.Sider width="25%" style={{ backgroundColor: "#1677ff" }}>Sider</Layout.Sider>
+  <Layout>
+    <Layout.Header style={{ backgroundColor: "#4096ff" }}>Header</Layout.Header>
+    <Layout.Content style={{ backgroundColor: "#0958d9" }}>Content</Layout.Content>
+    <Layout.Footer style={{ backgroundColor: "#4096ff" }}>Footer</Layout.Footer>
+  </Layout>
 </Layout>`,
         render: () => {
-          const { token } = useToken();
-          const labelStyle = { color: "#fff", fontSize: 13, fontWeight: "600" as const };
+          const textStyle = { color: "#ffffff", fontSize: 13 };
+          const headerStyle = { height: 48, paddingHorizontal: 24, backgroundColor: "#4096ff", justifyContent: "center" as const };
+          const siderStyle = { backgroundColor: "#1677ff", alignItems: "center" as const, justifyContent: "center" as const };
+          const contentStyle = { minHeight: 96, backgroundColor: "#0958d9", alignItems: "center" as const, justifyContent: "center" as const };
+          const footerStyle = { paddingVertical: 14, paddingHorizontal: 24, backgroundColor: "#4096ff", alignItems: "center" as const };
+          const wrapStyle = { borderRadius: 8, overflow: "hidden" as const, flex: 1, minWidth: 260 };
           return (
             <View style={{ gap: 16 }}>
-              <Layout style={{ borderRadius: token().borderRadius, overflow: "hidden", minHeight: 180 }}>
-                <Layout.Header style={{ height: 42, paddingHorizontal: 16, justifyContent: "center" }}>
-                  <Text style={labelStyle}>Header</Text>
-                </Layout.Header>
-                <Layout hasSider style={{ minHeight: 100 }}>
-                  <Layout.Sider width={120} style={{ backgroundColor: "#1677ff", alignItems: "center", justifyContent: "center" }}>
-                    <Text style={labelStyle}>Sider</Text>
-                  </Layout.Sider>
-                  <Layout.Content style={{ backgroundColor: token().colorPrimaryBg, alignItems: "center", justifyContent: "center" }}>
-                    <Text style={{ fontSize: 13, fontWeight: "600", color: token().colorPrimary }}>Content</Text>
-                  </Layout.Content>
+              <Flex gap={16} wrap>
+                <Layout style={wrapStyle}>
+                  <Layout.Header style={headerStyle}><Text style={textStyle}>Header</Text></Layout.Header>
+                  <Layout.Content style={contentStyle}><Text style={textStyle}>Content</Text></Layout.Content>
+                  <Layout.Footer style={footerStyle}><Text style={textStyle}>Footer</Text></Layout.Footer>
                 </Layout>
-                <Layout.Footer style={{ paddingVertical: 10, paddingHorizontal: 16, alignItems: "center", backgroundColor: token().colorFillTertiary }}>
-                  <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>Footer</Text>
-                </Layout.Footer>
-              </Layout>
+                <Layout style={wrapStyle}>
+                  <Layout.Header style={headerStyle}><Text style={textStyle}>Header</Text></Layout.Header>
+                  <Layout hasSider>
+                    <Layout.Sider width="25%" style={siderStyle}><Text style={textStyle}>Sider</Text></Layout.Sider>
+                    <Layout.Content style={contentStyle}><Text style={textStyle}>Content</Text></Layout.Content>
+                  </Layout>
+                  <Layout.Footer style={footerStyle}><Text style={textStyle}>Footer</Text></Layout.Footer>
+                </Layout>
+              </Flex>
+              <Flex gap={16} wrap>
+                <Layout style={wrapStyle}>
+                  <Layout.Header style={headerStyle}><Text style={textStyle}>Header</Text></Layout.Header>
+                  <Layout hasSider>
+                    <Layout.Content style={contentStyle}><Text style={textStyle}>Content</Text></Layout.Content>
+                    <Layout.Sider width="25%" style={siderStyle}><Text style={textStyle}>Sider</Text></Layout.Sider>
+                  </Layout>
+                  <Layout.Footer style={footerStyle}><Text style={textStyle}>Footer</Text></Layout.Footer>
+                </Layout>
+                <Layout hasSider style={wrapStyle}>
+                  <Layout.Sider width="25%" style={siderStyle}><Text style={textStyle}>Sider</Text></Layout.Sider>
+                  <Layout>
+                    <Layout.Header style={headerStyle}><Text style={textStyle}>Header</Text></Layout.Header>
+                    <Layout.Content style={contentStyle}><Text style={textStyle}>Content</Text></Layout.Content>
+                    <Layout.Footer style={footerStyle}><Text style={textStyle}>Footer</Text></Layout.Footer>
+                  </Layout>
+                </Layout>
+              </Flex>
             </View>
           );
         },
       },
       {
-        id: "layout-sider-collapse",
-        title: { zh: "可收起侧边栏布局", en: "Collapsible Sider" },
+        id: "layout-top",
+        title: { zh: "上中下布局", en: "Header-Content-Footer" },
         description: {
-          zh: "通过 collapsible 配合 Menu 构建可交互折叠的导航框架。",
-          en: "Combine a collapsible Layout.Sider with Menu for an interactive app shell.",
+          zh: "最基本的『上-中-下』布局。一般主导航放置于页面的顶端。",
+          en: "The most basic header-content-footer layout with horizontal top navigation.",
+        },
+        span: 2,
+        code: `import { Breadcrumb, Layout, Menu } from "nui";
+
+<Layout>
+  <Layout.Header style={{ gap: 20, paddingHorizontal: 24 }}>
+    <View style={{ width: 96, height: 28, borderRadius: 6, backgroundColor: "rgba(255,255,255,0.2)" }} />
+    <Menu theme="dark" mode="horizontal" defaultSelectedKeys={["2"]} items={navItems} style={{ flex: 1 }} />
+  </Layout.Header>
+  <Layout.Content style={{ paddingHorizontal: 24 }}>
+    <Breadcrumb items={[{ title: "Home" }, { title: "List" }, { title: "App" }]} style={{ marginVertical: 12 }} />
+    <View style={{ padding: 20, minHeight: 140, borderRadius: 8, backgroundColor: token().colorBgContainer }}>
+      Content
+    </View>
+  </Layout.Content>
+  <Layout.Footer style={{ alignItems: "center" }}>Ant Design ©2026 Created by NUI</Layout.Footer>
+</Layout>`,
+        render: () => {
+          const { token } = useToken();
+          const selected = signal("2");
+          const navItems: MenuProps["items"] = [
+            { key: "1", label: "nav 1" },
+            { key: "2", label: "nav 2" },
+            { key: "3", label: "nav 3" },
+          ];
+          return (
+            <Layout style={{ borderRadius: token().borderRadiusLG, overflow: "hidden", borderWidth: token().lineWidth, borderColor: token().colorBorderSecondary }}>
+              <Layout.Header style={{ height: 56, paddingHorizontal: 24, gap: 20 }}>
+                <View style={{ width: 96, height: 28, borderRadius: 6, backgroundColor: "rgba(255,255,255,0.2)", flexShrink: 0 }} />
+                <Menu
+                  theme="dark"
+                  mode="horizontal"
+                  selectedKeys={[selected()]}
+                  onSelect={(info) => selected.set(info.key)}
+                  items={navItems}
+                  style={{ flex: 1, backgroundColor: "transparent" }}
+                />
+              </Layout.Header>
+              <Layout.Content style={{ paddingHorizontal: 24 }}>
+                <Breadcrumb
+                  style={{ marginVertical: 12 }}
+                  items={[{ title: "Home" }, { title: "List" }, { title: "App" }]}
+                />
+                <View style={{ padding: 20, minHeight: 140, borderRadius: token().borderRadiusLG, backgroundColor: token().colorBgContainer }}>
+                  <Text style={{ fontSize: 13, color: token().colorText }}>{`Content (nav ${selected()})`}</Text>
+                </View>
+              </Layout.Content>
+              <Layout.Footer style={{ paddingVertical: 14, alignItems: "center" }}>
+                <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>Ant Design ©2026 Created by NUI</Text>
+              </Layout.Footer>
+            </Layout>
+          );
+        },
+      },
+      {
+        id: "layout-top-side",
+        title: { zh: "顶部-侧边布局", en: "Header-Sider-2" },
+        description: {
+          zh: "拥有顶部导航及侧边栏的页面，多用于展示类网站。",
+          en: "Both top navigation and an inner sidebar inside the padded content container.",
+        },
+        span: 2,
+        code: `import { Breadcrumb, Layout, Menu } from "nui";
+
+<Layout>
+  <Layout.Header>...</Layout.Header>
+  <Layout.Content style={{ paddingHorizontal: 24 }}>
+    <Breadcrumb items={[{ title: "Home" }, { title: "List" }, { title: "App" }]} />
+    <Layout hasSider style={{ paddingVertical: 12, borderRadius: 8, backgroundColor: token().colorBgContainer }}>
+      <Layout.Sider theme="light" width={180}>
+        <Menu mode="inline" defaultSelectedKeys={["1"]} defaultOpenKeys={["sub1"]} items={sideItems} />
+      </Layout.Sider>
+      <Layout.Content style={{ paddingHorizontal: 20, minHeight: 160 }}>Content</Layout.Content>
+    </Layout>
+  </Layout.Content>
+  <Layout.Footer style={{ alignItems: "center" }}>Ant Design ©2026 Created by NUI</Layout.Footer>
+</Layout>`,
+        render: () => {
+          const { token } = useToken();
+          const selected = signal("1");
+          const topItems: MenuProps["items"] = [
+            { key: "t1", label: "nav 1" },
+            { key: "t2", label: "nav 2" },
+            { key: "t3", label: "nav 3" },
+          ];
+          const sideItems: MenuProps["items"] = [
+            {
+              key: "sub1",
+              label: "subnav 1",
+              icon: <Icon name="user" size={14} />,
+              children: [
+                { key: "1", label: "option 1" },
+                { key: "2", label: "option 2" },
+              ],
+            },
+            {
+              key: "sub2",
+              label: "subnav 2",
+              icon: <Icon name="laptop" size={14} />,
+              children: [
+                { key: "3", label: "option 3" },
+                { key: "4", label: "option 4" },
+              ],
+            },
+          ];
+          return (
+            <Layout style={{ borderRadius: token().borderRadiusLG, overflow: "hidden", borderWidth: token().lineWidth, borderColor: token().colorBorderSecondary }}>
+              <Layout.Header style={{ height: 56, paddingHorizontal: 24, gap: 20 }}>
+                <View style={{ width: 96, height: 28, borderRadius: 6, backgroundColor: "rgba(255,255,255,0.2)", flexShrink: 0 }} />
+                <Menu theme="dark" mode="horizontal" defaultSelectedKeys={["t2"]} items={topItems} style={{ flex: 1, backgroundColor: "transparent" }} />
+              </Layout.Header>
+              <Layout.Content style={{ paddingHorizontal: 24 }}>
+                <Breadcrumb style={{ marginVertical: 12 }} items={[{ title: "Home" }, { title: "List" }, { title: "App" }]} />
+                <Layout hasSider style={{ paddingVertical: 12, borderRadius: token().borderRadiusLG, backgroundColor: token().colorBgContainer }}>
+                  <Layout.Sider theme="light" width={180}>
+                    <Menu
+                      mode="inline"
+                      defaultOpenKeys={["sub1"]}
+                      selectedKeys={[selected()]}
+                      onSelect={(info) => selected.set(info.key)}
+                      items={sideItems}
+                    />
+                  </Layout.Sider>
+                  <Layout.Content style={{ paddingHorizontal: 20, paddingVertical: 8, minHeight: 160 }}>
+                    <Text style={{ fontSize: 13, color: token().colorText }}>{`Content (option ${selected()})`}</Text>
+                  </Layout.Content>
+                </Layout>
+              </Layout.Content>
+              <Layout.Footer style={{ paddingVertical: 14, alignItems: "center" }}>
+                <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>Ant Design ©2026 Created by NUI</Text>
+              </Layout.Footer>
+            </Layout>
+          );
+        },
+      },
+      {
+        id: "layout-top-side-2",
+        title: { zh: "顶部-侧边布局-通栏", en: "Header-Sider" },
+        description: {
+          zh: "同样拥有顶部导航及侧边栏，区别是两边未留边距，多用于应用型的网站。",
+          en: "Full-bleed top navigation paired with a flush light sidebar for workspace apps.",
+        },
+        span: 2,
+        code: `import { Breadcrumb, Layout, Menu } from "nui";
+
+<Layout>
+  <Layout.Header>...</Layout.Header>
+  <Layout hasSider>
+    <Layout.Sider theme="light" width={180}>
+      <Menu mode="inline" defaultOpenKeys={["sub1"]} items={sideItems} />
+    </Layout.Sider>
+    <Layout style={{ paddingHorizontal: 20, paddingBottom: 20 }}>
+      <Breadcrumb items={[{ title: "Home" }, { title: "List" }, { title: "App" }]} />
+      <Layout.Content style={{ padding: 20, minHeight: 160, borderRadius: 8, backgroundColor: token().colorBgContainer }}>
+        Content
+      </Layout.Content>
+    </Layout>
+  </Layout>
+</Layout>`,
+        render: () => {
+          const { token } = useToken();
+          const selected = signal("1");
+          const topItems: MenuProps["items"] = [
+            { key: "t1", label: "nav 1" },
+            { key: "t2", label: "nav 2" },
+            { key: "t3", label: "nav 3" },
+          ];
+          const sideItems: MenuProps["items"] = [
+            {
+              key: "sub1",
+              label: "subnav 1",
+              icon: <Icon name="user" size={14} />,
+              children: [
+                { key: "1", label: "option 1" },
+                { key: "2", label: "option 2" },
+              ],
+            },
+            {
+              key: "sub2",
+              label: "subnav 2",
+              icon: <Icon name="notification" size={14} />,
+              children: [
+                { key: "3", label: "option 3" },
+                { key: "4", label: "option 4" },
+              ],
+            },
+          ];
+          return (
+            <Layout style={{ borderRadius: token().borderRadiusLG, overflow: "hidden", borderWidth: token().lineWidth, borderColor: token().colorBorderSecondary }}>
+              <Layout.Header style={{ height: 56, paddingHorizontal: 24, gap: 20 }}>
+                <View style={{ width: 96, height: 28, borderRadius: 6, backgroundColor: "rgba(255,255,255,0.2)", flexShrink: 0 }} />
+                <Menu theme="dark" mode="horizontal" defaultSelectedKeys={["t2"]} items={topItems} style={{ flex: 1, backgroundColor: "transparent" }} />
+              </Layout.Header>
+              <Layout hasSider>
+                <Layout.Sider theme="light" width={180}>
+                  <Menu
+                    mode="inline"
+                    defaultOpenKeys={["sub1"]}
+                    selectedKeys={[selected()]}
+                    onSelect={(info) => selected.set(info.key)}
+                    items={sideItems}
+                  />
+                </Layout.Sider>
+                <Layout style={{ paddingHorizontal: 20, paddingBottom: 20 }}>
+                  <Breadcrumb style={{ marginVertical: 12 }} items={[{ title: "Home" }, { title: "List" }, { title: "App" }]} />
+                  <Layout.Content style={{ padding: 20, minHeight: 160, borderRadius: token().borderRadiusLG, backgroundColor: token().colorBgContainer }}>
+                    <Text style={{ fontSize: 13, color: token().colorText }}>{`Content (option ${selected()})`}</Text>
+                  </Layout.Content>
+                </Layout>
+              </Layout>
+            </Layout>
+          );
+        },
+      },
+      {
+        id: "layout-side",
+        title: { zh: "侧边布局", en: "Sider" },
+        description: {
+          zh: "侧边两列式布局。页面横向空间有限时，侧边导航可收起，底部触发器带平滑宽度过渡动画。",
+          en: "Collapsible dark sidebar with logo placeholder, nested submenus, breadcrumb, and smooth 200ms width transition.",
         },
         span: 2,
         code: `import { signal } from "nsh";
-import { Layout, Menu } from "nui";
+import { Breadcrumb, Icon, Layout, Menu } from "nui";
 
 const collapsed = signal(false);
 
-<Layout hasSider style={{ height: 240 }}>
+<Layout hasSider style={{ height: 320 }}>
   <Layout.Sider
     collapsible
     collapsed={collapsed()}
-    onCollapse={(c) => collapsed.set(c)}
-    theme="dark"
-    width={180}
-    collapsedWidth={64}
+    onCollapse={(val) => collapsed.set(val)}
+    width={200}
+    collapsedWidth={80}
   >
-    <Menu theme="dark" mode="inline" inlineCollapsed={collapsed()} items={items} />
+    <View style={{ height: 32, margin: 16, borderRadius: 6, backgroundColor: "rgba(255,255,255,0.2)" }} />
+    <Menu theme="dark" mode="inline" defaultSelectedKeys={["1"]} items={items} />
   </Layout.Sider>
   <Layout>
-    <Layout.Header>Workspace</Layout.Header>
-    <Layout.Content>Content Area</Layout.Content>
+    <Layout.Header style={{ backgroundColor: token().colorBgContainer }} />
+    <Layout.Content style={{ paddingHorizontal: 16 }}>
+      <Breadcrumb items={[{ title: "User" }, { title: "Bill" }]} style={{ marginVertical: 12 }} />
+      <View style={{ padding: 20, flex: 1, borderRadius: 8, backgroundColor: token().colorBgContainer }}>
+        Bill is a cat.
+      </View>
+    </Layout.Content>
+    <Layout.Footer style={{ alignItems: "center" }}>Ant Design ©2026 Created by NUI</Layout.Footer>
   </Layout>
 </Layout>`,
         render: () => {
           const { token } = useToken();
           const collapsed = signal(false);
-          const themeMode = signal<LayoutSiderProps["theme"]>("dark");
-          const selected = signal("dashboard");
-          const navItems: MenuProps["items"] = [
-            { key: "dashboard", label: t("仪表盘", "Dashboard"), icon: <Icon name="dashboard" size={14} /> },
-            { key: "projects", label: t("项目", "Projects"), icon: <Icon name="appstore" size={14} /> },
-            { key: "settings", label: t("设置", "Settings"), icon: <Icon name="setting" size={14} /> },
+          const selected = signal("1");
+          const items: MenuProps["items"] = [
+            { key: "1", label: "Option 1", icon: <Icon name="pie-chart" size={14} /> },
+            { key: "2", label: "Option 2", icon: <Icon name="laptop" size={14} /> },
+            {
+              key: "sub1",
+              label: "User",
+              icon: <Icon name="user" size={14} />,
+              children: [
+                { key: "3", label: "Tom" },
+                { key: "4", label: "Bill" },
+                { key: "5", label: "Alex" },
+              ],
+            },
+            {
+              key: "sub2",
+              label: "Team",
+              icon: <Icon name="team" size={14} />,
+              children: [
+                { key: "6", label: "Team 1" },
+                { key: "8", label: "Team 2" },
+              ],
+            },
+            { key: "9", label: "Files", icon: <Icon name="file" size={14} /> },
           ];
           return (
-            <View style={{ gap: 10 }}>
-              <Segmented
-                size="small"
-                value={themeMode() ?? "dark"}
-                options={[
-                  { label: "dark", value: "dark" },
-                  { label: "light", value: "light" },
-                ]}
-                onChange={(v) => themeMode.set(v as "dark" | "light")}
-              />
-              <Layout
-                hasSider
-                style={{
-                  height: 230,
-                  borderRadius: token().borderRadiusLG,
-                  overflow: "hidden",
-                  borderWidth: token().lineWidth,
-                  borderColor: token().colorBorderSecondary,
-                }}
+            <Layout
+              hasSider
+              style={{
+                height: 320,
+                borderRadius: token().borderRadiusLG,
+                overflow: "hidden",
+                borderWidth: token().lineWidth,
+                borderColor: token().colorBorderSecondary,
+              }}
+            >
+              <Layout.Sider
+                collapsible
+                collapsed={collapsed()}
+                onCollapse={(val) => collapsed.set(val)}
+                width={200}
+                collapsedWidth={80}
               >
-                <Layout.Sider
-                  collapsible
-                  collapsed={collapsed()}
-                  onCollapse={(c) => collapsed.set(c)}
-                  theme={themeMode()}
-                  width={180}
-                  collapsedWidth={64}
-                >
-                  <Menu
-                    theme={themeMode()}
-                    mode="inline"
-                    inlineCollapsed={collapsed()}
-                    selectedKeys={[selected()]}
-                    onSelect={(info) => selected.set(info.key)}
-                    items={navItems}
-                  />
-                </Layout.Sider>
-                <Layout>
-                  <Layout.Header style={{ height: 44, paddingHorizontal: 16, backgroundColor: token().colorBgContainer, borderBottomWidth: token().lineWidth, borderColor: token().colorBorderSecondary }}>
-                    <Text style={{ fontSize: 13, fontWeight: "600", color: token().colorTextHeading }}>
-                      {`${t("当前页面：", "Active Route: ")}${selected()}`}
+                <View style={{ height: 32, margin: 12, borderRadius: 6, backgroundColor: "rgba(255,255,255,0.2)" }} />
+                <Menu
+                  theme="dark"
+                  mode="inline"
+                  selectedKeys={[selected()]}
+                  onSelect={(info) => selected.set(info.key)}
+                  items={items}
+                />
+              </Layout.Sider>
+              <Layout>
+                <Layout.Header style={{ height: 48, paddingHorizontal: 16, backgroundColor: token().colorBgContainer }} />
+                <Layout.Content style={{ paddingHorizontal: 16 }}>
+                  <Breadcrumb style={{ marginVertical: 12 }} items={[{ title: "User" }, { title: "Bill" }]} />
+                  <View style={{ padding: 20, flex: 1, borderRadius: token().borderRadiusLG, backgroundColor: token().colorBgContainer }}>
+                    <Text style={{ fontSize: 13, color: token().colorText }}>
+                      {`Bill is a cat. (${t("当前选中：", "Selected: ")}${selected()})`}
                     </Text>
-                  </Layout.Header>
-                  <Layout.Content style={{ padding: 16, backgroundColor: token().colorBgLayout }}>
-                    <View style={{ padding: 16, borderRadius: token().borderRadius, backgroundColor: token().colorBgContainer, flex: 1 }}>
-                      <Text style={{ fontSize: 13, color: token().colorTextSecondary }}>
-                        {t("点击左下角触发器即可展开/收起侧边栏。", "Click the bottom sider trigger to collapse or expand.")}
-                      </Text>
+                  </View>
+                </Layout.Content>
+                <Layout.Footer style={{ paddingVertical: 12, alignItems: "center" }}>
+                  <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>Ant Design ©2026 Created by NUI</Text>
+                </Layout.Footer>
+              </Layout>
+            </Layout>
+          );
+        },
+      },
+      {
+        id: "layout-custom-trigger",
+        title: { zh: "自定义触发器", en: "Custom Trigger" },
+        description: {
+          zh: "要使用自定义触发器，可以设置 trigger={null} 来隐藏默认设定，并在 Header 中控制 collapsed。",
+          en: "Hide the default bottom trigger with trigger={null} and control collapsed from the Header.",
+        },
+        span: 2,
+        code: `import { signal } from "nsh";
+import { Button, Icon, Layout, Menu } from "nui";
+
+const collapsed = signal(false);
+
+<Layout hasSider style={{ height: 240 }}>
+  <Layout.Sider trigger={null} collapsible collapsed={collapsed()} width={200} collapsedWidth={80}>
+    <View style={{ height: 32, margin: 16, borderRadius: 6, backgroundColor: "rgba(255,255,255,0.2)" }} />
+    <Menu theme="dark" mode="inline" defaultSelectedKeys={["1"]} items={items} />
+  </Layout.Sider>
+  <Layout>
+    <Layout.Header style={{ paddingHorizontal: 0, backgroundColor: token().colorBgContainer }}>
+      <Button
+        type="text"
+        icon={<Icon name={collapsed() ? "menu-unfold" : "menu-fold"} size={16} />}
+        onClick={() => collapsed.update((v) => !v)}
+        style={{ width: 64, height: 64, borderRadius: 0 }}
+      />
+    </Layout.Header>
+    <Layout.Content style={{ margin: 16, padding: 20, backgroundColor: token().colorBgContainer }}>
+      Content
+    </Layout.Content>
+  </Layout>
+</Layout>`,
+        render: () => {
+          const { token } = useToken();
+          const collapsed = signal(false);
+          const selected = signal("1");
+          const items: MenuProps["items"] = [
+            { key: "1", label: "nav 1", icon: <Icon name="user" size={14} /> },
+            { key: "2", label: "nav 2", icon: <Icon name="video" size={14} /> },
+            { key: "3", label: "nav 3", icon: <Icon name="upload" size={14} /> },
+          ];
+          return (
+            <Layout
+              hasSider
+              style={{
+                height: 240,
+                borderRadius: token().borderRadiusLG,
+                overflow: "hidden",
+                borderWidth: token().lineWidth,
+                borderColor: token().colorBorderSecondary,
+              }}
+            >
+              <Layout.Sider trigger={null} collapsible collapsed={collapsed()} width={200} collapsedWidth={80}>
+                <View style={{ height: 32, margin: 12, borderRadius: 6, backgroundColor: "rgba(255,255,255,0.2)" }} />
+                <Menu
+                  theme="dark"
+                  mode="inline"
+                  selectedKeys={[selected()]}
+                  onSelect={(info) => selected.set(info.key)}
+                  items={items}
+                />
+              </Layout.Sider>
+              <Layout>
+                <Layout.Header
+                  style={{
+                    height: 64,
+                    paddingHorizontal: 0,
+                    backgroundColor: token().colorBgContainer,
+                    borderBottomWidth: token().lineWidth,
+                    borderColor: token().colorBorderSecondary,
+                  }}
+                >
+                  <Button
+                    type="text"
+                    accessibilityLabel={collapsed() ? "Expand sidebar" : "Collapse sidebar"}
+                    icon={<Icon name={collapsed() ? "menu-unfold" : "menu-fold"} size={16} />}
+                    onClick={() => collapsed.update((v) => !v)}
+                    style={{ width: 64, height: 64, borderRadius: 0 }}
+                  />
+                </Layout.Header>
+                <Layout.Content
+                  style={{
+                    margin: 16,
+                    padding: 20,
+                    borderRadius: token().borderRadiusLG,
+                    backgroundColor: token().colorBgContainer,
+                  }}
+                >
+                  <Text style={{ fontSize: 13, color: token().colorText }}>
+                    {t("点击左上角自定义触发器切换侧边栏展开/收起。", "Click the header trigger button to toggle the sidebar.")}
+                  </Text>
+                </Layout.Content>
+              </Layout>
+            </Layout>
+          );
+        },
+      },
+      {
+        id: "layout-collapsible-overlay",
+        title: { zh: "折叠覆盖布局", en: "Collapsible Overlay" },
+        description: {
+          zh: "结合 position: 'absolute' 与 collapsedWidth={0}，侧边栏展开时覆盖在内容之上而不挤压主区域宽度，右侧提供 40×40 浮动触发器。",
+          en: "Absolute-positioned overlay Sider with collapsedWidth={0} and a 40x40 floating edge trigger so content width stays fixed.",
+        },
+        span: 2,
+        code: `import { signal } from "nsh";
+import { Layout, Menu } from "nui";
+
+const collapsed = signal(true);
+
+<Layout style={{ position: "relative", height: 260, overflow: "hidden" }}>
+  <Layout.Sider
+    collapsible
+    collapsedWidth={0}
+    collapsed={collapsed()}
+    onCollapse={(c) => collapsed.set(c)}
+    style={{ position: "absolute", top: 0, bottom: 0, left: 0, zIndex: 10 }}
+  >
+    <Menu theme="dark" mode="inline" items={items} />
+  </Layout.Sider>
+  <Layout>
+    <Layout.Header style={{ backgroundColor: token().colorBgContainer, paddingHorizontal: 56 }}>
+      Overlay Header
+    </Layout.Header>
+    <Layout.Content style={{ margin: 16, padding: 20, backgroundColor: token().colorBgContainer }}>
+      Content keeps constant width.
+    </Layout.Content>
+  </Layout>
+</Layout>`,
+        render: () => {
+          const { token } = useToken();
+          const collapsed = signal(true);
+          const selected = signal("1");
+          const items: MenuProps["items"] = [
+            { key: "1", label: "nav 1", icon: <Icon name="user" size={14} /> },
+            { key: "2", label: "nav 2", icon: <Icon name="video" size={14} /> },
+            { key: "3", label: "nav 3", icon: <Icon name="upload" size={14} /> },
+          ];
+          return (
+            <Layout
+              style={{
+                position: "relative",
+                height: 260,
+                borderRadius: token().borderRadiusLG,
+                overflow: "hidden",
+                borderWidth: token().lineWidth,
+                borderColor: token().colorBorderSecondary,
+              }}
+            >
+              <Layout>
+                <Layout.Header
+                  style={{
+                    height: 52,
+                    paddingHorizontal: 56,
+                    backgroundColor: token().colorBgContainer,
+                    borderBottomWidth: token().lineWidth,
+                    borderColor: token().colorBorderSecondary,
+                  }}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: "600", color: token().colorTextHeading }}>
+                    {t("折叠覆盖布局（内容宽度固定）", "Overlay Header (fixed content width)")}
+                  </Text>
+                </Layout.Header>
+                <Layout.Content
+                  style={{
+                    margin: 16,
+                    padding: 20,
+                    borderRadius: token().borderRadiusLG,
+                    backgroundColor: token().colorBgContainer,
+                  }}
+                >
+                  <Text style={{ fontSize: 13, color: token().colorTextSecondary }}>
+                    {t(
+                      "点击右侧边缘 40×40 浮动按钮，侧边栏将从左侧滑出覆盖在内容层上方，主内容宽度不会发生挤压。",
+                      "Click the 40x40 floating trigger to slide the sidebar over content without squeezing width.",
+                    )}
+                  </Text>
+                </Layout.Content>
+              </Layout>
+              <Layout.Sider
+                collapsible
+                collapsedWidth={0}
+                width={200}
+                collapsed={collapsed()}
+                onCollapse={(c) => collapsed.set(c)}
+                zeroWidthTriggerStyle={{ top: 6 }}
+                style={{ position: "absolute", top: 0, bottom: 0, left: 0, zIndex: 10 }}
+              >
+                <View style={{ height: 32, margin: 12, borderRadius: 6, backgroundColor: "rgba(255,255,255,0.2)" }} />
+                <Menu
+                  theme="dark"
+                  mode="inline"
+                  selectedKeys={[selected()]}
+                  onSelect={(info) => selected.set(info.key)}
+                  items={items}
+                />
+              </Layout.Sider>
+            </Layout>
+          );
+        },
+      },
+      {
+        id: "layout-responsive",
+        title: { zh: "响应式布局", en: "Responsive" },
+        description: {
+          zh: "Layout.Sider 支持 breakpoint 响应式断点（xs=480px .. xxxl=1920px），窗口宽度低于断点时自动收起至 collapsedWidth={0} 并触发 onBreakpoint。",
+          en: "Set breakpoint (xs=480px .. xxxl=1920px) and collapsedWidth={0} to auto-collapse on narrow viewports.",
+        },
+        span: 2,
+        code: `import { Layout, Menu } from "nui";
+
+<Layout hasSider style={{ height: 220 }}>
+  <Layout.Sider
+    breakpoint="lg"
+    collapsedWidth={0}
+    onBreakpoint={(broken) => console.log(broken)}
+    onCollapse={(collapsed, type) => console.log(collapsed, type)}
+  >
+    <Menu theme="dark" mode="inline" defaultSelectedKeys={["4"]} items={items} />
+  </Layout.Sider>
+  <Layout>
+    <Layout.Header style={{ backgroundColor: token().colorBgContainer }} />
+    <Layout.Content style={{ margin: 16, padding: 20, backgroundColor: token().colorBgContainer }}>
+      Content
+    </Layout.Content>
+  </Layout>
+</Layout>`,
+        render: () => {
+          const { token } = useToken();
+          const brokenState = signal(false);
+          const collapseInfo = signal("none");
+          const items: MenuProps["items"] = [
+            { key: "1", label: "nav 1", icon: <Icon name="user" size={14} /> },
+            { key: "2", label: "nav 2", icon: <Icon name="video" size={14} /> },
+            { key: "3", label: "nav 3", icon: <Icon name="upload" size={14} /> },
+            { key: "4", label: "nav 4", icon: <Icon name="user" size={14} /> },
+          ];
+          return (
+            <Layout
+              hasSider
+              style={{
+                height: 220,
+                borderRadius: token().borderRadiusLG,
+                overflow: "hidden",
+                borderWidth: token().lineWidth,
+                borderColor: token().colorBorderSecondary,
+              }}
+            >
+              <Layout.Sider
+                breakpoint="lg"
+                collapsedWidth={0}
+                zeroWidthTriggerStyle={{ top: 4 }}
+                onBreakpoint={(broken) => brokenState.set(broken)}
+                onCollapse={(c, type) => collapseInfo.set(`${c ? "collapsed" : "expanded"} (${type})`)}
+              >
+                <View style={{ height: 28, margin: 12, borderRadius: 6, backgroundColor: "rgba(255,255,255,0.2)" }} />
+                <Menu theme="dark" mode="inline" defaultSelectedKeys={["4"]} items={items} />
+              </Layout.Sider>
+              <Layout>
+                <Layout.Header style={{ height: 48, paddingLeft: brokenState() ? 52 : 16, paddingRight: 16, backgroundColor: token().colorBgContainer, borderBottomWidth: token().lineWidth, borderColor: token().colorBorderSecondary }}>
+                  <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>
+                    {`broken: ${String(brokenState())} | last: ${collapseInfo()}`}
+                  </Text>
+                </Layout.Header>
+                <Layout.Content style={{ margin: 16, padding: 20, borderRadius: token().borderRadiusLG, backgroundColor: token().colorBgContainer }}>
+                  <Text style={{ fontSize: 13, color: token().colorText }}>
+                    {t("调整窗口宽度至小于 992px（lg），侧边栏将自动收起并展示浮动菜单按钮。", "Resize viewport below 992px (lg) to auto-collapse Sider into the zero-width trigger.")}
+                  </Text>
+                </Layout.Content>
+              </Layout>
+            </Layout>
+          );
+        },
+      },
+      {
+        id: "layout-fixed-header",
+        title: { zh: "固定头部", en: "Fixed Header" },
+        description: {
+          zh: "一般用于固定顶部导航，方便页面切换。下方在限定高度的滚动容器内演示滚动时顶部 Header 保持固定。",
+          en: "Keep the top navigation bar anchored while scrolling the main content below.",
+        },
+        span: 2,
+        code: `import { Scroll } from "nsh";
+import { Breadcrumb, Layout, Menu } from "nui";
+
+<Layout style={{ height: 260, overflow: "hidden" }}>
+  <Layout.Header style={{ height: 56, paddingHorizontal: 24, zIndex: 10 }}>
+    <Menu theme="dark" mode="horizontal" defaultSelectedKeys={["2"]} items={items} />
+  </Layout.Header>
+  <Scroll style={{ flex: 1 }}>
+    <Layout.Content style={{ paddingHorizontal: 24 }}>
+      <Breadcrumb items={[{ title: "Home" }, { title: "List" }, { title: "App" }]} />
+      <View style={{ padding: 20, minHeight: 520, backgroundColor: token().colorBgContainer }}>
+        Scrollable content...
+      </View>
+    </Layout.Content>
+    <Layout.Footer style={{ alignItems: "center" }}>Ant Design ©2026 Created by NUI</Layout.Footer>
+  </Scroll>
+</Layout>`,
+        render: () => {
+          const { token } = useToken();
+          const items: MenuProps["items"] = [
+            { key: "1", label: "nav 1" },
+            { key: "2", label: "nav 2" },
+            { key: "3", label: "nav 3" },
+          ];
+          const rows = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+          return (
+            <Layout
+              style={{
+                height: 260,
+                borderRadius: token().borderRadiusLG,
+                overflow: "hidden",
+                borderWidth: token().lineWidth,
+                borderColor: token().colorBorderSecondary,
+              }}
+            >
+              <Layout.Header style={{ height: 56, paddingHorizontal: 24, gap: 20, zIndex: 10 }}>
+                <View style={{ width: 96, height: 28, borderRadius: 6, backgroundColor: "rgba(255,255,255,0.2)", flexShrink: 0 }} />
+                <Menu theme="dark" mode="horizontal" defaultSelectedKeys={["2"]} items={items} style={{ flex: 1, backgroundColor: "transparent" }} />
+              </Layout.Header>
+              <Scroll style={{ flex: 1 }}>
+                <View style={{ flexShrink: 0 }}>
+                  <Layout.Content style={{ paddingHorizontal: 24, flex: "none" }}>
+                    <Breadcrumb style={{ marginVertical: 12 }} items={[{ title: "Home" }, { title: "List" }, { title: "App" }]} />
+                    <View style={{ padding: 20, gap: 14, borderRadius: token().borderRadiusLG, backgroundColor: token().colorBgContainer }}>
+                      <Each of={rows} key={(r) => r}>
+                        {(r) => (
+                          <Text style={{ fontSize: 13, color: token().colorText }}>
+                            {`${t("固定头部滚动内容行", "Scrollable content row")} #${r()}`}
+                          </Text>
+                        )}
+                      </Each>
                     </View>
                   </Layout.Content>
-                </Layout>
-              </Layout>
-            </View>
+                  <Layout.Footer style={{ paddingVertical: 14, alignItems: "center", flexShrink: 0 }}>
+                    <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>Ant Design ©2026 Created by NUI</Text>
+                  </Layout.Footer>
+                </View>
+              </Scroll>
+            </Layout>
+          );
+        },
+      },
+      {
+        id: "layout-fixed-sider",
+        title: { zh: "固定侧边栏", en: "Fixed Sider" },
+        description: {
+          zh: "当内容较长时，使用固定侧边栏可以提供更好的体验。下方右侧内容独立滚动时左侧 Sider 保持固定。",
+          en: "Keep the sidebar fixed in place while long right-side content scrolls independently.",
+        },
+        span: 2,
+        code: `import { Scroll } from "nsh";
+import { Layout, Menu } from "nui";
+
+<Layout hasSider style={{ height: 260, overflow: "hidden" }}>
+  <Layout.Sider width={180}>
+    <Menu theme="dark" mode="inline" defaultSelectedKeys={["4"]} items={items} />
+  </Layout.Sider>
+  <Scroll style={{ flex: 1 }}>
+    <Layout.Header style={{ backgroundColor: token().colorBgContainer }} />
+    <Layout.Content style={{ margin: 16, padding: 20, backgroundColor: token().colorBgContainer }}>
+      Long scrollable content...
+    </Layout.Content>
+    <Layout.Footer style={{ alignItems: "center" }}>Ant Design ©2026 Created by NUI</Layout.Footer>
+  </Scroll>
+</Layout>`,
+        render: () => {
+          const { token } = useToken();
+          const items: MenuProps["items"] = [
+            { key: "1", label: "nav 1", icon: <Icon name="user" size={14} /> },
+            { key: "2", label: "nav 2", icon: <Icon name="video" size={14} /> },
+            { key: "3", label: "nav 3", icon: <Icon name="upload" size={14} /> },
+            { key: "4", label: "nav 4", icon: <Icon name="bar-chart" size={14} /> },
+          ];
+          const rows = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+          return (
+            <Layout
+              hasSider
+              style={{
+                height: 260,
+                borderRadius: token().borderRadiusLG,
+                overflow: "hidden",
+                borderWidth: token().lineWidth,
+                borderColor: token().colorBorderSecondary,
+              }}
+            >
+              <Layout.Sider width={180}>
+                <View style={{ height: 28, margin: 12, borderRadius: 6, backgroundColor: "rgba(255,255,255,0.2)" }} />
+                <Menu theme="dark" mode="inline" defaultSelectedKeys={["4"]} items={items} />
+              </Layout.Sider>
+              <Scroll style={{ flex: 1 }}>
+                <View style={{ flexShrink: 0 }}>
+                  <Layout.Header style={{ height: 48, paddingHorizontal: 16, backgroundColor: token().colorBgContainer, borderBottomWidth: token().lineWidth, borderColor: token().colorBorderSecondary }}>
+                    <Text style={{ fontSize: 13, fontWeight: "600", color: token().colorTextHeading }}>Fixed Sider</Text>
+                  </Layout.Header>
+                  <Layout.Content style={{ margin: 16, padding: 20, gap: 12, flex: "none", borderRadius: token().borderRadiusLG, backgroundColor: token().colorBgContainer }}>
+                    <Each of={rows} key={(r) => r}>
+                      {(r) => (
+                        <Text style={{ fontSize: 13, color: token().colorText }}>
+                          {`${t("长内容区域第", "Long scrollable line")} ${r()}`}
+                        </Text>
+                      )}
+                    </Each>
+                  </Layout.Content>
+                  <Layout.Footer style={{ paddingVertical: 14, alignItems: "center", flexShrink: 0 }}>
+                    <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>Ant Design ©2026 Created by NUI</Text>
+                  </Layout.Footer>
+                </View>
+              </Scroll>
+            </Layout>
           );
         },
       },
     ],
     api: [
-      { name: "Layout.hasSider", description: { zh: "子元素中是否含有 Sider，避免样式抖动", en: "Explicitly treat layout as row with Sider" }, type: "boolean", defaultValue: "false" },
-      { name: "Sider.collapsible", description: { zh: "是否可收起", en: "Whether sider can collapse" }, type: "boolean", defaultValue: "false" },
-      { name: "Sider.collapsed", description: { zh: "当前收起状态", en: "Controlled collapsed state" }, type: "boolean", defaultValue: "-" },
-      { name: "Sider.width", description: { zh: "侧边栏宽度", en: "Expanded width" }, type: "number | string", defaultValue: "200" },
-      { name: "Sider.collapsedWidth", description: { zh: "收缩宽度", en: "Collapsed width" }, type: "number | string", defaultValue: "80" },
-      { name: "Sider.theme", description: { zh: "主题颜色", en: "Sider color theme" }, type: "'light' | 'dark'", defaultValue: "'dark'" },
-      { name: "Sider.breakpoint", description: { zh: "触发响应式布局的断点", en: "Responsive collapse breakpoint" }, type: "'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'xxl'", defaultValue: "-" },
+      { name: "Layout.hasSider", description: { zh: "表示子元素里有 Sider，避免样式闪动", en: "Explicitly indicate a child Sider to avoid layout flicker" }, type: "boolean", defaultValue: "-" },
+      { name: "Sider.breakpoint", description: { zh: "触发响应式布局的断点（xs=480, sm=576, md=768, lg=992, xl=1200, xxl=1600, xxxl=1920）", en: "Breakpoints of the responsive layout" }, type: "'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'xxl' | 'xxxl'", defaultValue: "-" },
+      { name: "Sider.classes", description: { zh: "用于自定义 Sider 内部各语义化结构类名", en: "Semantic class names for Sider internals" }, type: "LayoutSiderClassNamesType", defaultValue: "-" },
+      { name: "Sider.collapsed", description: { zh: "当前收起状态（受控）", en: "Controlled collapsed state" }, type: "boolean", defaultValue: "-" },
+      { name: "Sider.collapsedWidth", description: { zh: "收缩宽度，设置为 0 会出现特殊 40×40 浮动 trigger", en: "Width of collapsed sidebar; 0 shows a floating 40x40 trigger" }, type: "number | string", defaultValue: "80" },
+      { name: "Sider.collapsible", description: { zh: "是否可收起", en: "Whether sider can be collapsed" }, type: "boolean", defaultValue: "false" },
+      { name: "Sider.defaultCollapsed", description: { zh: "是否默认收起", en: "Initial collapsed state" }, type: "boolean", defaultValue: "false" },
+      { name: "Sider.reverseArrow", description: { zh: "翻转折叠提示箭头的方向（当 Sider 在右边时使用）", en: "Reverse direction of arrow for right-side Sider" }, type: "boolean", defaultValue: "false" },
+      { name: "Sider.styles", description: { zh: "用于自定义 Sider 内部各语义化结构样式", en: "Semantic inline styles for Sider internals" }, type: "LayoutSiderStylesType", defaultValue: "-" },
+      { name: "Sider.theme", description: { zh: "主题颜色", en: "Color theme of the sidebar" }, type: "'light' | 'dark'", defaultValue: "'dark'" },
+      { name: "Sider.trigger", description: { zh: "自定义 trigger，设置为 null 时隐藏 trigger", en: "Custom trigger element; null hides trigger" }, type: "JSX.Element | null", defaultValue: "-" },
+      { name: "Sider.width", description: { zh: "侧边栏宽度", en: "Expanded width of the sidebar" }, type: "number | string", defaultValue: "200" },
+      { name: "Sider.zeroWidthTriggerStyle", description: { zh: "指定当 collapsedWidth 为 0 时出现的特殊 trigger 的样式", en: "Custom style of the zero-width trigger" }, type: "StyleProp<ViewStyle>", defaultValue: "-" },
     ],
     events: [
-      { name: "Sider.onCollapse", description: { zh: "展开/收起时的回调", en: "Fired when collapse state toggles" }, type: "(collapsed: boolean, type: CollapseType) => void" },
+      { name: "Sider.onBreakpoint", description: { zh: "触发响应式断点时的回调", en: "Callback when responsive breakpoint changes" }, type: "(broken: boolean) => void" },
+      { name: "Sider.onCollapse", description: { zh: "展开-收起时的回调", en: "Callback when collapse state changes" }, type: "(collapsed: boolean, type: 'clickTrigger' | 'responsive') => void" },
     ],
     semantic: [
       { name: "root", description: { zh: "Sider 根容器", en: "Sider root container" } },
       { name: "body", description: { zh: "Sider 内容包裹层", en: "Sider body content wrapper" } },
     ],
     tokens: [
-      { name: "colorBgLayout", description: { zh: "Layout 主体背景色", en: "Main layout background color" }, type: "string", defaultValue: "#f5f5f5" },
+      { name: "headerBg", description: { zh: "顶部背景色", en: "Background color of header" }, type: "string", defaultValue: "#001529" },
+      { name: "headerHeight", description: { zh: "顶部高度", en: "Height of header" }, type: "number", defaultValue: "64" },
+      { name: "headerPadding", description: { zh: "顶部内边距", en: "Padding of header" }, type: "string", defaultValue: "0 50px" },
+      { name: "headerColor", description: { zh: "顶部文字颜色", en: "Text color of header" }, type: "string", defaultValue: "rgba(0, 0, 0, 0.88)" },
+      { name: "bodyBg", description: { zh: "主体背景色（colorBgLayout）", en: "Background color of layout body" }, type: "string", defaultValue: "#f5f5f5" },
+      { name: "footerBg", description: { zh: "底部背景色", en: "Background color of footer" }, type: "string", defaultValue: "#f5f5f5" },
+      { name: "footerPadding", description: { zh: "底部内边距", en: "Padding of footer" }, type: "string", defaultValue: "24px 50px" },
+      { name: "siderBg", description: { zh: "侧边栏背景色", en: "Background color of sider" }, type: "string", defaultValue: "#001529" },
+      { name: "triggerBg", description: { zh: "侧边栏开关背景色", en: "Background color of trigger" }, type: "string", defaultValue: "#002140" },
+      { name: "triggerColor", description: { zh: "侧边栏开关颜色", en: "Text/icon color of trigger" }, type: "string", defaultValue: "#fff" },
+      { name: "triggerHeight", description: { zh: "侧边栏开关高度", en: "Height of trigger" }, type: "number", defaultValue: "48" },
+      { name: "zeroTriggerWidth", description: { zh: "零宽开关宽度", en: "Width of zero-width trigger" }, type: "number", defaultValue: "40" },
+      { name: "zeroTriggerHeight", description: { zh: "零宽开关高度", en: "Height of zero-width trigger" }, type: "number", defaultValue: "40" },
+      { name: "lightSiderBg", description: { zh: "亮色主题侧边栏背景色", en: "Background color of light sider" }, type: "string", defaultValue: "#ffffff" },
+      { name: "lightTriggerBg", description: { zh: "亮色主题侧边栏开关背景色", en: "Background color of light trigger" }, type: "string", defaultValue: "#ffffff" },
+      { name: "lightTriggerColor", description: { zh: "亮色主题侧边栏开关颜色", en: "Text/icon color of light trigger" }, type: "string", defaultValue: "rgba(0, 0, 0, 0.88)" },
     ],
   },
   {
@@ -834,92 +1610,282 @@ const collapsed = signal(false);
     demos: [
       {
         id: "masonry-basic",
-        title: { zh: "动态列数与增删瀑布流", en: "Dynamic Columns & Items" },
+        title: { zh: "基础用法", en: "Basic" },
         description: {
-          zh: "切换 columns 与增删条目，Masonry 会自动把卡片分配到当前最矮的列。",
-          en: "Adjust columns or add/remove cards to watch automatic shortest-column placement.",
+          zh: "4 列基础瀑布流（gutter=16），使用最短列优先策略排布 15 张卡片；第 5 张通过 children 渲染特殊封面卡片。",
+          en: "4-column waterfall layout (gutter=16) with 15 varied-height cards and a special cover card via children.",
+        },
+        span: 2,
+        code: `import { Masonry } from "nui";
+
+const heights = [150, 50, 90, 70, 110, 150, 130, 80, 50, 90, 100, 150, 60, 50, 80];
+const items = heights.map((height, index) => ({
+  key: index,
+  height: index === 4 ? 196 : height,
+  data: { index, height },
+  children: index === 4 ? <SpecialCoverCard /> : undefined,
+}));
+
+<Masonry columns={4} gutter={16} items={items} itemRender={(info) => <Card>{info.index + 1}</Card>} />`,
+        render: () => {
+          const { token } = useToken();
+          const items: MasonryItemType<{ index: number; height: number }>[] = MASONRY_BASIC_HEIGHTS.map((height, index) => ({
+            key: index,
+            height: index === 4 ? 196 : height,
+            data: { index, height },
+            children:
+              index === 4 ? (
+                <View
+                  style={{
+                    height: 196,
+                    borderRadius: token().borderRadiusLG,
+                    borderWidth: token().lineWidth,
+                    borderColor: token().colorBorderSecondary,
+                    backgroundColor: token().colorBgContainer,
+                    overflow: "hidden",
+                  }}
+                >
+                  <Image
+                    src={MASONRY_BASIC_COVER_URL}
+                    style={{ width: "100%", height: 128, objectFit: "cover" }}
+                  />
+                  <View style={{ paddingHorizontal: 12, paddingVertical: 10, gap: 2 }}>
+                    <Text style={{ fontSize: 13, fontWeight: "600", color: token().colorTextHeading }}>I&apos;m Special</Text>
+                    <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>Let&apos;s have a meal</Text>
+                  </View>
+                </View>
+              ) : undefined,
+          }));
+          return (
+            <Masonry
+              columns={4}
+              gutter={16}
+              items={items}
+              itemRender={(info) => (
+                <View
+                  style={{
+                    height: info.data.height,
+                    padding: 12,
+                    borderRadius: token().borderRadiusLG,
+                    borderWidth: token().lineWidth,
+                    borderColor: token().colorBorderSecondary,
+                    backgroundColor: token().colorBgContainer,
+                  }}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: "500", color: token().colorText }}>
+                    {`${info.index + 1}`}
+                  </Text>
+                </View>
+              )}
+            />
+          );
+        },
+      },
+      {
+        id: "masonry-responsive",
+        title: { zh: "响应式", en: "Responsive" },
+        description: {
+          zh: "同时支持响应式 columns 与响应式 gutter 对象，窗口宽度变化时所有卡片按 300ms ease-out 曲线平滑重排。",
+          en: "Combine responsive columns and gutter breakpoint maps with smooth 300ms ease-out reflow.",
         },
         span: 2,
         code: `import { Masonry } from "nui";
 
 <Masonry
-  columns={columns()}
-  gutter={[12, 12]}
-  items={items()}
+  columns={{ xs: 1, sm: 2, md: 3, lg: 4 }}
+  gutter={{ xs: 8, sm: 12, md: 16 }}
+  items={items}
+  onLayoutChange={(info) => log.set(info.map((x) => "#" + x.key + "→C" + x.column).join(" · "))}
   itemRender={(info) => <Card>{info.data.title}</Card>}
 />`,
         render: () => {
           const { token } = useToken();
-          const columns = signal(3);
-          const list = signal<SampleCardData[]>(MASONRY_SEED);
-          const nextId = signal(MASONRY_SEED.length + 1);
-
-          const masonryItems = computed<MasonryItemType<SampleCardData>[]>(() =>
-            list().map((d) => ({ key: d.id, height: d.height, data: d })),
+          const summary = signal("-");
+          const subset = MASONRY_SEED.map((d) => ({ key: d.id, height: d.height - 20, data: d }));
+          return (
+            <View style={{ gap: 10 }}>
+              <Masonry
+                columns={{ xs: 1, sm: 2, md: 3, lg: 4 }}
+                gutter={{ xs: 8, sm: 12, md: 16 }}
+                items={subset}
+                onLayoutChange={(info) =>
+                  summary.set(info.map((item) => `#${item.key}→C${item.column}`).join(" · "))
+                }
+                itemRender={(info) => (
+                  <View
+                    style={{
+                      height: info.height ?? 90,
+                      padding: 12,
+                      borderRadius: token().borderRadiusLG,
+                      backgroundColor: token().colorBgContainer,
+                      borderWidth: token().lineWidth,
+                      borderColor: token().colorBorderSecondary,
+                      justifyContent: "space-between",
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, color: token().colorTextTertiary }}>{`#${info.data.id}`}</Text>
+                    <Text style={{ fontSize: 13, fontWeight: "600", color: token().colorTextHeading }}>{info.data.title}</Text>
+                  </View>
+                )}
+              />
+              <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>
+                {`${t("列分配：", "Columns: ")}${summary()}`}
+              </Text>
+            </View>
           );
+        },
+      },
+      {
+        id: "masonry-image",
+        title: { zh: "图片", en: "Image" },
+        description: {
+          zh: "使用真实图片构建 4 列瀑布流（与 antdv-next 官方示例同源），图片加载后按自然宽高比自动测高并重排平衡。",
+          en: "4-column real photo waterfall matching antdv-next, automatically measuring each photo's aspect ratio on load and rebalancing.",
+        },
+        span: 2,
+        code: `import { Image } from "nsh";
+import { Masonry } from "nui";
 
-          const addCard = () => {
+const imageList = [
+  "https://images.unsplash.com/photo-1510001618818-4b4e3d86bf0f?w=523&auto=format",
+  "https://images.unsplash.com/photo-1507513319174-e556268bb244?w=523&auto=format",
+  // ...16 photos total
+];
+const items = imageList.map((src, index) => ({ key: \`item-\${index}\`, data: src }));
+
+<Masonry
+  columns={4}
+  gutter={16}
+  items={items}
+  itemRender={(info) => <MasonryPhotoTile src={info.data} index={info.index} />}
+/>`,
+        render: () => {
+          const items = MASONRY_IMAGE_LIST.map((img, index) => ({ key: `item-${index}`, data: img }));
+          return (
+            <Masonry
+              columns={4}
+              gutter={16}
+              items={items}
+              itemRender={(info) => (
+                <MasonryPhotoTile src={info.data.src} initialRatio={info.data.ratio} index={info.index} />
+              )}
+            />
+          );
+        },
+      },
+      {
+        id: "masonry-dynamic",
+        title: { zh: "动态更新", en: "Dynamic" },
+        description: {
+          zh: "通过 onLayoutChange 记录并回写 item.column，移除任意卡片时其余卡片保持在原列并平滑上移；也可切换列数观察跨列滑移动画。",
+          en: "Persist item.column via onLayoutChange so removing any card keeps neighbors pinned in place while gliding smoothly; switch columns to watch cross-column glides.",
+        },
+        span: 2,
+        code: `import { signal } from "nsh";
+import { Button, Masonry } from "nui";
+
+const items = signal(seed);
+const removeItem = (key) => items.update((cur) => cur.filter((it) => it.key !== key));
+const handleLayoutChange = (sortInfo) => {
+  items.update((cur) =>
+    cur.map((it) => {
+      const hit = sortInfo.find((s) => s.key === it.key);
+      return hit && hit.column !== it.column ? { ...it, column: hit.column } : it;
+    }),
+  );
+};
+
+<Masonry columns={cols()} gutter={16} items={items()} onLayoutChange={handleLayoutChange} itemRender={...} />`,
+        render: () => {
+          const { token } = useToken();
+          const cols = signal(4);
+          const seedHeights = [150, 90, 110, 80, 120, 95, 130, 85];
+          const list = signal<MasonryItemType<{ id: number; height: number }>[]>(
+            seedHeights.map((height, idx) => ({
+              key: idx + 1,
+              height,
+              data: { id: idx + 1, height },
+            })),
+          );
+          const nextId = signal(seedHeights.length + 1);
+
+          const addItem = () => {
             const id = nextId();
-            const heights = [88, 120, 148, 102, 134];
-            const colors = ["#1677ff", "#722ed1", "#00b96b", "#fa541c", "#eb2f96"];
-            list.update((cur) => [
-              ...cur,
-              {
-                id,
-                title: `Card #${id}`,
-                height: heights[id % heights.length]!,
-                color: colors[id % colors.length]!,
-              },
-            ]);
+            const h = [90, 130, 75, 115, 145][id % 5]!;
+            list.update((cur) => [...cur, { key: id, height: h, data: { id, height: h } }]);
             nextId.set(id + 1);
           };
 
-          const popCard = () => {
-            list.update((cur) => (cur.length > 2 ? cur.slice(0, -1) : cur));
+          const removeItem = (key: string | number) => {
+            list.update((cur) => cur.filter((it) => it.key !== key));
+          };
+
+          const handleLayoutChange = (sortInfo: Array<{ key: string | number; column: number }>) => {
+            if (cols() !== 4) return;
+            const colMap = new Map(sortInfo.map((s) => [s.key, s.column]));
+            const cur = list();
+            const needsUpdate = cur.some((it) => {
+              const target = colMap.get(it.key);
+              return target !== undefined && it.column !== target;
+            });
+            if (needsUpdate) {
+              list.set(cur.map((it) => ({ ...it, column: colMap.get(it.key) ?? it.column })));
+            }
+          };
+
+          const handleColsChange = (nextCols: number) => {
+            cols.set(nextCols);
+            list.update((cur) => cur.map(({ column: _c, ...rest }) => rest));
           };
 
           return (
             <View style={{ gap: 12, width: "100%" }}>
               <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
                 <Segmented
-                  size="small"
-                  value={String(columns())}
+                  value={String(cols())}
                   options={[
                     { label: "2 Cols", value: "2" },
                     { label: "3 Cols", value: "3" },
                     { label: "4 Cols", value: "4" },
                   ]}
-                  onChange={(v) => columns.set(Number(v))}
+                  onChange={(v) => handleColsChange(Number(v))}
                 />
-                <Space size="small">
-                  <Button size="small" type="primary" icon={<Icon name="plus" size={12} />} onClick={addCard}>
-                    {t("新增", "Add")}
-                  </Button>
-                  <Button size="small" onClick={popCard}>
-                    {t("移除末尾", "Remove Last")}
-                  </Button>
-                </Space>
+                <Button size="small" type="primary" icon={<Icon name="plus" size={12} />} onClick={addItem}>
+                  {t("新增卡片", "Add Item")}
+                </Button>
               </View>
-
               <Masonry
-                columns={columns()}
-                gutter={[12, 12]}
-                items={masonryItems()}
+                columns={cols()}
+                gutter={16}
+                items={list()}
+                onLayoutChange={handleLayoutChange}
                 itemRender={(info) => (
                   <View
                     style={{
                       height: info.data.height,
-                      padding: 14,
+                      padding: 12,
                       borderRadius: token().borderRadiusLG,
-                      backgroundColor: info.data.color,
+                      borderWidth: token().lineWidth,
+                      borderColor: token().colorBorderSecondary,
+                      backgroundColor: token().colorBgContainer,
                       justifyContent: "space-between",
                     }}
                   >
-                    <Text style={{ color: "rgba(255,255,255,0.8)", fontSize: 11 }}>
-                      {`#${info.data.id} · ${info.data.height}px`}
-                    </Text>
-                    <Text style={{ color: "#fff", fontSize: 14, fontWeight: "600" }}>
-                      {info.data.title}
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                      <Text style={{ fontSize: 13, fontWeight: "600", color: token().colorTextHeading }}>
+                        {`#${info.data.id}`}
+                      </Text>
+                      <Button
+                        type="text"
+                        size="small"
+                        accessibilityLabel={`Remove #${info.data.id}`}
+                        icon={<Icon name="close" size={12} color={token().colorTextTertiary} />}
+                        onClick={() => removeItem(info.key)}
+                        style={{ width: 20, height: 20, paddingHorizontal: 0 }}
+                      />
+                    </View>
+                    <Text style={{ fontSize: 11, color: token().colorTextTertiary }}>
+                      {`Col ${info.column ?? "-"} · ${info.data.height}px`}
                     </Text>
                   </View>
                 )}
@@ -929,52 +1895,76 @@ const collapsed = signal(false);
         },
       },
       {
-        id: "masonry-gutter",
-        title: { zh: "自定义间距调节", en: "Adjustable Gutter" },
+        id: "masonry-style-class",
+        title: { zh: "自定义语义结构的样式和类", en: "Custom semantic dom styling" },
         description: {
-          zh: "通过 gutter 控制列间水平与垂直空隙。",
-          en: "Tune horizontal and vertical masonry spacing via gutter.",
+          zh: "支持通过对象或函数形式传入 classes 与 styles，定制 root 与 item 语义部位。",
+          en: "Customize root and item semantic slots using object or function forms of classes and styles.",
         },
         span: 2,
-        code: `import { Masonry, Slider } from "nui";
+        code: `<Masonry
+  columns={3}
+  gutter={12}
+  styles={{
+    root: { padding: 12, borderRadius: 10, backgroundColor: "rgba(22,119,255,0.04)" },
+    item: { borderRadius: 8 },
+  }}
+  items={items}
+/>
 
-<Masonry columns={3} gutter={gutter()} items={items} itemRender={...} />`,
+<Masonry
+  columns={3}
+  gutter={12}
+  styles={(info) => ({
+    root: { padding: 12, borderRadius: 10, borderWidth: 1, borderColor: "#d3adf7" },
+    item: { borderRadius: 8, backgroundColor: "#f9f0ff" },
+  })}
+  items={items}
+/>`,
         render: () => {
           const { token } = useToken();
-          const gutter = signal(12);
-          const subset = MASONRY_SEED.slice(0, 6).map((d) => ({ key: d.id, height: d.height - 20, data: d }));
+          const subset = [80, 110, 68, 95, 72, 100].map((height, i) => ({
+            key: i + 1,
+            height,
+            data: { title: `Item ${i + 1}`, height },
+          }));
           return (
-            <View style={{ gap: 10 }}>
-              <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>
-                {`${t("当前间距 Gutter:", "Gutter:")} ${gutter()}px`}
-              </Text>
-              <Slider
-                min={4}
-                max={28}
-                step={4}
-                value={gutter()}
-                onChange={(v) => gutter.set(Array.isArray(v) ? (v[0] ?? 12) : v)}
+            <View style={{ gap: 16, width: "100%" }}>
+              <Masonry
+                columns={3}
+                gutter={12}
+                styles={{
+                  root: { padding: 12, borderRadius: 10, backgroundColor: token().colorPrimaryBg },
+                  item: {
+                    borderRadius: 8,
+                    borderWidth: token().lineWidth,
+                    borderColor: token().colorPrimaryBorder,
+                    backgroundColor: token().colorBgContainer,
+                  },
+                }}
+                items={subset}
+                itemRender={(info) => (
+                  <View style={{ height: info.data.height, padding: 10, justifyContent: "center", alignItems: "center" }}>
+                    <Text style={{ fontSize: 12, fontWeight: "600", color: token().colorPrimary }}>{info.data.title}</Text>
+                  </View>
+                )}
               />
               <Masonry
                 columns={3}
-                gutter={gutter()}
-                items={subset}
+                gutter={12}
+                styles={() => ({
+                  root: { padding: 12, borderRadius: 10, borderWidth: token().lineWidth, borderColor: "#d3adf7" },
+                  item: {
+                    borderRadius: 8,
+                    borderWidth: token().lineWidth,
+                    borderColor: "#b37feb",
+                    backgroundColor: token().isDark ? "#22075e" : "#f9f0ff",
+                  },
+                })}
+                items={subset.slice(0, 3)}
                 itemRender={(info) => (
-                  <View
-                    style={{
-                      height: info.height ?? 90,
-                      borderRadius: token().borderRadius,
-                      borderWidth: token().lineWidth,
-                      borderColor: token().colorBorderSecondary,
-                      backgroundColor: token().colorFillQuaternary,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      padding: 10,
-                    }}
-                  >
-                    <Text style={{ fontSize: 13, fontWeight: "600", color: token().colorTextHeading }}>
-                      {info.data.title}
-                    </Text>
+                  <View style={{ height: info.data.height, padding: 10, justifyContent: "center", alignItems: "center" }}>
+                    <Text style={{ fontSize: 12, fontWeight: "600", color: "#722ed1" }}>{`${info.data.title} (fn)`}</Text>
                   </View>
                 )}
               />
@@ -984,11 +1974,14 @@ const collapsed = signal(false);
       },
     ],
     api: [
-      { name: "items", description: { zh: "瀑布流数据源", en: "Masonry item definitions" }, type: "MasonryItemType<T>[]", defaultValue: "[]" },
-      { name: "columns", description: { zh: "列数，支持响应式对象", en: "Column count or breakpoint map" }, type: "number | Partial<Record<Breakpoint, number>>", defaultValue: "3" },
-      { name: "gutter", description: { zh: "水平与垂直间距", en: "Horizontal and vertical spacing" }, type: "Gutter | [Gutter, Gutter]", defaultValue: "0" },
-      { name: "itemRender", description: { zh: "自定义条目渲染函数", en: "Custom renderer for each item" }, type: "(info) => JSX.Element", defaultValue: "-" },
-      { name: "fresh", description: { zh: "是否始终重新测量动态高度", en: "Always re-measure changing heights" }, type: "boolean", defaultValue: "false" },
+      { name: "classes", description: { zh: "用于自定义 Masonry 内部各语义化结构类名", en: "Semantic class names for root and item" }, type: "Record<'root' | 'item', string> | ((info) => ...)", defaultValue: "-" },
+      { name: "columns", description: { zh: "列数，支持响应式断点对象", en: "Column count or responsive breakpoint map" }, type: "number | Partial<Record<Breakpoint, number>>", defaultValue: "3" },
+      { name: "fresh", description: { zh: "是否始终重新测量动态变化的条目高度", en: "Always re-measure changing item heights" }, type: "boolean", defaultValue: "false" },
+      { name: "gutter", description: { zh: "水平与垂直间距，支持数字、[水平, 垂直] 及响应式对象", en: "Horizontal and vertical spacing (number, tuple, or breakpoint map)" }, type: "Gutter | [Gutter, Gutter]", defaultValue: "0" },
+      { name: "itemRender", description: { zh: "自定义条目渲染函数（条目自身 children 优先级更高）", en: "Custom item renderer (item.children takes precedence)" }, type: "(itemInfo: MasonryItemType<T> & { index: number }) => JSX.Element", defaultValue: "-" },
+      { name: "items", description: { zh: "瀑布流数据源（每项支持 key / column / height / children / data / class / style）", en: "Masonry items supporting key, column pinning, height, children, data, class, style" }, type: "MasonryItemType<T>[]", defaultValue: "[]" },
+      { name: "styles", description: { zh: "用于自定义 Masonry 内部各语义化结构样式", en: "Semantic inline styles for root and item" }, type: "Record<'root' | 'item', StyleProp<ViewStyle>> | ((info) => ...)", defaultValue: "-" },
+      { name: "virtual / height", description: { zh: "开启虚拟滚动瀑布流及视口高度（NSH 扩展）", en: "Enable virtualized waterfall mode and viewport height (NSH extension)" }, type: "boolean / number", defaultValue: "false / -" },
     ],
     events: [
       { name: "onLayoutChange", description: { zh: "条目列分配变化时触发", en: "Fired when column placement updates" }, type: "(sortInfo: Array<{ key: MasonryKey; column: number }>) => void" },
@@ -996,6 +1989,11 @@ const collapsed = signal(false);
     semantic: [
       { name: "root", description: { zh: "瀑布流根容器", en: "Root masonry wrapper" } },
       { name: "item", description: { zh: "单个瀑布流元素节点", en: "Individual item wrapper" } },
+    ],
+    tokens: [
+      { name: "motionDurationFast", description: { zh: "快速动画时长（退场/微交互）", en: "Fast motion duration" }, type: "string", defaultValue: "0.1s" },
+      { name: "motionDurationSlow", description: { zh: "重排平移动画时长", en: "Reflow glide motion duration" }, type: "string", defaultValue: "0.3s" },
+      { name: "motionEaseOut", description: { zh: "重排动画缓动曲线", en: "Reflow motion easing curve" }, type: "string", defaultValue: "cubic-bezier(0.215, 0.61, 0.355, 1)" },
     ],
   },
   {
@@ -1078,7 +2076,6 @@ const collapsed = signal(false);
           return (
             <View style={{ gap: 14 }}>
               <Segmented
-                size="small"
                 value={align()}
                 options={["start", "center", "end"]}
                 onChange={(v) => align.set(v as SpaceAlign)}
@@ -1154,8 +2151,8 @@ const collapsed = signal(false);
     category: "layout",
     badge: "Resizable panels",
     description: {
-      zh: "通过拖拽分隔条自由调整相邻面板尺寸，支持水平、垂直、嵌套与折叠按钮。",
-      en: "Freely resize adjacent panels by dragging dividers, with nesting and collapsible support.",
+      zh: "通过拖拽分隔条自由调整相邻面板尺寸，支持水平/垂直、受控模式、嵌套、折叠动画、延迟渲染与双击重置。",
+      en: "Freely resize adjacent panels by dragging dividers, with controlled sizes, nesting, animated collapsing, lazy preview, and double-click reset.",
     },
     whenToUse: {
       zh: [
@@ -1170,16 +2167,16 @@ const collapsed = signal(false);
     demos: [
       {
         id: "splitter-basic",
-        title: { zh: "基础水平分隔面板", en: "Basic Horizontal Splitter" },
+        title: { zh: "基础用法", en: "Basic Usage" },
         description: {
-          zh: "拖拽中间分隔条调整左右面板宽度，下方实时显示当前像素尺寸。",
-          en: "Drag the divider bar to resize panels and inspect live widths.",
+          zh: "拖拽中间 6px 分隔条调整左右面板宽度，通过 defaultSize、min 与 max 约束尺寸比例。",
+          en: "Drag the 6px divider bar to resize panels with defaultSize, min, and max constraints.",
         },
         span: 2,
         code: `import { Splitter } from "nui";
 
-<Splitter style={{ height: 150 }} onResize={(s) => sizes.set(s)}>
-  <Splitter.Panel defaultSize="40%" min="20%" max="75%">First</Splitter.Panel>
+<Splitter style={{ height: 150, boxShadow: "0 0 10px rgba(0,0,0,0.1)" }}>
+  <Splitter.Panel defaultSize="40%" min="20%" max="70%">First</Splitter.Panel>
   <Splitter.Panel>Second</Splitter.Panel>
 </Splitter>`,
         render: () => {
@@ -1190,55 +2187,214 @@ const collapsed = signal(false);
               <Splitter
                 onResize={(s) => sizes.set(s)}
                 style={{
-                  height: 140,
-                  borderWidth: token().lineWidth,
-                  borderColor: token().colorBorderSecondary,
-                  borderRadius: token().borderRadius,
-                  overflow: "hidden",
+                  height: 150,
+                  backgroundColor: token().colorBgContainer,
+                  boxShadow: "0 0 10px rgba(0, 0, 0, 0.08)",
+                  borderRadius: token().borderRadiusSM,
                 }}
               >
-                <Splitter.Panel defaultSize="40%" min="20%" max="75%">
-                  <View style={{ flex: 1, backgroundColor: token().colorPrimaryBg, alignItems: "center", justifyContent: "center" }}>
-                    <Text style={{ color: token().colorPrimary, fontWeight: "600", fontSize: 13 }}>
-                      {t("左侧面板（拖拽调整）", "Left Panel (Drag bar)")}
-                    </Text>
+                <Splitter.Panel defaultSize="40%" min="20%" max="70%">
+                  <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+                    <Text style={{ color: token().colorTextSecondary, fontSize: 13 }}>First</Text>
                   </View>
                 </Splitter.Panel>
                 <Splitter.Panel>
-                  <View style={{ flex: 1, backgroundColor: token().colorBgContainer, alignItems: "center", justifyContent: "center" }}>
-                    <Text style={{ color: token().colorText, fontSize: 13 }}>
-                      {t("右侧面板", "Right Panel")}
-                    </Text>
+                  <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+                    <Text style={{ color: token().colorTextSecondary, fontSize: 13 }}>Second</Text>
                   </View>
                 </Splitter.Panel>
               </Splitter>
               <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>
                 {sizes().length > 0
                   ? `${t("当前尺寸：", "Sizes: ")}${sizes().map((n) => `${Math.round(n)}px`).join(" / ")}`
-                  : t("提示：左右拖动分隔条实时更新尺寸", "Tip: drag the splitter bar to resize")}
+                  : t("提示：左右拖动分隔条实时更新尺寸（20% ~ 70%）", "Tip: drag the splitter bar to resize (20% – 70%)")}
               </Text>
             </View>
           );
         },
       },
       {
-        id: "splitter-nested",
-        title: { zh: "嵌套组合与垂直分割", en: "Nested & Vertical" },
+        id: "splitter-vertical",
+        title: { zh: "垂直分割", en: "Vertical" },
         description: {
-          zh: "在面板内部嵌套 vertical 方向 Splitter 构建多窗格工作区。",
-          en: "Nest vertical Splitter inside horizontal panels for multi-pane layouts.",
+          zh: "使用 orientation=\"vertical\" 垂直上下排列面板（优先级高于 vertical）。",
+          en: "Stack panels vertically using orientation=\"vertical\" (takes priority over vertical).",
+        },
+        code: `import { Splitter } from "nui";
+
+<Splitter orientation="vertical" style={{ height: 180 }}>
+  <Splitter.Panel defaultSize="45%">First</Splitter.Panel>
+  <Splitter.Panel>Second</Splitter.Panel>
+</Splitter>`,
+        render: () => {
+          const { token } = useToken();
+          return (
+            <Splitter
+              orientation="vertical"
+              style={{
+                height: 180,
+                backgroundColor: token().colorBgContainer,
+                boxShadow: "0 0 10px rgba(0, 0, 0, 0.08)",
+                borderRadius: token().borderRadiusSM,
+              }}
+            >
+              <Splitter.Panel defaultSize="45%" min="20%">
+                <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+                  <Text style={{ color: token().colorTextSecondary, fontSize: 13 }}>First</Text>
+                </View>
+              </Splitter.Panel>
+              <Splitter.Panel>
+                <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+                  <Text style={{ color: token().colorTextSecondary, fontSize: 13 }}>Second</Text>
+                </View>
+              </Splitter.Panel>
+            </Splitter>
+          );
+        },
+      },
+      {
+        id: "splitter-control",
+        title: { zh: "受控模式", en: "Controlled Size" },
+        description: {
+          zh: "通过 size 和 onResize 完全受控面板尺寸，支持外部按钮一键重置。",
+          en: "Control panel widths externally with size, onResize, and a reset action.",
+        },
+        code: `const sizes = signal<number[]>([180, 260]);
+
+<Splitter onResize={(s) => sizes.set(s)}>
+  <Splitter.Panel size={sizes()[0]} resizable={enabled()}>First</Splitter.Panel>
+  <Splitter.Panel size={sizes()[1]}>Second</Splitter.Panel>
+</Splitter>`,
+        render: () => {
+          const { token } = useToken();
+          const leftSize = signal<number | string>("40%");
+          const enabled = signal(true);
+          return (
+            <View style={{ gap: 10 }}>
+              <Space wrap size="small">
+                <Button size="small" onPress={() => leftSize.set("50%")}>
+                  {t("重置 50%", "Reset 50%")}
+                </Button>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <Switch size="small" checked={enabled()} onChange={(v) => enabled.set(Boolean(v))} />
+                  <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>resizable</Text>
+                </View>
+              </Space>
+              <Splitter
+                onResize={(s) => {
+                  if (s[0] !== undefined) leftSize.set(Math.round(s[0]));
+                }}
+                style={{
+                  height: 140,
+                  backgroundColor: token().colorBgContainer,
+                  boxShadow: "0 0 10px rgba(0, 0, 0, 0.08)",
+                  borderRadius: token().borderRadiusSM,
+                }}
+              >
+                <Splitter.Panel size={leftSize()} resizable={enabled()}>
+                  <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+                    <Text style={{ color: token().colorTextSecondary, fontSize: 13 }}>{String(leftSize())}</Text>
+                  </View>
+                </Splitter.Panel>
+                <Splitter.Panel>
+                  <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+                    <Text style={{ color: token().colorTextSecondary, fontSize: 13 }}>Second</Text>
+                  </View>
+                </Splitter.Panel>
+              </Splitter>
+            </View>
+          );
+        },
+      },
+      {
+        id: "splitter-collapsible-icon",
+        title: { zh: "可折叠与折叠图标策略", en: "Collapsible & Icon Visibility" },
+        description: {
+          zh: "通过 showCollapsibleIcon 切换 'auto'（悬停显示）、true（常驻）或 false（隐藏）。",
+          en: "Switch showCollapsibleIcon between 'auto', true (always visible), and false (hidden).",
+        },
+        span: 2,
+        code: `import { Splitter } from "nui";
+
+<Splitter style={{ height: 150 }}>
+  <Splitter.Panel collapsible={{ start: true, end: true, showCollapsibleIcon: iconMode() }} defaultSize="45%" min="20%">
+    Collapsible A
+  </Splitter.Panel>
+  <Splitter.Panel collapsible={{ start: true, end: true, showCollapsibleIcon: iconMode() }}>
+    Collapsible B
+  </Splitter.Panel>
+</Splitter>`,
+        render: () => {
+          const { token } = useToken();
+          const iconMode = signal<"auto" | boolean>("auto");
+          const collapsedText = signal("");
+          return (
+            <View style={{ gap: 10 }}>
+              <Segmented
+                value={String(iconMode())}
+                options={[
+                  { label: "auto", value: "auto" },
+                  { label: "true", value: "true" },
+                  { label: "false", value: "false" },
+                ]}
+                onChange={(v) => iconMode.set(v === "true" ? true : v === "false" ? false : "auto")}
+              />
+              <Splitter
+                onCollapse={(flags) =>
+                  collapsedText.set(flags.map((f, i) => `P${i + 1}:${f ? "hidden" : "open"}`).join("  "))
+                }
+                style={{
+                  height: 140,
+                  backgroundColor: token().colorBgContainer,
+                  boxShadow: "0 0 10px rgba(0, 0, 0, 0.08)",
+                  borderRadius: token().borderRadiusSM,
+                }}
+              >
+                <Splitter.Panel
+                  collapsible={{ start: true, end: true, showCollapsibleIcon: iconMode() }}
+                  defaultSize="45%"
+                  min="20%"
+                >
+                  <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+                    <Text style={{ fontSize: 13, color: token().colorTextSecondary }}>
+                      {t("可折叠面板 A", "Collapsible A")}
+                    </Text>
+                  </View>
+                </Splitter.Panel>
+                <Splitter.Panel collapsible={{ start: true, end: true, showCollapsibleIcon: iconMode() }}>
+                  <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+                    <Text style={{ fontSize: 13, color: token().colorTextSecondary }}>
+                      {t("可折叠面板 B", "Collapsible B")}
+                    </Text>
+                  </View>
+                </Splitter.Panel>
+              </Splitter>
+              <If when={collapsedText().length > 0}>
+                <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>{collapsedText()}</Text>
+              </If>
+            </View>
+          );
+        },
+      },
+      {
+        id: "splitter-nested",
+        title: { zh: "布局组合与多面板", en: "Nested & Multiple Panels" },
+        description: {
+          zh: "在水平面板内部嵌套垂直方向 Splitter，构建多窗格 IDE 工作区。",
+          en: "Nest a vertical Splitter inside horizontal panels for a multi-pane workspace.",
         },
         span: 2,
         code: `import { Splitter } from "nui";
 
 <Splitter style={{ height: 210 }}>
-  <Splitter.Panel defaultSize="35%">Sidebar</Splitter.Panel>
+  <Splitter.Panel defaultSize="30%">Explorer</Splitter.Panel>
   <Splitter.Panel>
-    <Splitter vertical>
+    <Splitter orientation="vertical">
       <Splitter.Panel defaultSize="55%">Editor</Splitter.Panel>
       <Splitter.Panel>Console</Splitter.Panel>
     </Splitter>
   </Splitter.Panel>
+  <Splitter.Panel defaultSize="25%">Inspector</Splitter.Panel>
 </Splitter>`,
         render: () => {
           const { token } = useToken();
@@ -1246,21 +2402,20 @@ const collapsed = signal(false);
             <Splitter
               style={{
                 height: 200,
-                borderWidth: token().lineWidth,
-                borderColor: token().colorBorderSecondary,
-                borderRadius: token().borderRadius,
-                overflow: "hidden",
+                backgroundColor: token().colorBgContainer,
+                boxShadow: "0 0 10px rgba(0, 0, 0, 0.08)",
+                borderRadius: token().borderRadiusSM,
               }}
             >
-              <Splitter.Panel defaultSize="35%" min="20%">
+              <Splitter.Panel defaultSize="28%" min="15%">
                 <View style={{ flex: 1, backgroundColor: token().colorFillQuaternary, alignItems: "center", justifyContent: "center" }}>
                   <Text style={{ fontSize: 13, fontWeight: "600", color: token().colorTextHeading }}>Explorer</Text>
                 </View>
               </Splitter.Panel>
-              <Splitter.Panel>
-                <Splitter vertical>
+              <Splitter.Panel min="25%">
+                <Splitter orientation="vertical">
                   <Splitter.Panel defaultSize="55%" min="25%">
-                    <View style={{ flex: 1, backgroundColor: token().colorBgContainer, alignItems: "center", justifyContent: "center" }}>
+                    <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
                       <Text style={{ fontSize: 13, color: token().colorText }}>Editor</Text>
                     </View>
                   </Splitter.Panel>
@@ -1271,27 +2426,32 @@ const collapsed = signal(false);
                   </Splitter.Panel>
                 </Splitter>
               </Splitter.Panel>
+              <Splitter.Panel defaultSize="24%" min="15%">
+                <View style={{ flex: 1, backgroundColor: token().colorFillQuaternary, alignItems: "center", justifyContent: "center" }}>
+                  <Text style={{ fontSize: 13, color: token().colorTextSecondary }}>Inspector</Text>
+                </View>
+              </Splitter.Panel>
             </Splitter>
           );
         },
       },
       {
-        id: "splitter-collapsible-lazy",
-        title: { zh: "可折叠与延迟更新模式", en: "Collapsible & Lazy" },
+        id: "splitter-lazy-reset",
+        title: { zh: "延迟渲染与双击重置", en: "Lazy Preview & Double-Click Reset" },
         description: {
-          zh: "设置 collapsible 显示一键收起按钮，设置 lazy 仅在拖拽结束时提交尺寸。",
-          en: "Enable collapsible buttons and lazy resize commit for heavy panel content.",
+          zh: "开启 lazy 后拖拽仅显示半透明主色预览条，松手后提交尺寸；双击拖拽条自动重置为默认比例。",
+          en: "Drag shows a translucent preview bar and commits on release; double-click the bar to reset default sizes.",
         },
         span: 2,
         code: `import { Splitter } from "nui";
 
-<Splitter lazy style={{ height: 140 }}>
-  <Splitter.Panel collapsible defaultSize="45%" min="20%">Collapsible A</Splitter.Panel>
-  <Splitter.Panel collapsible>Collapsible B</Splitter.Panel>
+<Splitter lazy onDraggerDoubleClick={(i) => message.info("Reset bar " + i)} style={{ height: 140 }}>
+  <Splitter.Panel defaultSize="40%" min="20%">First</Splitter.Panel>
+  <Splitter.Panel>Second</Splitter.Panel>
 </Splitter>`,
         render: () => {
           const { token } = useToken();
-          const lastCommit = signal<string>("");
+          const lastCommit = signal("");
           return (
             <View style={{ gap: 8 }}>
               <Splitter
@@ -1299,25 +2459,27 @@ const collapsed = signal(false);
                 onResizeEnd={(s) =>
                   lastCommit.set(s.map((v) => `${Math.round(v)}px`).join(" / "))
                 }
+                onDraggerDoubleClick={() =>
+                  message.info(t("已重置为默认尺寸", "Reset to default size"))
+                }
                 style={{
-                  height: 136,
-                  borderWidth: token().lineWidth,
-                  borderColor: token().colorBorderSecondary,
-                  borderRadius: token().borderRadius,
-                  overflow: "hidden",
+                  height: 140,
+                  backgroundColor: token().colorBgContainer,
+                  boxShadow: "0 0 10px rgba(0, 0, 0, 0.08)",
+                  borderRadius: token().borderRadiusSM,
                 }}
               >
-                <Splitter.Panel collapsible defaultSize="45%" min="20%">
-                  <View style={{ flex: 1, backgroundColor: token().colorSuccessBg, alignItems: "center", justifyContent: "center" }}>
-                    <Text style={{ fontSize: 13, color: token().colorSuccess, fontWeight: "600" }}>
-                      {t("可折叠面板 A", "Collapsible A")}
+                <Splitter.Panel defaultSize="40%" min="20%" max="75%">
+                  <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+                    <Text style={{ fontSize: 13, color: token().colorTextSecondary }}>
+                      {t("拖拽预览（Lazy）", "Lazy Preview")}
                     </Text>
                   </View>
                 </Splitter.Panel>
-                <Splitter.Panel collapsible>
-                  <View style={{ flex: 1, backgroundColor: token().colorBgContainer, alignItems: "center", justifyContent: "center" }}>
-                    <Text style={{ fontSize: 13, color: token().colorText }}>
-                      {t("可折叠面板 B (Lazy)", "Collapsible B (Lazy)")}
+                <Splitter.Panel>
+                  <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+                    <Text style={{ fontSize: 13, color: token().colorTextSecondary }}>
+                      {t("双击分隔条重置", "Double-click bar to reset")}
                     </Text>
                   </View>
                 </Splitter.Panel>
@@ -1325,7 +2487,7 @@ const collapsed = signal(false);
               <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>
                 {lastCommit()
                   ? `${t("松开后提交尺寸：", "Committed on drag end: ")}${lastCommit()}`
-                  : t("点击分隔条按钮折叠面板，或拖拽查看 Lazy 预览条", "Click divider arrows to collapse or drag in lazy mode")}
+                  : t("拖拽查看半透明预览条，双击分隔条重置回 40%", "Drag for translucent preview, double-click bar to reset to 40%")}
               </Text>
             </View>
           );
@@ -1333,21 +2495,34 @@ const collapsed = signal(false);
       },
     ],
     api: [
-      { name: "orientation", description: { zh: "面板排布方向", en: "Split direction" }, type: "'horizontal' | 'vertical'", defaultValue: "'horizontal'" },
+      { name: "orientation", description: { zh: "面板排布方向（优先级高于 vertical）", en: "Split direction (takes priority over vertical)" }, type: "'horizontal' | 'vertical'", defaultValue: "'horizontal'" },
+      { name: "vertical", description: { zh: "快捷垂直方向", en: "Shorthand vertical orientation" }, type: "boolean", defaultValue: "false" },
       { name: "lazy", description: { zh: "延迟渲染模式，松手后更新尺寸", en: "Commit size only on drag end" }, type: "boolean", defaultValue: "false" },
+      { name: "destroyOnHidden", description: { zh: "面板折叠时是否销毁内容", en: "Unmount collapsed panel children" }, type: "boolean", defaultValue: "false" },
+      { name: "collapsible", description: { zh: "折叠动效与自定义图标配置", en: "Collapse motion and icon config" }, type: "{ motion?: boolean; icon?: { start?: JSX.Element; end?: JSX.Element } }", defaultValue: "-" },
       { name: "Panel.defaultSize", description: { zh: "面板初始尺寸", en: "Initial panel size (px or %)" }, type: "number | string", defaultValue: "-" },
+      { name: "Panel.size", description: { zh: "受控面板尺寸", en: "Controlled panel size (px or %)" }, type: "number | string", defaultValue: "-" },
       { name: "Panel.min / max", description: { zh: "面板最小/最大尺寸约束", en: "Min/max panel size limits" }, type: "number | string", defaultValue: "-" },
-      { name: "Panel.collapsible", description: { zh: "是否显示折叠触发按钮", en: "Allow collapsing the panel" }, type: "boolean | { start?: boolean; end?: boolean }", defaultValue: "false" },
+      { name: "Panel.collapsible", description: { zh: "是否显示折叠触发按钮及显隐策略", en: "Collapsible flags & icon visibility" }, type: "boolean | { start?: boolean; end?: boolean; showCollapsibleIcon?: boolean | 'auto' }", defaultValue: "false" },
       { name: "Panel.resizable", description: { zh: "是否允许拖拽调整尺寸", en: "Allow resizing via drag bar" }, type: "boolean", defaultValue: "true" },
     ],
     events: [
+      { name: "onResizeStart", description: { zh: "开始拖拽回调", en: "Fired when dragging starts" }, type: "(sizes: number[]) => void" },
       { name: "onResize", description: { zh: "拖拽过程中尺寸变化回调", en: "Fired continuously during drag" }, type: "(sizes: number[]) => void" },
       { name: "onResizeEnd", description: { zh: "拖拽结束时回调", en: "Fired when dragging completes" }, type: "(sizes: number[]) => void" },
       { name: "onCollapse", description: { zh: "折叠状态变化时回调", en: "Fired when panels collapse/expand" }, type: "(collapsed: boolean[], sizes: number[]) => void" },
+      { name: "onDraggerDoubleClick", description: { zh: "双击分隔条重置回调", en: "Fired on dragger double-click reset" }, type: "(index: number) => void" },
     ],
     semantic: [
       { name: "root", description: { zh: "分隔器根容器", en: "Root splitter container" } },
       { name: "panel", description: { zh: "面板容器节点", en: "Individual panel container" } },
+      { name: "dragger", description: { zh: "拖拽分隔条节点", en: "Draggable split bar handle" } },
+    ],
+    tokens: [
+      { name: "controlItemBgHover", description: { zh: "分隔条默认底色", en: "Idle divider color" }, type: "string", defaultValue: "rgba(0,0,0,0.04)" },
+      { name: "controlItemBgActive", description: { zh: "分隔条悬停高亮色", en: "Hovered divider color" }, type: "string", defaultValue: "#e6f4ff" },
+      { name: "controlItemBgActiveHover", description: { zh: "分隔条拖拽高亮色", en: "Dragging divider color" }, type: "string", defaultValue: "#bae0ff" },
+      { name: "colorFill", description: { zh: "中间握把指示条颜色", en: "Center grip indicator color" }, type: "string", defaultValue: "rgba(0,0,0,0.15)" },
     ],
   },
 ];

@@ -462,6 +462,8 @@ const otp = signal("123");
                 <InputNumber size="small" defaultValue={1} disabled={disabled()} style={{ width: 92 }} />
                 <InputNumber size="middle" defaultValue={2} variant="filled" disabled={disabled()} style={{ width: 100 }} />
                 <InputNumber size="large" defaultValue={3} status="error" disabled={disabled()} style={{ width: 108 }} />
+                <InputNumber mode="spinner" defaultValue={5} min={0} max={20} disabled={disabled()} style={{ width: 140 }} />
+                <InputNumber allowClear defaultValue={8} disabled={disabled()} style={{ width: 110 }} />
               </Flex>
             </View>
           );
@@ -474,6 +476,9 @@ const otp = signal("123");
       { name: "min", description: { zh: "最小值", en: "The min value" }, type: "number | string" },
       { name: "max", description: { zh: "最大值", en: "The max value" }, type: "number | string" },
       { name: "step", description: { zh: "每次改变步数", en: "Step increment" }, type: "number | string", defaultValue: "1" },
+      { name: "mode", description: { zh: "展示形态（右置步进或左右拨轮）", en: "Display mode: right handlers or spinner" }, type: "'input' | 'spinner'", defaultValue: "'input'" },
+      { name: "controls", description: { zh: "是否显示增减按钮或自定义图标", en: "Show step handlers or custom icons" }, type: "boolean | { upIcon?, downIcon? }", defaultValue: "true" },
+      { name: "allowClear", description: { zh: "支持清除", en: "Show clear button" }, type: "boolean | { clearIcon? }", defaultValue: "false" },
       { name: "precision", description: { zh: "数值精度", en: "Decimal precision" }, type: "number" },
       { name: "formatter", description: { zh: "指定输入框展示值的格式", en: "Format display value" }, type: "(value, info) => string" },
       { name: "parser", description: { zh: "从 formatter 里转换回数字", en: "Parse back from display value" }, type: "(displayValue) => number | string" },
@@ -492,6 +497,7 @@ const otp = signal("123");
       { name: "colorBorder", description: { zh: "边框色", en: "Border color" }, type: "string", defaultValue: "#d9d9d9" },
       { name: "colorBgContainer", description: { zh: "容器背景色", en: "Background color" }, type: "string", defaultValue: "#ffffff" },
       { name: "borderRadius", description: { zh: "圆角大小", en: "Border radius" }, type: "number", defaultValue: "6" },
+      { name: "controlOutline", description: { zh: "聚焦外发光颜色", en: "Focus ring color" }, type: "string", defaultValue: "rgba(5,145,255,0.1)" },
     ],
   },
 
@@ -1171,144 +1177,450 @@ const value = signal(3.5);
     demos: [
       {
         id: "slider-basic",
-        title: { zh: "联动数字输入框", en: "With InputNumber" },
+        title: { zh: "基本", en: "Basic" },
         description: {
-          zh: "与 InputNumber 双向同步数值，并支持一键禁用。",
-          en: "Keep Slider and InputNumber synchronized with a disabled switch.",
+          zh: "基本滑动条。当 range 为 true 时，渲染为双滑块。当 disabled 为 true 时，滑块处于不可用状态。",
+          en: "Basic slider. Use range for dual handles and disabled to lock interaction.",
         },
-        code: `const val = signal(35);
-const disabled = signal(false);
+        code: `const disabled = signal(false);
 
-<Flex gap={16} align="center">
-  <Slider value={val()} disabled={disabled()} style={{ flex: 1 }} onChange={(v) => val.set(Number(v))} />
-  <InputNumber min={0} max={100} value={val()} disabled={disabled()} style={{ width: 80 }} onChange={(v) => val.set(Number(v ?? 0))} />
-</Flex>`,
+<View style={{ gap: 14, width: "100%" }}>
+  <Slider defaultValue={30} disabled={disabled()} />
+  <Slider range defaultValue={[20, 50]} disabled={disabled()} />
+  <Flex gap={8} align="center">
+    <Text>Disabled:</Text>
+    <Switch size="small" checked={disabled()} onChange={(v) => disabled.set(Boolean(v))} />
+  </Flex>
+</View>`,
         render: () => {
           const { token } = useToken();
-          const val = signal(35);
           const disabled = signal(false);
           return (
-            <View style={{ gap: 12, width: "100%" }}>
-              <Flex gap={16} align="center">
-                <View style={{ flex: 1 }}>
-                  <Slider
-                    min={0}
-                    max={100}
-                    value={val()}
-                    disabled={disabled()}
-                    onChange={(v: SliderValue) => {
-                      if (typeof v === "number") val.set(v);
-                    }}
-                  />
-                </View>
-                <InputNumber
-                  min={0}
-                  max={100}
-                  value={val()}
-                  disabled={disabled()}
-                  style={{ width: 80 }}
-                  onChange={(v) => val.set(Number(v ?? 0))}
-                />
-              </Flex>
+            <View style={{ gap: 16, width: "100%", paddingTop: 16 }}>
+              <Slider defaultValue={30} disabled={disabled()} />
+              <Slider range defaultValue={[20, 50]} disabled={disabled()} />
               <Flex gap={8} align="center">
+                <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>Disabled:</Text>
                 <Switch size="small" checked={disabled()} onChange={(v) => disabled.set(Boolean(v))} />
-                <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>
-                  {t("禁用", "Disabled")}
-                </Text>
               </Flex>
             </View>
           );
         },
       },
       {
-        id: "slider-range-marks",
-        title: { zh: "双滑块与刻度标记", en: "Range slider & marks" },
+        id: "slider-input-number",
+        title: { zh: "带输入框的滑块", en: "Slider with InputNumber" },
         description: {
-          zh: "使用 range 开启双滑块区间选择，通过 marks 标注关键刻度。",
-          en: "Dual-handle range selection with custom temperature marks.",
+          zh: "和 InputNumber 组件保持同步，支持整数与小数步长。",
+          en: "Synchronize Slider with InputNumber for integer and decimal stepping.",
         },
-        code: `const range = signal<number[]>([26, 65]);
-const marks: SliderMarks = { 0: "0°C", 26: "26°C", 37: "37°C", 100: "100°C" };
+        code: `const intVal = signal(1);
+const decVal = signal(0.5);
 
-<Slider range marks={marks} value={range()} onChange={(v) => Array.isArray(v) && range.set(v)} />`,
+<View style={{ gap: 12, width: "100%" }}>
+  <Flex gap={16} align="center">
+    <View style={{ flex: 1 }}>
+      <Slider min={1} max={20} value={intVal()} onChange={(v) => typeof v === "number" && intVal.set(v)} />
+    </View>
+    <InputNumber min={1} max={20} value={intVal()} style={{ width: 80 }} onChange={(v) => intVal.set(Number(v ?? 1))} />
+  </Flex>
+  <Flex gap={16} align="center">
+    <View style={{ flex: 1 }}>
+      <Slider min={0} max={1} step={0.01} value={decVal()} onChange={(v) => typeof v === "number" && decVal.set(v)} />
+    </View>
+    <InputNumber min={0} max={1} step={0.01} value={decVal()} style={{ width: 80 }} onChange={(v) => decVal.set(Number(v ?? 0))} />
+  </Flex>
+</View>`,
+        render: () => {
+          const intVal = signal(1);
+          const decVal = signal(0.5);
+          return (
+            <View style={{ gap: 14, width: "100%" }}>
+              <Flex gap={16} align="center">
+                <View style={{ flex: 1 }}>
+                  <Slider min={1} max={20} value={intVal()} onChange={(v: SliderValue) => typeof v === "number" && intVal.set(v)} />
+                </View>
+                <InputNumber min={1} max={20} value={intVal()} style={{ width: 80 }} onChange={(v) => intVal.set(Number(v ?? 1))} />
+              </Flex>
+              <Flex gap={16} align="center">
+                <View style={{ flex: 1 }}>
+                  <Slider min={0} max={1} step={0.01} value={decVal()} onChange={(v: SliderValue) => typeof v === "number" && decVal.set(v)} />
+                </View>
+                <InputNumber min={0} max={1} step={0.01} value={decVal()} style={{ width: 80 }} onChange={(v) => decVal.set(Number(v ?? 0))} />
+              </Flex>
+            </View>
+          );
+        },
+      },
+      {
+        id: "slider-icon",
+        title: { zh: "带 icon 的滑块", en: "Icon Slider" },
+        description: {
+          zh: "滑块左右可以设置图标来表达业务含义，并根据当前值相对中点高亮对应图标。",
+          en: "Flank the slider with min/max icons highlighted relative to the midpoint.",
+        },
+        code: `const val = signal(10);
+const mid = 10;
+
+<Flex gap={12} align="center" style={{ width: "100%" }}>
+  <Icon name="dislike" size={18} color={val() < mid ? token().colorPrimary : token().colorTextQuaternary} />
+  <View style={{ flex: 1 }}>
+    <Slider min={0} max={20} value={val()} onChange={(v) => typeof v === "number" && val.set(v)} />
+  </View>
+  <Icon name="like" size={18} color={val() >= mid ? token().colorPrimary : token().colorTextQuaternary} />
+</Flex>`,
         render: () => {
           const { token } = useToken();
-          const range = signal<number[]>([26, 65]);
-          const marks: SliderMarks = {
-            0: "0°C",
-            26: "26°C",
-            37: "37°C",
-            100: {
-              style: {},
-              label: <Text style={{ fontSize: 12, fontWeight: "600", color: token().colorError }}>100°C</Text>,
-            },
-          };
+          const val = signal(10);
+          const mid = 10;
           return (
-            <View style={{ gap: 14, width: "100%", paddingBottom: 16 }}>
+            <Flex gap={12} align="center" style={{ width: "100%" }}>
+              <Icon name="dislike" size={18} color={val() < mid ? token().colorPrimary : token().colorTextQuaternary} />
+              <View style={{ flex: 1 }}>
+                <Slider min={0} max={20} value={val()} onChange={(v) => typeof v === "number" && val.set(v)} />
+              </View>
+              <Icon name="like" size={18} color={val() >= mid ? token().colorPrimary : token().colorTextQuaternary} />
+            </Flex>
+          );
+        },
+      },
+      {
+        id: "slider-tip-formatter",
+        title: { zh: "自定义提示", en: "Customize tooltip" },
+        description: {
+          zh: "使用 tooltip.formatter 可以格式化 Tooltip 的内容，设置 formatter: null 则隐藏 Tooltip。",
+          en: "Format tooltip contents with tooltip.formatter, or pass null to hide tooltips completely.",
+        },
+        code: `<View style={{ gap: 16, width: "100%" }}>
+  <Slider defaultValue={30} tooltip={{ formatter: (v) => (v ?? 0) + "%" }} />
+  <Slider defaultValue={50} tooltip={{ formatter: null }} />
+</View>`,
+        render: () => (
+          <View style={{ gap: 18, width: "100%", paddingTop: 12 }}>
+            <Slider defaultValue={30} tooltip={{ formatter: (v) => `${v ?? 0}%` }} />
+            <Slider defaultValue={50} tooltip={{ formatter: null }} />
+          </View>
+        ),
+      },
+      {
+        id: "slider-event",
+        title: { zh: "事件", en: "Event" },
+        description: {
+          zh: "当 Slider 的值发生改变时触发 onChange；在释放鼠标或键盘按键完成修改时触发 onChangeComplete。",
+          en: "onChange fires continuously while moving; onChangeComplete fires on release or key confirmation.",
+        },
+        code: `<Slider
+  defaultValue={30}
+  onChange={(v) => lastChange.set(String(v))}
+  onChangeComplete={(v) => lastComplete.set(String(v))}
+/>
+<Slider
+  range
+  step={10}
+  defaultValue={[20, 50]}
+  onChange={(v) => lastChange.set(JSON.stringify(v))}
+  onChangeComplete={(v) => lastComplete.set(JSON.stringify(v))}
+/>`,
+        render: () => {
+          const { token } = useToken();
+          const lastChange = signal("30");
+          const lastComplete = signal("-");
+          return (
+            <View style={{ gap: 14, width: "100%" }}>
+              <Slider
+                defaultValue={30}
+                onChange={(v) => lastChange.set(String(v))}
+                onChangeComplete={(v) => lastComplete.set(String(v))}
+              />
               <Slider
                 range
-                marks={marks}
-                value={range()}
-                onChange={(v) => {
-                  if (Array.isArray(v)) range.set(v);
-                }}
+                step={10}
+                defaultValue={[20, 50]}
+                onChange={(v) => lastChange.set(JSON.stringify(v))}
+                onChangeComplete={(v) => lastComplete.set(JSON.stringify(v))}
               />
               <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>
-                {`${t("当前区间", "Range")}: ${range()[0]}°C — ${range()[1]}°C`}
+                {`onChange: ${lastChange()} | onChangeComplete: ${lastComplete()}`}
               </Text>
             </View>
           );
         },
       },
       {
-        id: "slider-tooltip-vertical",
-        title: { zh: "自定义提示与垂直方向", en: "Tooltip formatter & vertical" },
+        id: "slider-mark",
+        title: { zh: "带标签的滑块", en: "Graduated slider" },
         description: {
-          zh: "自定义 Tooltip 格式化文本、离散刻度点以及垂直滑动条。",
-          en: "Custom tooltip formatting, stepped dots, and vertical orientation.",
+          zh: "使用 marks 标注分段式滑块；included=false 表示离散值关系；step=null 时只能选择 marks 所在位置。",
+          en: "Graduated marks with included=true, included=false, marks + step, and step=null.",
         },
-        code: `<Space size={24} align="center">
-  <Slider
-    defaultValue={40}
-    step={20}
-    dots
-    tooltip={{ formatter: (v) => (v ?? 0) + "%" }}
-    style={{ width: 220 }}
-  />
-  <Slider vertical defaultValue={60} style={{ height: 140 }} />
-</Space>`,
+        span: 2,
+        code: `const marks: SliderMarks = {
+  0: "0°C",
+  26: "26°C",
+  37: "37°C",
+  100: { label: <Text style={{ color: "#ff4d4f", fontWeight: "600" }}>100°C</Text> },
+};
+
+<Slider marks={marks} defaultValue={37} />
+<Slider range marks={marks} defaultValue={[26, 37]} />
+<Slider marks={marks} included={false} defaultValue={37} />
+<Slider marks={marks} step={10} defaultValue={37} />
+<Slider marks={marks} step={null} defaultValue={37} />`,
         render: () => {
-          const vol = signal(60);
+          const { token } = useToken();
+          const makeMarks = (): SliderMarks => ({
+            0: "0°C",
+            26: "26°C",
+            37: "37°C",
+            100: {
+              label: <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: "600", color: token().colorError }}>100°C</Text>,
+            },
+          });
+          const row = (lbl: string, node: unknown) => (
+            <View style={{ gap: 4 }}>
+              <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>{lbl}</Text>
+              {node as any}
+            </View>
+          );
           return (
-            <Flex gap={32} align="center" wrap="wrap">
-              <View style={{ width: 220, gap: 10 }}>
-                <Slider
-                  defaultValue={40}
-                  step={20}
-                  dots
-                  tooltip={{ formatter: (v) => `${v ?? 0}%` }}
-                />
-                <Slider defaultValue={30} reverse />
-              </View>
-              <Flex gap={18} align="center">
-                <Slider vertical value={vol()} style={{ height: 140 }} onChange={(v) => typeof v === "number" && vol.set(v)} />
-                <Slider vertical range defaultValue={[20, 75]} style={{ height: 140 }} />
-              </Flex>
+            <View style={{ gap: 18, width: "100%", paddingHorizontal: 14 }}>
+              {row("included = true", <Slider marks={makeMarks()} defaultValue={37} />)}
+              {row("range + marks", <Slider range marks={makeMarks()} defaultValue={[26, 37]} />)}
+              {row("included = false", <Slider marks={makeMarks()} included={false} defaultValue={37} />)}
+              {row("marks & step = 10", <Slider marks={makeMarks()} step={10} defaultValue={37} />)}
+              {row("step = null", <Slider marks={makeMarks()} step={null} defaultValue={37} />)}
+            </View>
+          );
+        },
+      },
+      {
+        id: "slider-vertical",
+        title: { zh: "垂直", en: "Vertical" },
+        description: {
+          zh: "垂直方向的 Slider，支持单滑块、双滑块与刻度标记，并预留充足间距防止 Tooltip 互相遮挡。",
+          en: "Vertical single, range, and graduated Slider examples spaced cleanly for right-placed tooltips.",
+        },
+        code: `<Flex gap={88} style={{ height: 220, paddingHorizontal: 24 }}>
+  <Slider vertical defaultValue={30} style={{ height: 200 }} />
+  <Slider vertical range step={10} defaultValue={[20, 50]} style={{ height: 200 }} />
+  <Slider vertical range marks={marks} defaultValue={[26, 37]} style={{ height: 200 }} />
+</Flex>`,
+        render: () => {
+          const { token } = useToken();
+          const marks: SliderMarks = {
+            0: "0°C",
+            26: "26°C",
+            37: "37°C",
+            100: {
+              label: <Text style={{ fontSize: 12, lineHeight: 18, fontWeight: "600", color: token().colorError }}>100°C</Text>,
+            },
+          };
+          return (
+            <Flex gap={88} align="center" style={{ height: 224, paddingHorizontal: 24 }}>
+              <Slider vertical defaultValue={30} style={{ height: 200 }} />
+              <Slider vertical range step={10} defaultValue={[20, 50]} style={{ height: 200 }} />
+              <Slider vertical range marks={marks} defaultValue={[26, 37]} style={{ height: 200 }} />
             </Flex>
           );
         },
       },
+      {
+        id: "slider-show-tooltip",
+        title: { zh: "控制 ToolTip 的显示", en: "Tooltip always visible" },
+        description: {
+          zh: "当 tooltip.open 为 true 时，将始终显示 ToolTip；反之则始终不显示，即使在拖动及移入时也是如此。",
+          en: "Force tooltip visibility on or off with tooltip.open.",
+        },
+        code: `<Slider defaultValue={30} tooltip={{ open: true }} />`,
+        render: () => (
+          <View style={{ width: "100%", paddingTop: 34, paddingBottom: 6 }}>
+            <Slider defaultValue={30} tooltip={{ open: true }} />
+          </View>
+        ),
+      },
+      {
+        id: "slider-reverse",
+        title: { zh: "反向", en: "Reverse" },
+        description: {
+          zh: "设置 reverse 可以将滑动条置反，进度轨道与键盘左右方向自动镜像。",
+          en: "Toggle reverse to flip track direction and horizontal keyboard arrow semantics.",
+        },
+        code: `const reversed = signal(true);
+
+<View style={{ gap: 14, width: "100%" }}>
+  <Slider defaultValue={30} reverse={reversed()} />
+  <Slider range defaultValue={[20, 50]} reverse={reversed()} />
+  <Flex gap={8} align="center">
+    <Text>Reversed:</Text>
+    <Switch size="small" checked={reversed()} onChange={(v) => reversed.set(Boolean(v))} />
+  </Flex>
+</View>`,
+        render: () => {
+          const { token } = useToken();
+          const reversed = signal(true);
+          return (
+            <View style={{ gap: 14, width: "100%" }}>
+              <Slider defaultValue={30} reverse={reversed()} />
+              <Slider range defaultValue={[20, 50]} reverse={reversed()} />
+              <Flex gap={8} align="center">
+                <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>Reversed:</Text>
+                <Switch size="small" checked={reversed()} onChange={(v) => reversed.set(Boolean(v))} />
+              </Flex>
+            </View>
+          );
+        },
+      },
+      {
+        id: "slider-draggable-track",
+        title: { zh: "范围可拖拽", en: "Draggable track" },
+        description: {
+          zh: "设置 range={{ draggableTrack: true }} 可直接拖拽选中的区间轨道，保持跨度同步平移。",
+          en: "Drag the highlighted track segment to shift both range handles while keeping the span constant.",
+        },
+        code: `<Slider range={{ draggableTrack: true }} defaultValue={[20, 50]} />`,
+        render: () => {
+          const { token } = useToken();
+          const rangeVal = signal<number[]>([20, 50]);
+          return (
+            <View style={{ gap: 10, width: "100%" }}>
+              <Slider
+                range={{ draggableTrack: true }}
+                value={rangeVal()}
+                onChange={(v) => Array.isArray(v) && rangeVal.set(v)}
+              />
+              <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>
+                {`${t("当前区间", "Range")}: [${rangeVal()[0]}, ${rangeVal()[1]}]`}
+              </Text>
+            </View>
+          );
+        },
+      },
+      {
+        id: "slider-multiple",
+        title: { zh: "多点组合", en: "Multiple handles" },
+        description: {
+          zh: "支持传入包含三个及以上数值的数组，渲染多个可独立拖拽并支持交叉排序的手柄。",
+          en: "Pass an array of three or more numbers to render multiple draggable handles.",
+        },
+        code: `const multi = signal<number[]>([0, 25, 70]);
+
+<Slider range value={multi()} onChange={(v) => Array.isArray(v) && multi.set(v)} />`,
+        render: () => {
+          const { token } = useToken();
+          const multi = signal<number[]>([0, 25, 70]);
+          return (
+            <View style={{ gap: 10, width: "100%" }}>
+              <Slider
+                range
+                value={multi()}
+                onChange={(v) => Array.isArray(v) && multi.set(v)}
+              />
+              <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>
+                {`${t("当前节点", "Values")}: [${multi().join(", ")}]`}
+              </Text>
+            </View>
+          );
+        },
+      },
+      {
+        id: "slider-editable",
+        title: { zh: "动态增减节点", en: "Editable handles" },
+        description: {
+          zh: "配置 range={{ editable: true, minCount: 1, maxCount: 5 }}：点击空白轨道新增节点，将节点纵向拖出轨道或聚焦按 Delete/Backspace 删除。",
+          en: "Click rail to add handles (up to maxCount); drag perpendicular >48px or press Delete/Backspace to remove (down to minCount).",
+        },
+        code: `const nodes = signal<number[]>([20, 60]);
+
+<Slider
+  range={{ editable: true, minCount: 1, maxCount: 5 }}
+  value={nodes()}
+  onChange={(v) => Array.isArray(v) && nodes.set(v)}
+/>`,
+        render: () => {
+          const { token } = useToken();
+          const nodes = signal<number[]>([20, 60]);
+          return (
+            <View style={{ gap: 10, width: "100%" }}>
+              <Slider
+                range={{ editable: true, minCount: 1, maxCount: 5 }}
+                value={nodes()}
+                onChange={(v) => Array.isArray(v) && nodes.set(v)}
+              />
+              <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>
+                {`${t("节点数", "Handles")} (${nodes().length}/5): [${nodes().join(", ")}]`}
+              </Text>
+            </View>
+          );
+        },
+      },
+      {
+        id: "slider-disabled-item",
+        title: { zh: "单独禁用滑块", en: "Individually disabled handles" },
+        description: {
+          zh: "向 disabled 传入布尔数组，可针对多滑块中的特定手柄单独禁用。",
+          en: "Pass a boolean array to disabled to lock individual handles independently.",
+        },
+        code: `<Slider range defaultValue={[20, 50, 80]} disabled={[false, true, false]} />`,
+        render: () => (
+          <View style={{ width: "100%" }}>
+            <Slider range defaultValue={[20, 50, 80]} disabled={[false, true, false]} />
+          </View>
+        ),
+      },
+      {
+        id: "slider-style-class",
+        title: { zh: "自定义语义结构的样式和类", en: "Semantic classes & styles" },
+        description: {
+          zh: "通过 styles / classes 自定义 root、rail、tracks、track、handle 等语义部位样式。",
+          en: "Customize root, rail, tracks, track, and handle parts via classes and styles.",
+        },
+        code: `<Slider
+  range
+  defaultValue={[20, 65]}
+  styles={{
+    rail: { backgroundColor: "rgba(114,46,209,0.14)" },
+    track: { backgroundColor: "#722ed1" },
+    handle: { borderColor: "#722ed1" },
+  }}
+/>`,
+        render: () => (
+          <View style={{ width: "100%" }}>
+            <Slider
+              range
+              defaultValue={[20, 65]}
+              styles={{
+                rail: { backgroundColor: "rgba(114,46,209,0.14)" },
+                track: { backgroundColor: "#722ed1" },
+                handle: { borderColor: "#722ed1" },
+              }}
+            />
+          </View>
+        ),
+      },
     ],
     api: [
-      { name: "value", description: { zh: "当前值或区间值", en: "Value or range tuple" }, type: "number | number[]" },
-      { name: "defaultValue", description: { zh: "默认初始值", en: "Default initial value" }, type: "number | number[]", defaultValue: "0" },
-      { name: "min / max", description: { zh: "最小值与最大值", en: "Min and max values" }, type: "number", defaultValue: "0 / 100" },
-      { name: "step", description: { zh: "步长，null 表示仅停靠在 marks", en: "Step size; null snaps to marks only" }, type: "number | null", defaultValue: "1" },
-      { name: "range", description: { zh: "双滑块模式", en: "Dual thumb range mode" }, type: "boolean", defaultValue: "false" },
-      { name: "vertical", description: { zh: "垂直方向", en: "Vertical orientation" }, type: "boolean", defaultValue: "false" },
-      { name: "marks", description: { zh: "刻度标记", en: "Tick marks dictionary" }, type: "Record<number, JSX.Element | SliderMarkObj>" },
-      { name: "tooltip", description: { zh: "Tooltip 配置项", en: "Tooltip configuration" }, type: "{ open?: boolean; formatter?: (v) => JSX.Element | null }" },
-      { name: "onChange", description: { zh: "数值改变时回调", en: "Callback when value changes" }, type: "(value: number | number[]) => void" },
+      { name: "classes", description: { zh: "用于自定义 Slider 内部各语义化结构类名", en: "Semantic class names" }, type: "Record<SliderSemanticName, string> | ((info) => ...)", defaultValue: "-" },
+      { name: "defaultValue", description: { zh: "设置初始取值", en: "Default initial value" }, type: "number | number[]", defaultValue: "0 | [0, 0]" },
+      { name: "disabled", description: { zh: "禁用状态，传入布尔数组可单独禁用某些手柄", en: "Disable slider or specific handles" }, type: "boolean | boolean[]", defaultValue: "false" },
+      { name: "dots", description: { zh: "是否只能拖拽到刻度上（渲染刻度点）", en: "Whether thumb renders/snaps to step dots" }, type: "boolean", defaultValue: "false" },
+      { name: "included", description: { zh: "marks 不为空对象时有效，值为 true 时表示值为包含关系", en: "Show continuous highlighted track" }, type: "boolean", defaultValue: "true" },
+      { name: "keyboard", description: { zh: "支持使用键盘操作（方向键、Home/End、PageUp/Down）", en: "Enable keyboard navigation" }, type: "boolean", defaultValue: "true" },
+      { name: "marks", description: { zh: "刻度标记，key 类型为 number 且在 [min, max] 范围内", en: "Tick marks dictionary" }, type: "Record<number, JSX.Element | SliderMarkObj>", defaultValue: "{}" },
+      { name: "max", description: { zh: "最大值", en: "Maximum value" }, type: "number", defaultValue: "100" },
+      { name: "min", description: { zh: "最小值", en: "Minimum value" }, type: "number", defaultValue: "0" },
+      { name: "orientation", description: { zh: "滑动方向（优先级高于 vertical）", en: "Slider orientation (overrides vertical)" }, type: "'horizontal' | 'vertical'", defaultValue: "'horizontal'" },
+      { name: "range", description: { zh: "双/多滑块模式，或传入 { draggableTrack, editable, minCount, maxCount }", en: "Range mode boolean or RangeConfig object" }, type: "boolean | SliderRangeConfig", defaultValue: "false" },
+      { name: "reverse", description: { zh: "反向坐标轴", en: "Reverse coordinate axis" }, type: "boolean", defaultValue: "false" },
+      { name: "startPoint", description: { zh: "单滑块高亮轨道的起始值", en: "Track start point for single slider" }, type: "number", defaultValue: "-" },
+      { name: "step", description: { zh: "步长，取值必须大于 0 并且可被 (max - min) 整除；null 表示仅停靠在 marks", en: "Step increment; null snaps to marks only" }, type: "number | null", defaultValue: "1" },
+      { name: "styles", description: { zh: "用于自定义 Slider 内部各语义化结构样式", en: "Semantic inline styles" }, type: "Record<SliderSemanticName, StyleProp<ViewStyle>> | ((info) => ...)", defaultValue: "-" },
+      { name: "tooltip", description: { zh: "Tooltip 配置项（open / formatter / placement / autoAdjustOverflow / getPopupContainer）", en: "Tooltip configuration object" }, type: "SliderTooltipProps", defaultValue: "-" },
+      { name: "value", description: { zh: "设置当前取值（受控）", en: "Controlled current value" }, type: "number | number[]", defaultValue: "-" },
+      { name: "vertical", description: { zh: "垂直方向（建议使用 orientation='vertical'）", en: "Vertical orientation" }, type: "boolean", defaultValue: "false" },
+    ],
+    events: [
+      { name: "onChange", description: { zh: "当 Slider 的值发生改变时，会触发此事件", en: "Fired when value changes" }, type: "(value: number | number[]) => void" },
+      { name: "onChangeComplete", description: { zh: "在释放鼠标或键盘按键完成修改时触发", en: "Fired when drag or keyboard update completes" }, type: "(value: number | number[]) => void" },
     ],
     semantic: [
       { name: "root", description: { zh: "根容器", en: "Root wrapper" } },
@@ -1318,8 +1630,24 @@ const marks: SliderMarks = { 0: "0°C", 26: "26°C", 37: "37°C", 100: "100°C" 
       { name: "handle", description: { zh: "拖拽滑块手柄", en: "Draggable thumb handle" } },
     ],
     tokens: [
-      { name: "colorPrimary", description: { zh: "轨道与滑块高亮色", en: "Active track & handle border" }, type: "string", defaultValue: "#1677ff" },
-      { name: "colorFillTertiary", description: { zh: "轨道底色", en: "Rail background" }, type: "string", defaultValue: "rgba(0,0,0,0.04)" },
+      { name: "controlSize", description: { zh: "滑动条控制尺寸", en: "Slider control size" }, type: "number", defaultValue: "10" },
+      { name: "dotActiveBorderColor", description: { zh: "刻度点激活边框色", en: "Active dot border color" }, type: "string", defaultValue: "#91caff" },
+      { name: "dotBorderColor", description: { zh: "刻度点默认边框色", en: "Default dot border color" }, type: "string", defaultValue: "#f0f0f0" },
+      { name: "dotSize", description: { zh: "刻度点尺寸", en: "Dot diameter" }, type: "number", defaultValue: "8" },
+      { name: "handleActiveColor", description: { zh: "滑块激活边框色", en: "Active handle border color" }, type: "string", defaultValue: "#1677ff" },
+      { name: "handleActiveOutlineColor", description: { zh: "滑块激活外圈光晕色", en: "Active handle focus ring color" }, type: "string", defaultValue: "rgba(22, 119, 255, 0.2)" },
+      { name: "handleColor", description: { zh: "滑块默认边框色", en: "Default handle border color" }, type: "string", defaultValue: "#91caff" },
+      { name: "handleColorDisabled", description: { zh: "滑块禁用边框色", en: "Disabled handle border color" }, type: "string", defaultValue: "#bfbfbf" },
+      { name: "handleLineWidth", description: { zh: "滑块默认边框宽度", en: "Default handle border width" }, type: "number", defaultValue: "2" },
+      { name: "handleLineWidthHover", description: { zh: "滑块悬停/激活边框宽度", en: "Hovered/active handle border width" }, type: "number", defaultValue: "2.5" },
+      { name: "handleSize", description: { zh: "滑块默认直径", en: "Default handle diameter" }, type: "number", defaultValue: "10" },
+      { name: "handleSizeHover", description: { zh: "滑块悬停/激活直径", en: "Hovered/active handle diameter" }, type: "number", defaultValue: "12" },
+      { name: "railBg", description: { zh: "轨道底色", en: "Rail background color" }, type: "string", defaultValue: "rgba(0, 0, 0, 0.04)" },
+      { name: "railHoverBg", description: { zh: "轨道悬停底色", en: "Hovered rail background color" }, type: "string", defaultValue: "rgba(0, 0, 0, 0.06)" },
+      { name: "railSize", description: { zh: "轨道粗细", en: "Rail thickness" }, type: "number", defaultValue: "4" },
+      { name: "trackBg", description: { zh: "高亮轨道底色", en: "Active track background" }, type: "string", defaultValue: "#91caff" },
+      { name: "trackBgDisabled", description: { zh: "禁用轨道底色", en: "Disabled track background" }, type: "string", defaultValue: "rgba(0, 0, 0, 0.04)" },
+      { name: "trackHoverBg", description: { zh: "高亮轨道悬停底色", en: "Hovered active track background" }, type: "string", defaultValue: "#69b1ff" },
     ],
   },
 
@@ -1331,10 +1659,10 @@ const marks: SliderMarks = { 0: "0°C", 26: "26°C", 37: "37°C", 100: "100°C" 
     title: "Select",
     subtitle: "选择器",
     category: "data-entry",
-    badge: "Single, multiple, tags & search",
+    badge: "Single, multiple, tags, search & responsive",
     description: {
-      zh: "下拉选择器，弹出一个下拉菜单给用户选择操作，用于代替原生的选择器。",
-      en: "A dropdown menu for displaying choices — an elegant alternative to the native select element.",
+      zh: "下拉选择器，弹出一个下拉菜单给用户选择操作，支持搜索、多选、标签、自动分词、响应式折叠、maxCount 与自定义渲染。",
+      en: "A dropdown menu for displaying choices with search, multiple/tags modes, token separators, responsive tag collapse, maxCount, and custom rendering.",
     },
     whenToUse: {
       zh: [
@@ -1349,10 +1677,10 @@ const marks: SliderMarks = { 0: "0°C", 26: "26°C", 37: "37°C", 100: "100°C" 
     demos: [
       {
         id: "select-basic",
-        title: { zh: "基本与可搜索", en: "Basic & searchable" },
+        title: { zh: "基本与可搜索", en: "Basic & Searchable" },
         description: {
-          zh: "基础单选以及开启 showSearch、allowClear 的筛选选择器。",
-          en: "Single selection with search filtering and clear button.",
+          zh: "展开可搜索 Select 时后缀图标切换为放大镜，无匹配项展示 Empty 精简空状态；悬停或聚焦时显现清除按钮。",
+          en: "Suffix swaps to a search icon while open, empty search renders the simple Empty state, and clear shows on hover/focus.",
         },
         code: `const role = signal<SelectValue>("dev");
 
@@ -1361,7 +1689,7 @@ const marks: SliderMarks = { 0: "0°C", 26: "26°C", 37: "37°C", 100: "100°C" 
   showSearch
   allowClear
   placeholder="Select a role"
-  style={{ width: 220 }}
+  style={{ width: 240 }}
   options={[
     { value: "dev", label: "Developer" },
     { value: "design", label: "Designer" },
@@ -1398,18 +1726,52 @@ const marks: SliderMarks = { 0: "0°C", 26: "26°C", 37: "37°C", 100: "100°C" 
         },
       },
       {
-        id: "select-multiple-tags",
-        title: { zh: "多选与标签模式", en: "Multiple & tags mode" },
+        id: "select-size",
+        title: { zh: "三种大小", en: "Sizes" },
         description: {
-          zh: "mode=\"multiple\" 限制最多展示 2 个标签，mode=\"tags\" 支持输入创建新标签。",
-          en: "Multi-select with maxTagCount and free-form tags mode.",
+          zh: "高度与标签严格对标 antdv-next：large（40px/标签 32px）、default（32px/标签 24px）、small（24px/标签 16px）。",
+          en: "Exact antdv-next dimensions: large (40px/32px tag), middle (32px/24px tag), and small (24px/16px tag).",
+        },
+        code: `const sz = signal<"small" | "middle" | "large">("middle");
+
+<Radio.Group optionType="button" value={sz()} options={["large", "middle", "small"]} onChange={...} />
+<Select size={sz()} defaultValue="a10" options={opts} />
+<Select size={sz()} mode="multiple" defaultValue={["a10", "c12"]} options={opts} />`,
+        render: () => {
+          const sz = signal<"small" | "middle" | "large">("middle");
+          const opts = ["a10", "b11", "c12", "d13"].map((v) => ({ value: v, label: v }));
+          return (
+            <View style={{ gap: 10, width: "100%" }}>
+              <Radio.Group
+                optionType="button"
+                size="small"
+                value={sz()}
+                options={[
+                  { label: "Large", value: "large" },
+                  { label: "Default", value: "middle" },
+                  { label: "Small", value: "small" },
+                ]}
+                onChange={(v) => sz.set(v as "small" | "middle" | "large")}
+              />
+              <Select size={sz()} defaultValue="a10" options={opts} style={{ width: 200 }} />
+              <Select size={sz()} mode="multiple" defaultValue={["a10", "c12"]} options={opts} style={{ width: "100%" }} />
+            </View>
+          );
+        },
+      },
+      {
+        id: "select-multiple-tags",
+        title: { zh: "多选、标签、自动分词与 maxCount", en: "Multiple, Tags, TokenSeparators & maxCount" },
+        description: {
+          zh: "mode=\"multiple\" 支持 maxCount={3} 计数并自动禁用其余选项；mode=\"tags\" 支持回车与逗号分词创建新标签。",
+          en: "Multi-select with maxCount={3} suffix counter and tags mode with comma tokenization.",
         },
         code: `const skills = signal<SelectValue>(["ts", "nsh"]);
-const tags = signal<SelectValue>(["v1.0"]);
+const tags = signal<SelectValue>(["stable"]);
 
 <Space direction="vertical" style={{ width: "100%" }}>
-  <Select mode="multiple" maxTagCount={2} value={skills()} options={...} onChange={(v) => skills.set(v)} />
-  <Select mode="tags" value={tags()} options={...} onChange={(v) => tags.set(v)} />
+  <Select mode="multiple" maxCount={3} value={skills()} options={...} onChange={(v) => skills.set(v)} />
+  <Select mode="tags" tokenSeparators={[","]} value={tags()} options={...} onChange={(v) => tags.set(v)} />
 </Space>`,
         render: () => {
           const skills = signal<SelectValue>(["ts", "nsh"]);
@@ -1419,9 +1781,9 @@ const tags = signal<SelectValue>(["v1.0"]);
               <Select
                 mode="multiple"
                 allowClear
-                maxTagCount={2}
+                maxCount={3}
                 value={skills()}
-                placeholder={t("选择技能", "Select skills")}
+                placeholder={t("最多选择 3 项", "Pick up to 3 skills")}
                 style={{ width: "100%" }}
                 options={[
                   { value: "ts", label: "TypeScript" },
@@ -1434,8 +1796,9 @@ const tags = signal<SelectValue>(["v1.0"]);
               <Select
                 mode="tags"
                 allowClear
+                tokenSeparators={[","]}
                 value={tags()}
-                placeholder={t("输入并回车创建标签", "Type to add tags")}
+                placeholder={t("输入并回车或用逗号分隔创建标签", "Type, enter, or comma to add tags")}
                 style={{ width: "100%" }}
                 options={[
                   { value: "stable", label: "stable" },
@@ -1449,19 +1812,50 @@ const tags = signal<SelectValue>(["v1.0"]);
         },
       },
       {
-        id: "select-groups-custom",
-        title: { zh: "分组与自定义渲染", en: "Grouped options & optionRender" },
+        id: "select-responsive",
+        title: { zh: "响应式 maxTagCount", en: "Responsive maxTagCount" },
         description: {
-          zh: "使用 options 嵌套或 Select.OptGroup 分组，配合 optionRender 渲染色点状态。",
-          en: "Group options and customize menu row content via optionRender.",
+          zh: "设置 maxTagCount=\"responsive\" 根据容器可用宽度自动将多余标签折叠为 + N ...。",
+          en: "Collapse overflowing tags into + N ... dynamically based on container width.",
         },
         code: `<Select
-  defaultValue="online"
-  style={{ width: 220 }}
-  options={[
-    { label: "Status", options: [{ value: "online", label: "Online" }, { value: "busy", label: "Busy" }] },
-  ]}
-  optionRender={({ option }) => <Space><Badge status="success" /><Text>{option.label}</Text></Space>}
+  mode="multiple"
+  maxTagCount="responsive"
+  value={vals()}
+  options={opts}
+  style={{ width: "100%" }}
+/>`,
+        render: () => {
+          const vals = signal<SelectValue>(["a10", "b11", "c12", "d13", "e14"]);
+          const opts = ["a10", "b11", "c12", "d13", "e14", "f15"].map((v) => ({
+            value: v,
+            label: `Item ${v}`,
+          }));
+          return (
+            <Select
+              mode="multiple"
+              allowClear
+              maxTagCount="responsive"
+              value={vals()}
+              options={opts}
+              style={{ width: "100%" }}
+              onChange={(v) => vals.set(v)}
+            />
+          );
+        },
+      },
+      {
+        id: "select-groups-custom",
+        title: { zh: "分组、自定义渲染与扩展菜单", en: "Groups, optionRender & popupRender" },
+        description: {
+          zh: "支持嵌套分组、optionRender 状态点、popupRender 扩展底部操作。",
+          en: "Grouped options, custom optionRender rows, and extended popup footer via popupRender.",
+        },
+        code: `<Select
+  defaultValue="prod"
+  options={[{ label: "Core", options: [{ value: "dev", label: "Dev" }, { value: "prod", label: "Prod" }] }]}
+  optionRender={({ option }) => ...}
+  popupRender={(menu) => <View>{menu}<Divider /><Button size="small" block>Add env</Button></View>}
 />`,
         render: () => {
           const env = signal<SelectValue>("prod");
@@ -1502,6 +1896,17 @@ const tags = signal<SelectValue>(["v1.0"]);
                   <Text style={{ fontSize: 13 }}>{String(option.label ?? option.value)}</Text>
                 </Flex>
               )}
+              popupRender={(menu) => (
+                <View>
+                  {menu}
+                  <Divider style={{ marginVertical: 4 }} />
+                  <View style={{ padding: 4 }}>
+                    <Button size="small" type="text" block onClick={() => message.info(t("新增环境", "Add environment"))}>
+                      {t("+ 新建环境", "+ Add environment")}
+                    </Button>
+                  </View>
+                </View>
+              )}
               onChange={(v) => env.set(v)}
             />
           );
@@ -1509,13 +1914,13 @@ const tags = signal<SelectValue>(["v1.0"]);
       },
       {
         id: "select-variants",
-        title: { zh: "形态变体与状态", en: "Variants & status" },
+        title: { zh: "形态变体、前后缀与状态", en: "Variants, Prefix & Status" },
         description: {
-          zh: "展示 filled、underlined、borderless 形态以及 loading/error 状态。",
-          en: "Compare filled, underlined, borderless variants with loading and error states.",
+          zh: "展示 outlined/filled/underlined/borderless 形态，filled 下多选标签自带白底描边。",
+          en: "Compare outlined, filled, underlined, and borderless variants; filled tags render crisp white chips.",
         },
         code: `<Space wrap>
-  <Select variant="filled" defaultValue="a" options={...} />
+  <Select variant="filled" mode="multiple" defaultValue={["a"]} options={...} />
   <Select variant="underlined" defaultValue="a" options={...} />
   <Select variant="borderless" defaultValue="a" options={...} />
   <Select status="error" loading defaultValue="a" options={...} />
@@ -1527,10 +1932,10 @@ const tags = signal<SelectValue>(["v1.0"]);
           ];
           return (
             <Flex gap={10} wrap="wrap">
-              <Select variant="filled" defaultValue="a" options={opts} style={{ width: 130 }} />
+              <Select variant="filled" mode="multiple" defaultValue={["a"]} options={opts} style={{ width: 170 }} />
               <Select variant="underlined" defaultValue="a" options={opts} style={{ width: 130 }} />
               <Select variant="borderless" defaultValue="a" options={opts} style={{ width: 130 }} />
-              <Select status="error" loading defaultValue="a" options={opts} style={{ width: 130 }} />
+              <Select status="error" loading prefix={<Icon name="user" size={13} />} defaultValue="a" options={opts} style={{ width: 150 }} />
             </Flex>
           );
         },
@@ -1540,16 +1945,23 @@ const tags = signal<SelectValue>(["v1.0"]);
       { name: "value", description: { zh: "当前选中的条目", en: "Current selected option(s)" }, type: "RawValue | RawValue[] | LabeledValue | LabeledValue[]" },
       { name: "options", description: { zh: "数据化配置选项内容", en: "Options configuration array" }, type: "SelectOptionItem[]" },
       { name: "mode", description: { zh: "设置 Select 的模式", en: "Selection mode" }, type: '"multiple" | "tags"' },
-      { name: "showSearch", description: { zh: "是否可搜索", en: "Whether select is searchable" }, type: "boolean", defaultValue: "false" },
-      { name: "allowClear", description: { zh: "支持清除", en: "Show clear button" }, type: "boolean | { clearIcon?: JSX.Element }", defaultValue: "false" },
-      { name: "maxTagCount", description: { zh: "最多显示多少个 tag", en: "Max tag count to show" }, type: 'number | "responsive"' },
+      { name: "showSearch", description: { zh: "是否可搜索（支持对象配置）", en: "Enable search (boolean or config object)" }, type: "boolean | SelectSearchConfig", defaultValue: "false" },
+      { name: "optionFilterProp", description: { zh: "搜索过滤属性（支持多字段数组）", en: "Property name(s) used when filtering" }, type: "string | string[]" },
+      { name: "filterSort", description: { zh: "搜索结果排序函数", en: "Comparator to sort filtered options" }, type: "(a, b, info) => number" },
+      { name: "tokenSeparators", description: { zh: "多选/标签模式自动分词分隔符", en: "Separators for automatic tokenization" }, type: "string[]" },
+      { name: "maxCount", description: { zh: "最大可选数量（自动展示计数并禁用剩余项）", en: "Max selectable items with counter" }, type: "number" },
+      { name: "allowClear", description: { zh: "悬停或聚焦时显示清除按钮", en: "Show clear button on hover/focus" }, type: "boolean | { clearIcon?: JSX.Element }", defaultValue: "false" },
+      { name: "maxTagCount", description: { zh: "最多显示多少个 tag（支持 responsive）", en: "Max tag count (or 'responsive')" }, type: 'number | "responsive"' },
+      { name: "tagRender / labelRender", description: { zh: "自定义多选标签 / 单选展示文案", en: "Custom tag or selected label renderer" }, type: "function" },
       { name: "variant", description: { zh: "形态变体", en: "Variant style" }, type: '"outlined" | "filled" | "borderless" | "underlined"', defaultValue: '"outlined"' },
       { name: "loading", description: { zh: "加载中状态", en: "Indicate loading state" }, type: "boolean", defaultValue: "false" },
       { name: "optionRender", description: { zh: "自定义下拉选项渲染", en: "Custom dropdown option renderer" }, type: "({ option, index }) => JSX.Element" },
+      { name: "popupRender", description: { zh: "自定义下拉菜单容器", en: "Extend popup menu element" }, type: "(menu: JSX.Element) => JSX.Element" },
       { name: "onChange", description: { zh: "选中 option 或输入变化时调用", en: "Callback when selection changes" }, type: "(value, option?) => void" },
     ],
     semantic: [
       { name: "root", description: { zh: "根容器", en: "Root wrapper" } },
+      { name: "prefix", description: { zh: "前缀区域", en: "Prefix slot" } },
       { name: "content", description: { zh: "已选内容区域", en: "Selected content container" } },
       { name: "input", description: { zh: "搜索输入控件", en: "Search input node" } },
       { name: "placeholder", description: { zh: "占位文案", en: "Placeholder element" } },
@@ -1559,9 +1971,10 @@ const tags = signal<SelectValue>(["v1.0"]);
       { name: "clear", description: { zh: "清除按钮", en: "Clear icon button" } },
     ],
     tokens: [
-      { name: "controlHeight", description: { zh: "默认高度", en: "Default height" }, type: "number", defaultValue: "32" },
-      { name: "colorPrimaryBg", description: { zh: "高亮选项背景", en: "Active option background" }, type: "string", defaultValue: "#e6f4ff" },
-      { name: "borderRadius", description: { zh: "容器与弹层圆角", en: "Border radius" }, type: "number", defaultValue: "6" },
+      { name: "controlHeight", description: { zh: "默认高度（sm=24, mid=32, lg=40）", en: "Default height" }, type: "number", defaultValue: "32" },
+      { name: "controlItemBgActive", description: { zh: "选中选项背景", en: "Selected option background" }, type: "string", defaultValue: "#e6f4ff" },
+      { name: "controlItemBgActiveHover", description: { zh: "选中选项悬停背景", en: "Selected option hover background" }, type: "string", defaultValue: "#bae0ff" },
+      { name: "borderRadius", description: { zh: "容器圆角", en: "Trigger border radius" }, type: "number", defaultValue: "6" },
     ],
   },
 
@@ -1744,6 +2157,7 @@ const picked = signal("");
       { name: "controlHeight", description: { zh: "输入框高度", en: "Control height" }, type: "number", defaultValue: "32" },
       { name: "colorBorder", description: { zh: "边框色", en: "Border color" }, type: "string", defaultValue: "#d9d9d9" },
       { name: "borderRadius", description: { zh: "圆角大小", en: "Border radius" }, type: "number", defaultValue: "6" },
+      { name: "controlOutline", description: { zh: "聚焦外发光颜色", en: "Focus ring color" }, type: "string", defaultValue: "rgba(5,145,255,0.1)" },
     ],
   },
 ];

@@ -1,0 +1,16 @@
+{
+  "name": "nui-site",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Independent web documentation site for nui (built with NSH and nui).",
+  "type": "module",
+  "scripts": {
+    "dev": "nsh run --target web",
+    "dev:native": "nsh dev",
+    "run:web": "nsh run --target web",
+    "build": "nsh package --target web",
+    "build:bundle": "nsh build",
+    "check": "nsh check",
+    "test": "nsh test"
+  }
+}

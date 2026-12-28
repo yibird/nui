@@ -1,4 +1,4 @@
-import { Scroll, Text, View } from "nsh";
+import { effect, Scroll, Text, View, type ScrollRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Badge, useToken } from "nui";
 import { DOCS_SECTIONS, goComponent, isRtl, navigateTo, route, t, type DocsSection } from "../state";
@@ -10,6 +10,10 @@ export interface SiteSidebarProps {
 
 export function SiteSidebar(props: SiteSidebarProps) {
   const { token } = useToken();
+  let scrollRef: ScrollRef | null = null;
+  let listOffsetY = 0;
+  const catOffsets = new Map<string, number>();
+  const itemOffsets = new Map<string, { cat: string; y: number }>();
 
   const isDocsRoute = () => route().kind === "docs";
   const activeComponent = () => {
@@ -20,6 +24,18 @@ export function SiteSidebar(props: SiteSidebarProps) {
     const r = route();
     return r.kind === "docs" ? r.section : "";
   };
+
+  effect(() => {
+    const name = activeComponent();
+    if (!name) return;
+    const item = itemOffsets.get(name);
+    if (!item) return;
+    const catY = catOffsets.get(item.cat) ?? 0;
+    const absY = listOffsetY + catY + item.y;
+    if (absY > 280) {
+      scrollRef?.scrollTo({ y: Math.max(0, absY - 180), animated: true });
+    }
+  });
 
   return (
     <View
@@ -32,11 +48,11 @@ export function SiteSidebar(props: SiteSidebarProps) {
         flexShrink: 0,
       }}
     >
-      <Scroll style={{ flex: 1 }} contentStyle={{ paddingVertical: 14, paddingHorizontal: 10, gap: 4 }}>
+      <Scroll ref={(node) => { scrollRef = node; }} style={{ flex: 1 }} contentStyle={{ paddingVertical: 14, paddingHorizontal: 10, gap: 4 }}>
         <If
           when={isDocsRoute()}
           else={
-            <View style={{ gap: 14 }}>
+            <View onLayout={(e) => { listOffsetY = e.bounds.origin.y; }} style={{ gap: 14 }}>
               {/* Overview link */}
               <BaseButton
                 accessibilityLabel={t("组件总览", "Components Overview")}
@@ -73,7 +89,10 @@ export function SiteSidebar(props: SiteSidebarProps) {
                   const items = () =>
                     props.docs.filter((d) => d.category === cat().id);
                   return (
-                    <View style={{ gap: 2 }}>
+                    <View
+                      onLayout={(e) => { catOffsets.set(cat().id, e.bounds.origin.y); }}
+                      style={{ gap: 2 }}
+                    >
                       <View
                         style={{
                           flexDirection: "row",
@@ -107,6 +126,9 @@ export function SiteSidebar(props: SiteSidebarProps) {
                           return (
                             <BaseButton
                               accessibilityLabel={`${doc().title} ${doc().subtitle}`}
+                              onLayout={(e) => {
+                                itemOffsets.set(doc().name, { cat: cat().id, y: e.bounds.origin.y });
+                              }}
                               onPress={() => goComponent(doc().name)}
                               hoverStyle={{
                                 backgroundColor: selected()

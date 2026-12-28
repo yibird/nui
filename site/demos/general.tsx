@@ -143,7 +143,6 @@ export const GENERAL_DOCS: ComponentDocSpec[] = [
                     {t("切换语义色：", "Color:")}
                   </Text>
                   <Segmented
-                    size="small"
                     value={selectedColor()}
                     options={colorOptions}
                     onChange={(v) => selectedColor.set(v as ButtonColorType)}
@@ -527,7 +526,6 @@ const disabled = signal(false);
           return (
             <View style={{ gap: 12 }}>
               <Segmented
-                size="small"
                 value={trigger()}
                 options={[
                   { label: "click", value: "click" },
@@ -758,7 +756,6 @@ const copyIcon = (name: IconName) => {
                   />
                 </View>
                 <Segmented
-                  size="small"
                   value={group()}
                   options={ICON_GROUPS.map((g) => ({ label: t(g.zh, g.en), value: g.id }))}
                   onChange={(v) => group.set(String(v))}

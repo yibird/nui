@@ -1,10 +1,47 @@
 import { expect, open, test } from "nsh/test";
-import { ALL_COMPONENT_DOCS } from "../site/demos/registry";
+import { highlightCode } from "../components/highlightCode";
+import { ALL_COMPONENT_DOCS } from "../demos/registry";
 
 test("docs registry has exact 71/71 unique component specs", () => {
   expect(ALL_COMPONENT_DOCS.length).toBe(71);
   const names = new Set(ALL_COMPONENT_DOCS.map((d) => d.name));
   expect(names.size).toBe(71);
+  const tableDoc = ALL_COMPONENT_DOCS.find((d) => d.name === "table")!;
+  expect(tableDoc.demos.length).toBe(46);
+  expect(tableDoc.semantic?.length).toBe(13);
+});
+
+test("highlightCode tokenizes TSX, JSON, and SH losslessly", () => {
+  const tsx = `import { Button } from "nui";\n// demo\nexport const Demo = () => (\n  <Button type="primary" block disabled={false}>{123}</Button>\n);`;
+  const tsxTokens = highlightCode(tsx, "TSX");
+  expect(tsxTokens.map((t) => t.value).join("")).toBe(tsx);
+  expect(tsxTokens.some((t) => t.type === "keyword" && t.value === "import")).toBe(true);
+  expect(tsxTokens.some((t) => t.type === "string" && t.value === '"nui"')).toBe(true);
+  expect(tsxTokens.some((t) => t.type === "comment" && t.value === "// demo")).toBe(true);
+  expect(tsxTokens.some((t) => t.type === "tag" && t.value === "Button")).toBe(true);
+  expect(tsxTokens.some((t) => t.type === "attr" && t.value === "block")).toBe(true);
+  expect(tsxTokens.some((t) => t.type === "boolean" && t.value === "false")).toBe(true);
+  expect(tsxTokens.some((t) => t.type === "number" && t.value === "123")).toBe(true);
+
+  const json = `{\n  "colorPrimary": "#1677ff",\n  "borderRadius": 6,\n  "enabled": true\n}`;
+  const jsonTokens = highlightCode(json, "JSON");
+  expect(jsonTokens.map((t) => t.value).join("")).toBe(json);
+  expect(jsonTokens.some((t) => t.type === "attr" && t.value === '"colorPrimary"')).toBe(true);
+  expect(jsonTokens.some((t) => t.type === "string" && t.value === '"#1677ff"')).toBe(true);
+  expect(jsonTokens.some((t) => t.type === "number" && t.value === "6")).toBe(true);
+  expect(jsonTokens.some((t) => t.type === "boolean" && t.value === "true")).toBe(true);
+
+  const sh = `nsh run --target web # preview`;
+  const shTokens = highlightCode(sh, "SH");
+  expect(shTokens.map((t) => t.value).join("")).toBe(sh);
+  expect(shTokens.some((t) => t.type === "command" && t.value === "nsh")).toBe(true);
+  expect(shTokens.some((t) => t.type === "flag" && t.value === "--target")).toBe(true);
+  expect(shTokens.some((t) => t.type === "comment" && t.value === "# preview")).toBe(true);
+
+  const tmpl = "const msg = `count: ${count()}`;";
+  const tmplTokens = highlightCode(tmpl, "TSX");
+  expect(tmplTokens.map((t) => t.value).join("")).toBe(tmpl);
+  expect(tmplTokens.some((t) => t.type === "fn" && t.value === "count")).toBe(true);
 });
 
 test("nui docs site: home, theme presets, guides, overview, all 7 categories, code toggle, search, i18n, dark/compact", async () => {
@@ -18,14 +55,14 @@ test("nui docs site: home, theme presets, guides, overview, all 7 categories, co
   const homeTexts = app.texts().join(" ");
   expect(homeTexts).toContain("nui — Native Shell 企业级组件库");
   expect(homeTexts).toContain("实时主题预览工作台");
+  expect(homeTexts).toContain("按需加载");
+  expect(homeTexts).toContain("类型安全");
   expect(homeTexts).toContain("一键切换主题预设");
-
-  // Hero tag is horizontally centered (not pinned left by alignSelf: flex-start)
-  const heroTag = app.layout("text:基于 NSH 0.9.0 · 对标 antdv-next v1.8.7")!;
-  expect(heroTag.x).toBeGreaterThan(250);
+  expect(homeTexts).not.toContain("基于 NSH 0.9.0 · 对标 antdv-next v1.8.7");
+  expect(homeTexts).not.toContain("v0.0.1 · 71 个组件");
 
   // SiteHeader utility controls are vertically centered in the 60px header bar
-  for (const sel of ["label:切换语言", "label:紧凑模式", "label:RTL", "label:暗黑模式", "label:主题编辑器", "text:v1.0"]) {
+  for (const sel of ["label:切换语言", "label:紧凑模式", "label:RTL", "label:暗黑模式", "label:主题编辑器", "text:v0.0.1"]) {
     const box = app.layout(sel)!;
     const centerY = box.y + box.height / 2;
     expect(Math.abs(centerY - 30)).toBeLessThanOrEqual(3);
@@ -53,7 +90,7 @@ test("nui docs site: home, theme presets, guides, overview, all 7 categories, co
   await app.press("label:国际化");
   expect(app.texts().join(" ")).toContain("zhCN");
   await app.press("label:更新日志");
-  expect(app.texts().join(" ")).toContain("v1.0.0");
+  expect(app.texts().join(" ")).toContain("v0.0.1");
 
   // 3. Navigate to Components Overview & filter
   await app.press("label:组件");
@@ -87,6 +124,14 @@ test("nui docs site: home, theme presets, guides, overview, all 7 categories, co
 
   await app.press("label:Pagination 分页 >> nth=0");
   expect(app.texts().join(" ")).toContain("import { Pagination } from \"nui\";");
+
+  await app.press("label:Table 表格 >> nth=0");
+  const tablePageTexts = app.texts().join(" ");
+  expect(tablePageTexts).toContain("import { Table } from \"nui\";");
+  expect(tablePageTexts).toContain("多列排序");
+  expect(tablePageTexts).toContain("树形筛选");
+  expect(tablePageTexts).toContain("虚拟列表");
+  expect(tablePageTexts).toContain("表头与单元格插槽");
 
   await app.press("label:Form 表单 >> nth=0");
   expect(app.texts().join(" ")).toContain("import { Form } from \"nui\";");

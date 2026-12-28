@@ -1,4 +1,4 @@
-import { computed, setColorScheme, signal } from "nsh";
+import { computed, setColorScheme, signal, UrlScheme } from "nsh";
 import {
   compactAlgorithm,
   darkAlgorithm,
@@ -104,8 +104,62 @@ export const THEME_PRESETS: ThemePreset[] = [
   },
 ];
 
+const VALID_DOCS_SECTIONS = new Set<DocsSection>(DOCS_SECTIONS.map((s) => s.id));
+
+export function routeToHash(r: SiteRoute): string {
+  switch (r.kind) {
+    case "home":
+      return "#/";
+    case "docs":
+      return `#/docs/${r.section}`;
+    case "overview":
+      return "#/overview";
+    case "themes":
+      return "#/themes";
+    case "component":
+      return `#/components/${r.name}`;
+  }
+}
+
+export function parseRouteFromUrl(rawUrl: string | null | undefined): SiteRoute | null {
+  if (!rawUrl) return null;
+  let target = "";
+  const hashIdx = rawUrl.indexOf("#");
+  if (hashIdx >= 0) {
+    target = rawUrl.slice(hashIdx + 1);
+  } else {
+    const schemeIdx = rawUrl.indexOf("://");
+    const pathStart = schemeIdx >= 0 ? rawUrl.indexOf("/", schemeIdx + 3) : 0;
+    target = pathStart >= 0 ? rawUrl.slice(pathStart).split("?")[0] : "";
+  }
+  const cleaned = target.replace(/^\/+/, "").replace(/\/+$/, "").trim();
+  if (!cleaned || cleaned === "home") return { kind: "home" };
+  if (cleaned === "overview") return { kind: "overview" };
+  if (cleaned === "themes") return { kind: "themes" };
+  if (cleaned.startsWith("docs/")) {
+    const sec = cleaned.slice(5) as DocsSection;
+    if (VALID_DOCS_SECTIONS.has(sec)) return { kind: "docs", section: sec };
+    return { kind: "docs", section: "introduce" };
+  }
+  if (cleaned.startsWith("components/")) {
+    const name = cleaned.slice(11);
+    if (name) return { kind: "component", name };
+  }
+  return null;
+}
+
+function getInitialRoute(): SiteRoute {
+  try {
+    const parsed = parseRouteFromUrl(UrlScheme.url());
+    if (parsed) return parsed;
+  } catch {
+    // Ignore outside environments supporting UrlScheme
+  }
+  return { kind: "home" };
+}
+
 // Global reactive site state
-export const route = signal<SiteRoute>({ kind: "home" });
+export const route = signal<SiteRoute>(getInitialRoute());
 export const lang = signal<"zh" | "en">("zh");
 export const isDark = signal(false);
 export const isCompact = signal(false);
@@ -171,6 +225,15 @@ export function resetTheme(): void {
 
 export function navigateTo(next: SiteRoute): void {
   route.set(next);
+  try {
+    const hash = routeToHash(next);
+    const cur = UrlScheme.url();
+    if (!cur || !cur.endsWith(hash)) {
+      UrlScheme.setUrl(hash, { history: "push" });
+    }
+  } catch {
+    // Ignore in environments without UrlScheme
+  }
 }
 
 export function goComponent(name: string): void {

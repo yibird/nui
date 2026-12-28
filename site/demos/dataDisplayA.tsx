@@ -16,6 +16,7 @@ import {
   Icon,
   Image,
   ImagePreviewGroup,
+  Input,
   Listy,
   Segmented,
   Space,
@@ -25,6 +26,7 @@ import {
   type CarouselRef,
   type CollapseItemType,
   type DescriptionsItemType,
+  type ListyRef,
   type SegmentedOptions,
 } from "nui";
 import { t } from "../state";
@@ -290,6 +292,10 @@ const idx = signal(0);
       { name: "max", description: { zh: "Avatar.Group 溢出折叠与浮层配置", en: "Overflow collapse and popover config on Avatar.Group" }, type: "{ count?: number; style?: StyleProp; popover?: AvatarGroupPopoverProps }" },
     ],
     tokens: [
+      { name: "containerSize (SM/MD/LG)", description: { zh: "预设头像尺寸（24 / 32 / 40）", en: "Preset sizes (24 / 32 / 40)" }, type: "number", defaultValue: "24 / 32 / 40" },
+      { name: "iconFontSize (SM/MD/LG)", description: { zh: "预设图标字号（14 / 18 / 24）", en: "Preset icon sizes (14 / 18 / 24)" }, type: "number", defaultValue: "14 / 18 / 24" },
+      { name: "textFontSize", description: { zh: "标准尺寸字符字号", en: "Text font size across presets" }, type: "number", defaultValue: "14" },
+      { name: "groupOverlapping / Space", description: { zh: "组重叠与弹层间距（-8 / 4）", en: "Group overlap & popover gap (-8 / 4)" }, type: "number", defaultValue: "-8 / 4" },
       { name: "colorTextPlaceholder", description: { zh: "默认头像背景色", en: "Default avatar background color" }, type: "string", defaultValue: "rgba(0,0,0,0.25)" },
       { name: "colorTextLightSolid", description: { zh: "字符与图标前景色", en: "Text and icon foreground color" }, type: "string", defaultValue: "#ffffff" },
       { name: "borderRadius", description: { zh: "方形头像默认圆角", en: "Square avatar border radius" }, type: "number", defaultValue: "6" },
@@ -439,6 +445,88 @@ const showZero = signal(false);
           );
         },
       },
+      {
+        id: "badge-overflow-offset",
+        title: { zh: "封顶数值与位置偏移", en: "Overflow Count & Offset" },
+        description: {
+          zh: "动态调整 overflowCount 封顶值与 offset 偏移量，支持悬停 title 说明。",
+          en: "Adjust overflowCount capping and [x, y] badge offset live.",
+        },
+        code: `<Badge count={120} overflowCount={overflow()} offset={[offsetX(), offsetY()]} title="Unread notifications">
+  <Avatar shape="square" size="large" />
+</Badge>`,
+        render: () => {
+          const { token } = useToken();
+          const overflow = signal(99);
+          const offsetX = signal(0);
+          const offsetY = signal(0);
+          return (
+            <View style={{ gap: 14 }}>
+              <Space size={24} align="center" wrap>
+                <Badge
+                  count={120}
+                  overflowCount={overflow()}
+                  offset={[offsetX(), offsetY()]}
+                  title={t("120 条未读提醒", "120 unread alerts")}
+                >
+                  <Avatar shape="square" size={44} icon={<Icon name="mail" />} />
+                </Badge>
+                <Badge count={1000} overflowCount={999} offset={[offsetX(), offsetY()]}>
+                  <Avatar shape="square" size={44} icon={<Icon name="notification" />} />
+                </Badge>
+                <Badge dot offset={[offsetX(), offsetY()]}>
+                  <Text style={{ color: token().colorText }}>{t("系统公告", "Announcements")}</Text>
+                </Badge>
+              </Space>
+              <Space wrap size={10} align="center">
+                <Segmented
+                  options={[
+                    { label: "max 10", value: 10 },
+                    { label: "max 99", value: 99 },
+                    { label: "max 999", value: 999 },
+                  ]}
+                  value={overflow()}
+                  onChange={(v) => overflow.set(Number(v))}
+                />
+                <Button size="small" onPress={() => { offsetX.set(offsetX() === 0 ? 6 : 0); offsetY.set(offsetY() === 0 ? -4 : 0); }}>
+                  {offsetX() === 0 ? t("偏移 [6, -4]", "Offset [6, -4]") : t("重置偏移 [0, 0]", "Reset [0, 0]")}
+                </Button>
+              </Space>
+            </View>
+          );
+        },
+      },
+      {
+        id: "badge-colors",
+        title: { zh: "预设与自定义色彩", en: "Preset & Custom Colors" },
+        description: {
+          zh: "使用预设色名或任意十六进制颜色渲染多彩状态圆点。",
+          en: "Render colorful status dots using preset names or custom hex strings.",
+        },
+        code: `<Space wrap>
+  <Badge color="pink" text="pink" />
+  <Badge color="cyan" text="cyan" />
+  <Badge color="#87d068" text="#87d068" />
+</Space>`,
+        render: () => {
+          const presets = ["pink", "red", "yellow", "orange", "cyan", "green", "blue", "purple"];
+          const custom = ["#f50", "#2db7f5", "#87d068", "#108ee9"];
+          return (
+            <View style={{ gap: 12 }}>
+              <Space wrap size={14}>
+                <Each of={presets}>
+                  {(c) => <Badge color={c()} text={c()} />}
+                </Each>
+              </Space>
+              <Space wrap size={14}>
+                <Each of={custom}>
+                  {(c) => <Badge color={c()} text={c()} />}
+                </Each>
+              </Space>
+            </View>
+          );
+        },
+      },
     ],
     api: [
       { name: "count", description: { zh: "展示的数字或自定义节点", en: "Number or custom element to show" }, type: "JSX.Element" },
@@ -456,6 +544,9 @@ const showZero = signal(false);
       { name: "content", description: { zh: "Ribbon 文本内容容器", en: "Badge.Ribbon label content wrapper" } },
     ],
     tokens: [
+      { name: "indicatorHeight / SM", description: { zh: "计数徽标高度（20 / 14）", en: "Count indicator height (20 / 14)" }, type: "number", defaultValue: "20 / 14" },
+      { name: "dotSize / paddingInline", description: { zh: "圆点尺寸与多位内边距（6 / 8）", en: "Dot size & multi-digit padding (6 / 8)" }, type: "number", defaultValue: "6 / 8" },
+      { name: "textFontSize", description: { zh: "徽标字号（默认与小号均为 12）", en: "Count font size (12 for both sizes)" }, type: "number", defaultValue: "12" },
       { name: "colorError", description: { zh: "默认徽标数字背景色", en: "Default badge background color" }, type: "string", defaultValue: "#ff4d4f" },
       { name: "colorPrimary", description: { zh: "Ribbon 默认主色", en: "Default Ribbon background color" }, type: "string", defaultValue: "#1677ff" },
       { name: "colorTextLightSolid", description: { zh: "徽标内文本颜色", en: "Badge text color" }, type: "string", defaultValue: "#ffffff" },
@@ -650,6 +741,129 @@ const duration = signal(4);
           );
         },
       },
+      {
+        id: "border-beam-geometry",
+        title: { zh: "线宽、光束长度与外扩", en: "LineWidth, Size & Outset" },
+        description: {
+          zh: "调节 lineWidth、size 与 outset，观察不同描边粗细与贴合距离的视觉效果。",
+          en: "Tune stroke width, arc length, and outward outset distance interactively.",
+        },
+        code: `<BorderBeam lineWidth={lineWidth()} size={beamSize()} outset={outset()} color="#1677ff">
+  <View style={{ padding: 16 }}>Geometry Preview</View>
+</BorderBeam>`,
+        render: () => {
+          const { token } = useToken();
+          const lineWidth = signal(2);
+          const beamSize = signal(100);
+          const outset = signal(0);
+          return (
+            <View style={{ gap: 14 }}>
+              <Space wrap size={10} align="center">
+                <Segmented
+                  options={[
+                    { label: "1px", value: 1 },
+                    { label: "2px", value: 2 },
+                    { label: "4px", value: 4 },
+                  ]}
+                  value={lineWidth()}
+                  onChange={(v) => lineWidth.set(Number(v))}
+                />
+                <Segmented
+                  options={[
+                    { label: "60", value: 60 },
+                    { label: "100", value: 100 },
+                    { label: "180", value: 180 },
+                  ]}
+                  value={beamSize()}
+                  onChange={(v) => beamSize.set(Number(v))}
+                />
+                <Segmented
+                  options={[
+                    { label: "outset 0", value: 0 },
+                    { label: "outset 4", value: 4 },
+                  ]}
+                  value={outset()}
+                  onChange={(v) => outset.set(Number(v))}
+                />
+              </Space>
+              <BorderBeam
+                lineWidth={lineWidth()}
+                size={beamSize()}
+                outset={outset()}
+                color={token().colorPrimary}
+                duration={5}
+                borderRadius={token().borderRadiusLG}
+              >
+                <View
+                  style={{
+                    padding: 18,
+                    borderRadius: token().borderRadiusLG,
+                    backgroundColor: token().colorBgContainer,
+                    borderWidth: 1,
+                    borderColor: token().colorBorderSecondary,
+                  }}
+                >
+                  <Text style={{ color: token().colorTextHeading, fontWeight: "600" }}>
+                    {`lineWidth=${lineWidth()} · size=${beamSize()} · outset=${outset()}`}
+                  </Text>
+                </View>
+              </BorderBeam>
+            </View>
+          );
+        },
+      },
+      {
+        id: "border-beam-input-focus",
+        title: { zh: "输入条与状态卡强调", en: "Highlighted Input & Status Pill" },
+        description: {
+          zh: "常用于 AI 对话输入框或运行中状态提示条，结合主题色保持暗黑模式可读性。",
+          en: "Highlight an AI prompt input or active badge while remaining legible in dark mode.",
+        },
+        code: `<BorderBeam duration={4} borderRadius={8} color={[{ color: "#1677ff", percent: 0 }, { color: "#13c2c2", percent: 100 }]}>
+  <Input placeholder="Ask AI anything..." />
+</BorderBeam>`,
+        render: () => {
+          const { token } = useToken();
+          const prompt = signal("");
+          return (
+            <Space wrap size={16} align="center">
+              <View style={{ minWidth: 260, flex: 1 }}>
+                <BorderBeam
+                  duration={4}
+                  lineWidth={1.5}
+                  borderRadius={token().borderRadius}
+                  color={[
+                    { color: token().colorPrimary, percent: 0 },
+                    { color: "#13c2c2", percent: 100 },
+                  ]}
+                >
+                  <Input
+                    value={prompt()}
+                    onChange={(e) => prompt.set(e.value)}
+                    placeholder={t("输入问题，体验流光边框输入框...", "Ask AI anything...")}
+                    prefix={<Icon name="bulb" size={14} color={token().colorPrimary} />}
+                    allowClear
+                  />
+                </BorderBeam>
+              </View>
+              <BorderBeam duration={3} lineWidth={1.5} size={48} borderRadius={999} color={token().colorSuccess}>
+                <View
+                  style={{
+                    paddingHorizontal: 14,
+                    paddingVertical: 6,
+                    borderRadius: 999,
+                    backgroundColor: token().colorBgElevated,
+                  }}
+                >
+                  <Text style={{ fontSize: 12, color: token().colorSuccess, fontWeight: "600" }}>
+                    {t("实时同步中", "Syncing Live")}
+                  </Text>
+                </View>
+              </BorderBeam>
+            </Space>
+          );
+        },
+      },
     ],
     api: [
       { name: "color", description: { zh: "流光颜色或渐变色标数组", en: "Beam color string or gradient stops array" }, type: "string | Array<{ color: string; percent: number }>" },
@@ -820,6 +1034,89 @@ const duration = signal(4);
                 </View>
               </If>
             </Card>
+          );
+        },
+      },
+      {
+        id: "card-inner",
+        title: { zh: "内部卡片 (type='inner')", en: "Inner Cards" },
+        description: {
+          zh: "在标准卡片内部嵌套 type='inner' 子卡片，形成清晰的多级信息分组。",
+          en: "Nest type='inner' sub-cards inside a parent Card for clear visual hierarchy.",
+        },
+        code: `<Card title="Card title">
+  <Card type="inner" title="Inner Card 1" extra={<Button type="link" size="small">More</Button>}>
+    Inner content
+  </Card>
+</Card>`,
+        render: () => {
+          const { token } = useToken();
+          return (
+            <Card title={t("服务部署详情", "Deployment Summary")}>
+              <View style={{ gap: 12 }}>
+                <Card
+                  type="inner"
+                  title={t("华东集群", "East Cluster")}
+                  extra={<Tag color="success">{t("健康", "Healthy")}</Tag>}
+                >
+                  <Text style={{ color: token().colorTextSecondary }}>
+                    {t("节点数：12 · CPU 占用 34% · 延迟 18ms", "Nodes: 12 · CPU 34% · Latency 18ms")}
+                  </Text>
+                </Card>
+                <Card
+                  type="inner"
+                  title={t("亚太集群", "APAC Cluster")}
+                  extra={<Tag color="processing">{t("扩容中", "Scaling")}</Tag>}
+                >
+                  <Text style={{ color: token().colorTextSecondary }}>
+                    {t("节点数：8 -> 10 · 正在同步镜像缓存", "Nodes: 8 -> 10 · Syncing image cache")}
+                  </Text>
+                </Card>
+              </View>
+            </Card>
+          );
+        },
+      },
+      {
+        id: "card-variant-size",
+        title: { zh: "无边框变体与尺寸", en: "Borderless Variant & Size" },
+        description: {
+          zh: "对比 outlined 与 borderless 卡片（无边框模式自带柔和阴影），并支持切换 small / default。",
+          en: "Compare outlined vs. shadowed borderless variants across default and small sizes.",
+        },
+        code: `<Card variant={variant()} size={size()} title="Panel">...</Card>`,
+        render: () => {
+          const { token } = useToken();
+          const variant = signal<"outlined" | "borderless">("borderless");
+          const size = signal<"default" | "small">("default");
+          return (
+            <View style={{ gap: 12 }}>
+              <Space wrap size={12} align="center">
+                <Segmented
+                  options={[
+                    { label: "outlined", value: "outlined" },
+                    { label: "borderless", value: "borderless" },
+                  ]}
+                  value={variant()}
+                  onChange={(v) => variant.set(v as "outlined" | "borderless")}
+                />
+                <Segmented
+                  options={[
+                    { label: "default", value: "default" },
+                    { label: "small", value: "small" },
+                  ]}
+                  value={size()}
+                  onChange={(v) => size.set(v as "default" | "small")}
+                />
+              </Space>
+              <View style={{ padding: 16, borderRadius: token().borderRadiusLG, backgroundColor: token().colorFillAlter }}>
+                <Card variant={variant()} size={size()} title={t("季度报表", "Quarterly Report")}>
+                  <Text style={{ color: token().colorTextSecondary }}>
+                    {t("在浅灰底或深色背景容器内，borderless 卡片通过投影呈现层级。", "On tinted surfaces, borderless cards rely on subtle elevation.")}
+                  </Text>
+                </Card>
+              </View>
+            </View>
           );
         },
       },
@@ -999,6 +1296,95 @@ let api: CarouselRef | null = null;
           );
         },
       },
+      {
+        id: "carousel-goto-callbacks",
+        title: { zh: "程序化跳转与事件日志", en: "Imperative goTo & Callbacks" },
+        description: {
+          zh: "通过 ref.goTo(index, dontAnimate) 精确跳转幻灯片，并监听 beforeChange / afterChange。",
+          en: "Jump directly with ref.goTo(index, dontAnimate) and inspect change callbacks.",
+        },
+        code: `apiRef()?.goTo(2, instant());
+<Carousel
+  ref={(api) => apiRef.set(api)}
+  beforeChange={(from, to) => log(\`\${from} -> \${to}\`)}
+  afterChange={(idx) => current.set(idx)}
+>...</Carousel>`,
+        render: () => {
+          const { token } = useToken();
+          const apiRef = signal<CarouselRef | null>(null);
+          const instant = signal(false);
+          const infinite = signal(true);
+          const logText = signal(t("等待切换...", "Waiting for slide change..."));
+          const colors = ["#1677ff", "#13c2c2", "#722ed1", "#fa8c16"];
+          return (
+            <View style={{ gap: 12 }}>
+              <Space wrap size={8} align="center">
+                <Each of={[0, 1, 2, 3]}>
+                  {(idx) => (
+                    <Button size="small" onPress={() => apiRef()?.goTo(idx(), instant())}>
+                      {`#${idx() + 1}`}
+                    </Button>
+                  )}
+                </Each>
+                <Switch size="small" checked={instant()} onChange={(v) => instant.set(Boolean(v))} />
+                <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>dontAnimate</Text>
+                <Switch size="small" checked={infinite()} onChange={(v) => infinite.set(Boolean(v))} />
+                <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>infinite</Text>
+              </Space>
+              <Carousel
+                ref={(api) => apiRef.set(api)}
+                infinite={infinite()}
+                beforeChange={(from, to) => logText.set(`beforeChange: ${from} -> ${to}`)}
+                afterChange={(curr) => logText.set(`afterChange: #${curr + 1}`)}
+                style={{ borderRadius: token().borderRadiusLG }}
+              >
+                <Each of={colors}>
+                  {(c, i) => (
+                    <View style={{ height: 110, backgroundColor: c(), alignItems: "center", justifyContent: "center" }}>
+                      <Text style={{ fontSize: 20, fontWeight: "700", color: "#ffffff" }}>{`Panel ${i() + 1}`}</Text>
+                    </View>
+                  )}
+                </Each>
+              </Carousel>
+              <Text style={{ fontSize: 12, color: token().colorTextDescription }}>{logText()}</Text>
+            </View>
+          );
+        },
+      },
+      {
+        id: "carousel-dots-visibility",
+        title: { zh: "指示点显隐与切换箭头", en: "Dots Visibility & Speed" },
+        description: {
+          zh: "可隐藏指示点并仅保留 arrows 箭头切换，适合紧凑型轮播横幅。",
+          en: "Hide pagination dots and rely solely on arrow buttons for compact banners.",
+        },
+        code: `<Carousel dots={showDots()} arrows autoplay={false}>...</Carousel>`,
+        render: () => {
+          const { token } = useToken();
+          const showDots = signal(false);
+          return (
+            <View style={{ gap: 12 }}>
+              <Space size={8} align="center">
+                <Switch size="small" checked={showDots()} onChange={(v) => showDots.set(Boolean(v))} />
+                <Text style={{ fontSize: 13, color: token().colorTextSecondary }}>
+                  {showDots() ? t("显示指示点", "Dots ON") : t("隐藏指示点", "Dots OFF")}
+                </Text>
+              </Space>
+              <Carousel dots={showDots()} arrows style={{ borderRadius: token().borderRadiusLG }}>
+                <View style={{ height: 96, backgroundColor: "#0958d9", alignItems: "center", justifyContent: "center" }}>
+                  <Text style={{ color: "#ffffff", fontWeight: "600" }}>{t("公告 1：NSH v0.9 已发布", "Notice 1: NSH v0.9 released")}</Text>
+                </View>
+                <View style={{ height: 96, backgroundColor: "#237804", alignItems: "center", justifyContent: "center" }}>
+                  <Text style={{ color: "#ffffff", fontWeight: "600" }}>{t("公告 2：暗黑与紧凑模式上线", "Notice 2: Dark & compact themes live")}</Text>
+                </View>
+                <View style={{ height: 96, backgroundColor: "#531dab", alignItems: "center", justifyContent: "center" }}>
+                  <Text style={{ color: "#ffffff", fontWeight: "600" }}>{t("公告 3：71 个组件全量对齐", "Notice 3: 71 components aligned")}</Text>
+                </View>
+              </Carousel>
+            </View>
+          );
+        },
+      },
     ],
     api: [
       { name: "autoplay", description: { zh: "是否自动切换（可开启指示点进度条）", en: "Auto-advance slides or show dot duration" }, type: "boolean | { dotDuration?: boolean }", defaultValue: "false" },
@@ -1170,6 +1556,121 @@ const activeKey = signal<string[]>(["1"]);
           );
         },
       },
+      {
+        id: "collapse-size-collapsible",
+        title: { zh: "尺寸、边框与触发区域", en: "Size, Border & Collapsible Area" },
+        description: {
+          zh: "切换 small / middle / large 尺寸、bordered 边框及 collapsible（仅标题或仅图标可点击）。",
+          en: "Toggle size density, outer border, and trigger region (header / icon / disabled).",
+        },
+        code: `<Collapse size={size()} bordered={bordered()} collapsible={trigger()} items={items} />`,
+        render: () => {
+          const size = signal<"small" | "middle" | "large">("middle");
+          const bordered = signal(true);
+          const trigger = signal<"header" | "icon">("header");
+          const items: CollapseItemType[] = [
+            {
+              key: "s1",
+              label: t("第一项配置", "First Section"),
+              children: <Text>{t("点击展开区域取决于 collapsible 属性。", "Expand trigger follows the collapsible prop.")}</Text>,
+            },
+            {
+              key: "s2",
+              label: t("第二项配置", "Second Section"),
+              children: <Text>{t("不同尺寸自动应用对应内边距规范。", "Each size adjusts header and body padding.")}</Text>,
+            },
+          ];
+          return (
+            <View style={{ gap: 12 }}>
+              <Space wrap size={10} align="center">
+                <Segmented
+                  options={[
+                    { label: "small", value: "small" },
+                    { label: "middle", value: "middle" },
+                    { label: "large", value: "large" },
+                  ]}
+                  value={size()}
+                  onChange={(v) => size.set(v as "small" | "middle" | "large")}
+                />
+                <Segmented
+                  options={[
+                    { label: "header", value: "header" },
+                    { label: "icon", value: "icon" },
+                  ]}
+                  value={trigger()}
+                  onChange={(v) => trigger.set(v as "header" | "icon")}
+                />
+                <Switch size="small" checked={bordered()} onChange={(v) => bordered.set(Boolean(v))} />
+                <Text style={{ fontSize: 12 }}>bordered</Text>
+              </Space>
+              <Collapse
+                size={size()}
+                bordered={bordered()}
+                collapsible={trigger()}
+                defaultActiveKey={["s1"]}
+                items={items}
+              />
+            </View>
+          );
+        },
+      },
+      {
+        id: "collapse-nested-custom-icon",
+        title: { zh: "嵌套面板与自定义展开图标", en: "Nested Panel & Custom Icon" },
+        description: {
+          zh: "在面板内容中嵌套另一个 Collapse，并通过 expandIcon 替换默认箭头图标。",
+          en: "Nest Collapse panels and replace the default caret via expandIcon.",
+        },
+        code: `<Collapse
+  expandIcon={({ isActive }) => <Icon name={isActive ? "minus-square" : "plus-square"} size={14} />}
+  items={nestedItems}
+/>`,
+        render: () => {
+          const { token } = useToken();
+          const items: CollapseItemType[] = [
+            {
+              key: "outer-1",
+              label: t("外层分组：主题系统", "Outer Group: Theme System"),
+              children: (
+                <Collapse
+                  size="small"
+                  defaultActiveKey={["inner-1"]}
+                  items={[
+                    {
+                      key: "inner-1",
+                      label: t("子项：颜色算法", "Child: Color Algorithms"),
+                      children: <Text>{t("内置 defaultAlgorithm、darkAlgorithm 与 compactAlgorithm。", "Ships with default, dark, and compact algorithms.")}</Text>,
+                    },
+                    {
+                      key: "inner-2",
+                      label: t("子项：设计变量", "Child: Design Tokens"),
+                      children: <Text>{t("支持在任意子树通过 ConfigProvider 动态覆盖。", "Override tokens per subtree via ConfigProvider.")}</Text>,
+                    },
+                  ]}
+                />
+              ),
+            },
+            {
+              key: "outer-2",
+              label: t("外层分组：动效参数", "Outer Group: Motion"),
+              children: <Text>{t("所有弹层和展开态均采用平滑过渡曲线。", "Smooth easing curves across overlays and panels.")}</Text>,
+            },
+          ];
+          return (
+            <Collapse
+              defaultActiveKey={["outer-1"]}
+              expandIcon={({ isActive }) => (
+                <Icon
+                  name={isActive ? "minus-square" : "plus-square"}
+                  size={14}
+                  color={isActive ? token().colorPrimary : token().colorTextSecondary}
+                />
+              )}
+              items={items}
+            />
+          );
+        },
+      },
     ],
     api: [
       { name: "items", description: { zh: "折叠面板配置数组", en: "Array of collapse panel definitions" }, type: "CollapseItemType[]" },
@@ -1178,6 +1679,8 @@ const activeKey = signal<string[]>(["1"]);
       { name: "accordion", description: { zh: "手风琴模式，同时只展开一个", en: "Allow only one panel open at a time" }, type: "boolean", defaultValue: "false" },
       { name: "ghost", description: { zh: "使折叠面板背景透明且无边框", en: "Transparent borderless ghost styling" }, type: "boolean", defaultValue: "false" },
       { name: "bordered", description: { zh: "带边框风格的折叠面板", en: "Toggle outer border" }, type: "boolean", defaultValue: "true" },
+      { name: "size", description: { zh: "面板尺寸", en: "Panel size" }, type: "'small' | 'middle' | 'large'", defaultValue: "'middle'" },
+      { name: "collapsible", description: { zh: "可折叠触发区域", en: "Collapsible trigger area" }, type: "'header' | 'icon' | 'disabled'" },
       { name: "expandIconPlacement", description: { zh: "展开图标位置", en: "Expand icon position" }, type: "'start' | 'end'", defaultValue: "'start'" },
       { name: "onChange", description: { zh: "切换面板时的回调", en: "Callback when active keys change" }, type: "(keys: string[]) => void" },
     ],
@@ -1348,6 +1851,80 @@ const size = signal<"small" | "middle" | "default">("middle");
           );
         },
       },
+      {
+        id: "descriptions-span-colon",
+        title: { zh: "自动填充 (span='filled') 与冒号", en: "Filled Span & Colon Toggle" },
+        description: {
+          zh: "使用 span: 'filled' 让某项自动填满所在行剩余列；无边框模式下可关闭冒号。",
+          en: "Set span: 'filled' to absorb remaining row columns, and toggle label colons.",
+        },
+        code: `<Descriptions
+  colon={showColon()}
+  column={3}
+  items={[
+    { key: "1", label: "Order ID", children: "ORD-2026-09" },
+    { key: "2", label: "Note", span: "filled", children: "Auto-fills remaining 2 columns" },
+  ]}
+/>`,
+        render: () => {
+          const showColon = signal(true);
+          const items: DescriptionsItemType[] = [
+            { key: "1", label: t("订单号", "Order ID"), children: <Text>ORD-2026-09</Text> },
+            { key: "2", label: t("备注", "Note"), span: "filled", children: <Text>{t("自动占据本行剩余两列宽度。", "Automatically expands to fill the remaining two columns.")}</Text> },
+            { key: "3", label: t("负责人", "Owner"), children: <Text>Lin</Text> },
+            { key: "4", label: t("渠道", "Channel"), children: <Text>Web</Text> },
+            { key: "5", label: t("金额", "Amount"), children: <Text>$1,280.00</Text> },
+          ];
+          return (
+            <View style={{ gap: 12 }}>
+              <Space size={8} align="center">
+                <Switch size="small" checked={showColon()} onChange={(v) => showColon.set(Boolean(v))} />
+                <Text style={{ fontSize: 13 }}>colon</Text>
+              </Space>
+              <Descriptions colon={showColon()} column={3} items={items} />
+            </View>
+          );
+        },
+      },
+      {
+        id: "descriptions-custom-render",
+        title: { zh: "自定义渲染与样式", en: "Custom Render & Cell Styles" },
+        description: {
+          zh: "通过 labelRender / contentRender 和 labelStyle / contentStyle 统一格式化所有字段。",
+          en: "Format every item consistently with labelRender, contentRender, and cell styles.",
+        },
+        code: `<Descriptions
+  bordered
+  column={2}
+  labelRender={({ item }) => <Tag color="blue">{item.label}</Tag>}
+  contentRender={({ value }) => <Text style={{ fontWeight: "600" }}>{value}</Text>}
+  items={items}
+/>`,
+        render: () => {
+          const { token } = useToken();
+          const items: DescriptionsItemType[] = [
+            { key: "env", label: "ENV", children: <Text>production</Text> },
+            { key: "ver", label: "VERSION", children: <Text>v1.9.0</Text> },
+            { key: "reg", label: "REGION", children: <Text>ap-east-1</Text> },
+            { key: "sla", label: "SLA", children: <Text>99.99%</Text> },
+          ];
+          return (
+            <Descriptions
+              bordered
+              size="small"
+              column={2}
+              labelStyle={{ backgroundColor: token().colorPrimaryBg }}
+              labelRender={({ item }) => (
+                <Text style={{ fontSize: 12, fontWeight: "600", color: token().colorPrimary }}>{item.label}</Text>
+              )}
+              contentRender={({ value }) => (
+                <Text style={{ fontWeight: "600", color: token().colorTextHeading }}>{value}</Text>
+              )}
+              items={items}
+            />
+          );
+        },
+      },
     ],
     api: [
       { name: "items", description: { zh: "描述项配置列表", en: "Array of description items" }, type: "DescriptionsItemType[]" },
@@ -1502,6 +2079,96 @@ const size = signal<"small" | "middle" | "default">("middle");
           );
         },
       },
+      {
+        id: "empty-custom-image",
+        title: { zh: "自定义图标与纯文本模式", en: "Custom Image & No-Image Mode" },
+        description: {
+          zh: "可将 image 替换为自定义图标组件，或传入 false / null 仅保留描述文案。",
+          en: "Pass a custom icon as image, or set image={false} for a text-only empty state.",
+        },
+        code: `<Empty
+  image={<Icon name="inbox" size={48} color={token().colorPrimary} />}
+  imageStyle={{ height: 56 }}
+  description="Inbox zero!"
+/>`,
+        render: () => {
+          const { token } = useToken();
+          const style = signal<"icon" | "none">("icon");
+          return (
+            <View style={{ gap: 12 }}>
+              <Segmented
+                options={[
+                  { label: t("自定义图标", "Custom Icon"), value: "icon" },
+                  { label: t("无图片", "No Image"), value: "none" },
+                ]}
+                value={style()}
+                onChange={(v) => style.set(v as "icon" | "none")}
+              />
+              <If when={style() === "icon"}>
+                <Empty
+                  image={<Icon name="inbox" size={44} color={token().colorPrimary} />}
+                  imageStyle={{ height: 52 }}
+                  description={t("收件箱已清空，干得漂亮！", "Inbox zero! All caught up.")}
+                />
+              </If>
+              <If when={style() === "none"}>
+                <Empty
+                  image={false}
+                  description={t("暂无评论记录", "No comments yet")}
+                />
+              </If>
+            </View>
+          );
+        },
+      },
+      {
+        id: "empty-search-filter",
+        title: { zh: "搜索无结果空状态", en: "Search Filter Empty State" },
+        description: {
+          zh: "在过滤列表无匹配项时展示简洁插画并提供一键清除关键词按钮。",
+          en: "Display PRESENTED_IMAGE_SIMPLE when search yields no matches, with a reset action.",
+        },
+        code: `<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={\`No results for "\${keyword()}"\`}>
+  <Button size="small" onPress={() => keyword.set("")}>Clear Filter</Button>
+</Empty>`,
+        render: () => {
+          const keyword = signal("zzz");
+          const all = ["Avatar", "Badge", "Card", "Collapse", "Empty", "Image"];
+          const filtered = () => {
+            const q = keyword().trim().toLowerCase();
+            return q ? all.filter((x) => x.toLowerCase().includes(q)) : all;
+          };
+          return (
+            <View style={{ gap: 12 }}>
+              <Input
+                value={keyword()}
+                allowClear
+                placeholder={t("搜索组件名称...", "Search components...")}
+                onChange={(e) => keyword.set(e.value)}
+              />
+              <If
+                when={filtered().length > 0}
+                else={
+                  <Empty
+                    image={Empty.PRESENTED_IMAGE_SIMPLE}
+                    description={t(`未找到与「${keyword()}」匹配的组件`, `No matches for "${keyword()}"`)}
+                  >
+                    <Button size="small" onPress={() => keyword.set("")}>
+                      {t("清空搜索词", "Clear Filter")}
+                    </Button>
+                  </Empty>
+                }
+              >
+                <Space wrap size={8}>
+                  <Each of={filtered()}>
+                    {(item) => <Tag color="blue">{item()}</Tag>}
+                  </Each>
+                </Space>
+              </If>
+            </View>
+          );
+        },
+      },
     ],
     api: [
       { name: "image", description: { zh: "设置显示图片（传 false 隐藏）", en: "Custom image element, URI, or false to hide" }, type: "JSX.Element", defaultValue: "Empty.PRESENTED_IMAGE_DEFAULT" },
@@ -1640,6 +2307,112 @@ const size = signal<"small" | "middle" | "default">("middle");
           );
         },
       },
+      {
+        id: "image-object-fit",
+        title: { zh: "填充模式与自定义遮罩文案", en: "Object Fit & Custom Mask" },
+        description: {
+          zh: "切换 cover / contain / fill 填充模式，并通过 preview.mask 自定义悬停提示。",
+          en: "Compare cover/contain/fill resize modes and customize the hover preview mask.",
+        },
+        code: `<Image
+  width={160}
+  height={140}
+  objectFit={fit()}
+  src={artBlue}
+  preview={{ mask: <Text style={{ color: "#fff" }}>Zoom In</Text> }}
+/>`,
+        render: () => {
+          const { token } = useToken();
+          const fit = signal<"cover" | "contain" | "fill">("cover");
+          return (
+            <View style={{ gap: 12 }}>
+              <Segmented
+                options={[
+                  { label: "cover", value: "cover" },
+                  { label: "contain", value: "contain" },
+                  { label: "fill", value: "fill" },
+                ]}
+                value={fit()}
+                onChange={(v) => fit.set(v as "cover" | "contain" | "fill")}
+              />
+              <View
+                style={{
+                  alignSelf: "flex-start",
+                  borderRadius: token().borderRadiusLG,
+                  borderWidth: 1,
+                  borderColor: token().colorBorderSecondary,
+                  backgroundColor: token().colorFillAlter,
+                  overflow: "hidden",
+                }}
+              >
+                <Image
+                  width={180}
+                  height={150}
+                  objectFit={fit()}
+                  src={SAMPLE_ART_PURPLE}
+                  preview={{
+                    mask: (
+                      <Space size={6} align="center">
+                        <Icon name="zoom-in" size={14} color="#ffffff" />
+                        <Text style={{ color: "#ffffff", fontSize: 13 }}>{t("放大查看", "Zoom")}</Text>
+                      </Space>
+                    ),
+                  }}
+                />
+              </View>
+            </View>
+          );
+        },
+      },
+      {
+        id: "image-custom-toolbar",
+        title: { zh: "自定义预览工具栏与缩放范围", en: "Custom Toolbar & Scale Bounds" },
+        description: {
+          zh: "通过 preview.countRender 与 preview.actionsRender 定制灯箱计数及底部操作条，并设置 minScale / maxScale。",
+          en: "Customize the lightbox counter and toolbar via countRender/actionsRender with custom scale limits.",
+        },
+        code: `<Image
+  src={artEmerald}
+  preview={{
+    minScale: 0.5,
+    maxScale: 3,
+    countRender: (curr, total) => <Text>{\`\${curr} / \${total}\`}</Text>,
+    actionsRender: (origin, { actions }) => <Space>{origin}<Button size="small" onPress={actions.onReset}>Reset</Button></Space>,
+  }}
+/>`,
+        render: () => {
+          const { token } = useToken();
+          return (
+            <Space size={14} align="center" wrap>
+              <Image
+                width={190}
+                height={110}
+                src={SAMPLE_ART_EMERALD}
+                style={{ borderRadius: token().borderRadiusLG, overflow: "hidden" }}
+                preview={{
+                  minScale: 0.5,
+                  maxScale: 3,
+                  scaleStep: 0.5,
+                  countRender: (curr, total) => (
+                    <Tag color="blue">{`${t("图片", "Image")} ${curr} / ${total}`}</Tag>
+                  ),
+                  actionsRender: (origin, info) => (
+                    <Space size={12} align="center">
+                      {origin}
+                      <Button size="small" onPress={() => info.actions.onReset()}>
+                        {t("重置", "Reset")}
+                      </Button>
+                    </Space>
+                  ),
+                }}
+              />
+              <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>
+                {t("点击图片打开灯箱，查看底部「重置」扩展按钮与缩放步进。", "Click to open lightbox with the extra Reset control.")}
+              </Text>
+            </Space>
+          );
+        },
+      },
     ],
     api: [
       { name: "src", description: { zh: "图片地址或资源对象", en: "Image URL or asset" }, type: "string | ImageAsset" },
@@ -1656,8 +2429,10 @@ const size = signal<"small" | "middle" | "default">("middle");
       { name: "cover", description: { zh: "悬停预览遮罩层", en: "Hover preview mask overlay" } },
     ],
     tokens: [
-      { name: "colorBgContainer", description: { zh: "容器占位背景", en: "Placeholder background color" }, type: "string", defaultValue: "#ffffff" },
-      { name: "borderRadiusLG", description: { zh: "圆角令牌", en: "Container border radius" }, type: "number", defaultValue: "8" },
+      { name: "zIndexPopup", description: { zh: "灯箱预览层层级", en: "Preview lightbox z-index" }, type: "number", defaultValue: "1080" },
+      { name: "previewOperationColor", description: { zh: "预览工具栏图标颜色", en: "Preview toolbar icon color" }, type: "string", defaultValue: "rgba(255,255,255,0.65)" },
+      { name: "previewOperationSize", description: { zh: "预览工具栏图标尺寸", en: "Preview toolbar icon size" }, type: "number", defaultValue: "18" },
+      { name: "colorBgMask", description: { zh: "灯箱遮罩背景色", en: "Lightbox mask background" }, type: "string", defaultValue: "rgba(0,0,0,0.45)" },
     ],
   },
 
@@ -1800,6 +2575,103 @@ const size = signal<"small" | "middle" | "default">("middle");
           );
         },
       },
+      {
+        id: "listy-virtual-scroll",
+        title: { zh: "虚拟滚动与 scrollTo", en: "Virtual Scroll & scrollTo" },
+        description: {
+          zh: "指定固定 height 自动启用虚拟滚动，并通过 ListyRef.scrollTo 精准跳转至指定 key 或顶部。",
+          en: "Set a fixed numeric height for native virtualization and jump with ref.scrollTo().",
+        },
+        code: `const ref = signal<ListyRef | null>(null);
+<Button onPress={() => ref()?.scrollTo({ key: "row-120", align: "top" })}>Jump #120</Button>
+<Listy ref={(api) => ref.set(api)} height={220} items={rows} itemRender={...} />`,
+        render: () => {
+          const { token } = useToken();
+          const listRef = signal<ListyRef | null>(null);
+          const rows = Array.from({ length: 200 }, (_, i) => ({
+            key: `row-${i + 1}`,
+            title: `${t("虚拟列表项", "Virtual Item")} #${i + 1}`,
+            meta: `idx=${i}`,
+          }));
+          return (
+            <View style={{ gap: 10 }}>
+              <Space wrap size={8}>
+                <Button size="small" onPress={() => listRef()?.scrollTo(0)}>
+                  {t("回到顶部", "Top")}
+                </Button>
+                <Button size="small" type="primary" onPress={() => listRef()?.scrollTo({ key: "row-80", align: "top" })}>
+                  {t("跳到 #80", "Jump #80")}
+                </Button>
+                <Button size="small" onPress={() => listRef()?.scrollTo({ key: "row-180", align: "top" })}>
+                  {t("跳到 #180", "Jump #180")}
+                </Button>
+              </Space>
+              <Listy
+                ref={(api) => listRef.set(api)}
+                bordered
+                height={200}
+                estimatedItemSize={44}
+                items={rows}
+                itemRender={(item) => (
+                  <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                    <Text style={{ color: token().colorText }}>{item.title}</Text>
+                    <Tag>{item.meta}</Tag>
+                  </View>
+                )}
+              />
+            </View>
+          );
+        },
+      },
+      {
+        id: "listy-grouped-empty",
+        title: { zh: "分组列表与空态提示", en: "Grouped List & Empty State" },
+        description: {
+          zh: "通过 group 按字段自动分组渲染标题栏，并支持一键清空查看 emptyText。",
+          en: "Group records automatically via the group prop, or clear to inspect emptyText.",
+        },
+        code: `<Listy
+  bordered
+  group={{ key: "group", title: (k, items) => <Text>{\`\${k} (\${items.length})\`}</Text> }}
+  items={data}
+  itemRender={(item) => <Text>{item.name}</Text>}
+/>`,
+        render: () => {
+          const { token } = useToken();
+          const showEmpty = signal(false);
+          const records = [
+            { key: "1", group: "General", name: "Button" },
+            { key: "2", group: "General", name: "Icon" },
+            { key: "3", group: "Layout", name: "Flex" },
+            { key: "4", group: "Layout", name: "Splitter" },
+            { key: "5", group: "Feedback", name: "Modal" },
+            { key: "6", group: "Feedback", name: "Drawer" },
+          ];
+          return (
+            <View style={{ gap: 10 }}>
+              <Space size={8} align="center">
+                <Switch size="small" checked={showEmpty()} onChange={(v) => showEmpty.set(Boolean(v))} />
+                <Text style={{ fontSize: 13 }}>{t("模拟空数据", "Simulate Empty")}</Text>
+              </Space>
+              <Listy
+                bordered
+                size="small"
+                items={showEmpty() ? [] : records}
+                emptyText={<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("暂无分组数据", "No grouped items")} />}
+                group={{
+                  key: "group",
+                  title: (gKey, list) => (
+                    <Text style={{ fontWeight: "600", fontSize: 12, color: token().colorPrimary }}>
+                      {`${gKey} (${list.length})`}
+                    </Text>
+                  ),
+                }}
+                itemRender={(item) => <Text style={{ color: token().colorText }}>{item.name}</Text>}
+              />
+            </View>
+          );
+        },
+      },
     ],
     api: [
       { name: "items", description: { zh: "数据源数组（别名 dataSource）", en: "List data array (alias: dataSource)" }, type: "readonly T[]" },
@@ -1820,9 +2692,10 @@ const size = signal<"small" | "middle" | "default">("middle");
       { name: "empty", description: { zh: "空态容器", en: "Empty state wrapper" } },
     ],
     tokens: [
+      { name: "itemPaddingBlock / Inline", description: { zh: "默认行内边距（12 / 16）", en: "Default row padding (12 / 16)" }, type: "number", defaultValue: "12 / 16" },
       { name: "colorBgContainer", description: { zh: "列表背景色", en: "List background color" }, type: "string", defaultValue: "#ffffff" },
-      { name: "colorBorderSecondary", description: { zh: "行分割线颜色", en: "Row divider color" }, type: "string", defaultValue: "#f0f0f0" },
-      { name: "colorFillQuaternary", description: { zh: "行悬停背景色", en: "Row hover background color" }, type: "string", defaultValue: "rgba(0,0,0,0.02)" },
+      { name: "colorSplit", description: { zh: "行分割线颜色", en: "Row divider color" }, type: "string", defaultValue: "rgba(5,5,5,0.06)" },
+      { name: "controlItemBgHover", description: { zh: "行悬停背景色", en: "Row hover background color" }, type: "string", defaultValue: "rgba(0,0,0,0.04)" },
     ],
   },
 
@@ -1937,6 +2810,95 @@ const size = signal<"small" | "middle" | "default">("middle");
                   { label: t("归档", "Archive"), value: "archive", icon: <Icon name="inbox" size={13} /> },
                 ]}
                 defaultValue="realtime"
+              />
+            </View>
+          );
+        },
+      },
+      {
+        id: "segmented-custom-render",
+        title: { zh: "自定义节点渲染 (labelRender)", en: "Custom labelRender" },
+        description: {
+          zh: "通过 labelRender 组合头像与副标题，构建更丰富的分段选项卡。",
+          en: "Compose avatars and subtitles inside options using labelRender.",
+        },
+        code: `<Segmented
+  options={members}
+  labelRender={(opt) => (
+    <View style={{ alignItems: "center", gap: 4 }}>
+      <Avatar size={28}>{String(opt.value)[0]}</Avatar>
+      <Text>{opt.label}</Text>
+    </View>
+  )}
+/>`,
+        render: () => {
+          const { token } = useToken();
+          const selected = signal("alice");
+          const members = [
+            { value: "alice", label: "Alice", role: "Design" },
+            { value: "bob", label: "Bob", role: "Core" },
+            { value: "carol", label: "Carol", role: "QA" },
+          ];
+          return (
+            <View style={{ gap: 10 }}>
+              <Segmented
+                value={selected()}
+                onChange={(v) => selected.set(String(v))}
+                options={members}
+                labelRender={(opt) => {
+                  const found = members.find((m) => m.value === opt.value);
+                  return (
+                    <View style={{ alignItems: "center", paddingVertical: 6, paddingHorizontal: 8, gap: 4 }}>
+                      <Avatar size={28} style={{ backgroundColor: token().colorPrimary }}>
+                        {String(opt.label).slice(0, 1)}
+                      </Avatar>
+                      <Text style={{ fontSize: 13, fontWeight: "500" }}>{opt.label}</Text>
+                      <Text style={{ fontSize: 11, color: token().colorTextDescription }}>{found?.role ?? ""}</Text>
+                    </View>
+                  );
+                }}
+              />
+              <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>
+                {`${t("当前负责人：", "Active owner: ")}${selected()}`}
+              </Text>
+            </View>
+          );
+        },
+      },
+      {
+        id: "segmented-disabled-dynamic",
+        title: { zh: "动态加载选项与整体禁用", en: "Dynamic Options & Disabled" },
+        description: {
+          zh: "动态追加分段选项，并支持通过 disabled 属性一键禁用整个控制器。",
+          en: "Append options dynamically and toggle overall disabled state.",
+        },
+        code: `<Segmented disabled={disabled()} options={opts()} value={val()} onChange={(v) => val.set(String(v))} />`,
+        render: () => {
+          const disabled = signal(false);
+          const opts = signal(["Daily", "Weekly", "Monthly"]);
+          const val = signal("Daily");
+          const addMore = () => {
+            if (opts().length < 5) {
+              opts.update((prev) => [...prev, prev.length === 3 ? "Quarterly" : "Yearly"]);
+            }
+          };
+          return (
+            <View style={{ gap: 12 }}>
+              <Space wrap size={10} align="center">
+                <Button size="small" disabled={opts().length >= 5} onPress={addMore}>
+                  {t("追加选项", "Add Option")}
+                </Button>
+                <Button size="small" onPress={() => { opts.set(["Daily", "Weekly", "Monthly"]); val.set("Daily"); }}>
+                  {t("重置", "Reset")}
+                </Button>
+                <Switch size="small" checked={disabled()} onChange={(v) => disabled.set(Boolean(v))} />
+                <Text style={{ fontSize: 12 }}>disabled</Text>
+              </Space>
+              <Segmented
+                disabled={disabled()}
+                options={opts()}
+                value={val()}
+                onChange={(v) => val.set(String(v))}
               />
             </View>
           );

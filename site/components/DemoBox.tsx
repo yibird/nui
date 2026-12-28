@@ -39,14 +39,14 @@ export function DemoBox(props: DemoBoxProps) {
         style={{
           paddingHorizontal: 24,
           paddingTop: 32,
-          paddingBottom: 28,
+          paddingBottom: 32,
           gap: 12,
         }}
       >
         {props.demo.render()}
       </View>
 
-      {/* Antdv Next titled divider */}
+      {/* Antdv Next titled divider — title sits astride the hairline */}
       <View
         style={{
           flexDirection: "row",
@@ -64,10 +64,8 @@ export function DemoBox(props: DemoBoxProps) {
         />
         <View
           style={{
-            paddingHorizontal: 10,
+            paddingHorizontal: 8,
             flexShrink: 0,
-            backgroundColor: token().colorBgContainer,
-            zIndex: 1,
           }}
         >
           <Text
@@ -75,6 +73,7 @@ export function DemoBox(props: DemoBoxProps) {
               fontSize: 13.5,
               fontWeight: "600",
               color: token().colorTextHeading,
+              lineHeight: 20,
             }}
           >
             {t(props.demo.title.zh, props.demo.title.en)}
@@ -92,8 +91,8 @@ export function DemoBox(props: DemoBoxProps) {
       <View
         style={{
           paddingHorizontal: 24,
-          paddingTop: 8,
-          paddingBottom: 14,
+          paddingTop: 6,
+          paddingBottom: 16,
         }}
       >
         <Text
@@ -116,6 +115,7 @@ export function DemoBox(props: DemoBoxProps) {
           gap: 14,
           paddingVertical: 10,
           borderTopWidth: token().lineWidth,
+          borderStyle: "dashed",
           borderColor: token().colorBorderSecondary,
           backgroundColor: token().colorBgContainer,
         }}

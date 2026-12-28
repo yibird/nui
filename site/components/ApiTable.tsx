@@ -47,7 +47,10 @@ export function ApiPropsTable(props: {
           style={{
             fontFamily: token().fontFamilyCode,
             fontSize: 12,
+            lineHeight: 18,
             color: token().isDark ? "#ff85c0" : "#c41d7f",
+            maxWidth: "100%",
+            flexShrink: 1,
           }}
         >
           {String(val ?? "")}
@@ -105,7 +108,7 @@ export function ApiPropsTable(props: {
         pagination={false}
         size="middle"
         bordered
-        scroll={{ x: 640 }}
+        scroll={{ x: 760 }}
       />
     </View>
   );
@@ -155,7 +158,7 @@ export function SemanticTable(props: { rows: SemanticRowSpec[] }) {
         pagination={false}
         size="middle"
         bordered
-        scroll={{ x: 640 }}
+        scroll={{ x: 760 }}
       />
     </View>
   );
@@ -254,7 +257,7 @@ export function TokensTable(props: { rows: TokenRowSpec[] }) {
         pagination={false}
         size="middle"
         bordered
-        scroll={{ x: 640 }}
+        scroll={{ x: 760 }}
       />
     </View>
   );

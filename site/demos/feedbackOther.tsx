@@ -1,6 +1,7 @@
 import { signal, Text, View } from "nsh";
 import {
   Alert,
+  App,
   Button,
   Card,
   compactAlgorithm,
@@ -8,6 +9,7 @@ import {
   darkAlgorithm,
   defaultAlgorithm,
   Drawer,
+  Empty,
   enUS,
   Flex,
   Icon,
@@ -770,6 +772,125 @@ const run = () => {
           );
         },
       },
+      {
+        id: "message-custom-icon",
+        title: { zh: "自定义图标与点击回调", en: "Custom icon & onClick" },
+        description: {
+          zh: "通过 icon 替换状态图标，并通过 onClick / onClose 响应用户点击与关闭事件。",
+          en: "Override the leading status icon and handle onClick / onClose events.",
+        },
+        code: `const [msgApi, contextHolder] = useMessage();
+msgApi.open({
+  type: "info",
+  icon: <Icon name="smile" size={16} color="#722ed1" />,
+  content: "Click me to view details",
+  duration: 4,
+  onClick: () => msgApi.success("Clicked!"),
+});`,
+        render: () => {
+          const [msgApi, contextHolder] = useMessage();
+          const lastEvent = signal("");
+          return (
+            <View style={{ gap: 10 }}>
+              {contextHolder()}
+              <Space wrap size="small">
+                <Button
+                  type="primary"
+                  onPress={() =>
+                    msgApi.open({
+                      type: "info",
+                      icon: <Icon name="smile" size={16} color="#722ed1" />,
+                      content: t("点击此提示查看详情", "Click this toast for details"),
+                      duration: 4,
+                      onClick: () => lastEvent.set(t("已点击自定义提示", "Clicked custom toast")),
+                      onClose: () => lastEvent.set(t("自定义提示已关闭", "Custom toast closed")),
+                    })
+                  }
+                >
+                  {t("自定义图标提示", "Custom icon toast")}
+                </Button>
+                <Button
+                  onPress={() =>
+                    msgApi.open({
+                      type: "warning",
+                      icon: <Icon name="bell" size={16} color="#fa541c" />,
+                      content: t("有 3 条待审工单", "3 pending tickets to review"),
+                      duration: 3,
+                    })
+                  }
+                >
+                  {t("提醒图标提示", "Alert icon toast")}
+                </Button>
+              </Space>
+              <If when={lastEvent().length > 0}>
+                <Text style={{ fontSize: 12 }}>{`${t("最近事件：", "Last event: ")}${lastEvent()}`}</Text>
+              </If>
+            </View>
+          );
+        },
+      },
+      {
+        id: "message-duration-pause",
+        title: { zh: "自定义时长与悬停暂停", en: "Duration & pauseOnHover" },
+        description: {
+          zh: "配置不同的自动关闭秒数，duration 为 0 时需手动调用返回的关闭函数；pauseOnHover 控制悬停暂停。",
+          en: "Customize auto-dismiss seconds, use duration: 0 for sticky messages, and toggle pauseOnHover.",
+        },
+        code: `const [msgApi, contextHolder] = useMessage();
+let closeFn: (() => void) | null = null;
+closeFn = msgApi.open({
+  type: "info",
+  content: "Persistent notice",
+  duration: 0,
+  pauseOnHover: true,
+});
+// Call closeFn() to dismiss`,
+        render: () => {
+          const [msgApi, contextHolder] = useMessage();
+          const { token } = useToken();
+          const pause = signal(true);
+          const stickyClose = signal<(() => void) | null>(null);
+          const openSticky = () => {
+            stickyClose()?.();
+            const hide = msgApi.open({
+              key: "nui-msg-sticky",
+              type: "info",
+              content: t("duration: 0 常驻提示（点击按钮关闭）", "Sticky message (duration: 0)"),
+              duration: 0,
+              pauseOnHover: pause(),
+              onClose: () => stickyClose.set(null),
+            });
+            stickyClose.set(() => hide);
+          };
+          return (
+            <View style={{ gap: 10 }}>
+              {contextHolder()}
+              <Space wrap size="small" align="center">
+                <Switch size="small" checked={pause()} onChange={(v) => pause.set(Boolean(v))} />
+                <Text style={{ fontSize: 12, color: token().colorTextSecondary }}>pauseOnHover</Text>
+                <Button
+                  size="small"
+                  onPress={() =>
+                    msgApi.success({
+                      content: t("展示 6 秒（悬停可暂停）", "Shows for 6s (pause on hover)"),
+                      duration: 6,
+                      pauseOnHover: pause(),
+                    })
+                  }
+                >
+                  {t("6 秒提示", "6s toast")}
+                </Button>
+                <Button size="small" type="primary" onPress={openSticky}>
+                  {t("常驻提示", "Sticky (0s)")}
+                </Button>
+                <Button size="small" disabled={!stickyClose()} onPress={() => { stickyClose()?.(); stickyClose.set(null); }}>
+                  {t("关闭常驻", "Close sticky")}
+                </Button>
+              </Space>
+            </View>
+          );
+        },
+      },
     ],
     api: [
       { name: "content", description: { zh: "提示内容", en: "Content of the message" }, type: "JSX.Element" },
@@ -899,7 +1020,7 @@ const handleOk = () => {
         render: () => {
           const open = signal(false);
           return (
-            <View>
+            <View style={{ alignItems: "flex-start" }}>
               <Button onPress={() => open.set(true)}>
                 {t("垂直居中对话框", "Vertically Centered Modal")}
               </Button>
@@ -1164,6 +1285,123 @@ api.success({
           );
         },
       },
+      {
+        id: "notification-custom-icon-persistent",
+        title: { zh: "自定义图标与常驻通知", en: "Custom icon & persistent" },
+        description: {
+          zh: "设置 duration={false} 创建不会自动关闭的常驻通知，并通过 icon 与 closable 定制外观。",
+          en: "Set duration: false for persistent notifications and customize icon or closable.",
+        },
+        code: `const [api, contextHolder] = useNotification();
+api.open({
+  title: "New Release",
+  description: "NUI 1.x is ready to install.",
+  icon: <Icon name="rocket" size={20} color="#722ed1" />,
+  duration: false,
+  actions: <Button size="small" type="primary" onPress={() => api.destroy()}>OK</Button>,
+});`,
+        render: () => {
+          const [api, contextHolder] = useNotification();
+          return (
+            <View>
+              {contextHolder()}
+              <Space wrap size="small">
+                <Button
+                  type="primary"
+                  onPress={() => {
+                    const key = `notif-custom-${Date.now()}`;
+                    api.open({
+                      key,
+                      title: t("版本更新提醒", "New Release Ready"),
+                      description: t("该通知设为 duration: false，需手动点击按钮关闭。", "This notice persists until manually dismissed."),
+                      icon: <Icon name="bulb" size={20} color="#722ed1" />,
+                      duration: false,
+                      actions: (
+                        <Button size="small" type="primary" onPress={() => api.destroy(key)}>
+                          {t("立即关闭", "Dismiss")}
+                        </Button>
+                      ),
+                    });
+                  }}
+                >
+                  {t("自定义图标常驻", "Custom persistent")}
+                </Button>
+                <Button
+                  onPress={() => {
+                    const key = `notif-noclose-${Date.now()}`;
+                    api.info({
+                      key,
+                      title: t("强制确认通知", "Action Required"),
+                      description: t("已隐藏右上角关闭按钮，请点击下方操作完成确认。", "Close icon is hidden; use the action button below."),
+                      closable: false,
+                      duration: 0,
+                      actions: (
+                        <Button size="small" type="primary" onPress={() => api.destroy(key)}>
+                          {t("确认已知晓", "Acknowledge")}
+                        </Button>
+                      ),
+                    });
+                  }}
+                >
+                  {t("隐藏关闭按钮", "closable={false}")}
+                </Button>
+              </Space>
+            </View>
+          );
+        },
+      },
+      {
+        id: "notification-update-key",
+        title: { zh: "通过 key 原地更新内容", en: "Update content by key" },
+        description: {
+          zh: "使用相同的 key 调用 api.open / api.success，可原地更新已弹出通知的标题、状态与操作区。",
+          en: "Reuse the same key to update title, type, description, and actions in place.",
+        },
+        code: `const [api, contextHolder] = useNotification();
+const key = "updatable-job";
+api.info({ key, title: "Syncing...", description: "Uploading 0%", duration: false });
+setTimeout(() => {
+  api.success({ key, title: "Sync Complete", description: "Uploaded 100%", duration: 3 });
+}, 1200);`,
+        render: () => {
+          const [api, contextHolder] = useNotification();
+          const syncing = signal(false);
+          const runSync = () => {
+            if (syncing()) return;
+            syncing.set(true);
+            const key = "nui-notif-updatable";
+            api.info({
+              key,
+              title: t("正在同步数据...", "Syncing data..."),
+              description: t("步骤 1 / 2：正在上传变更记录。", "Step 1 / 2: Uploading changes."),
+              duration: false,
+            });
+            setTimeout(() => {
+              api.success({
+                key,
+                title: t("同步完成", "Sync complete"),
+                description: t("步骤 2 / 2：所有变更已安全保存。", "Step 2 / 2: All changes saved safely."),
+                duration: 3,
+                showProgress: true,
+              });
+              syncing.set(false);
+            }, 1200);
+          };
+          return (
+            <View>
+              {contextHolder()}
+              <Space wrap size="small">
+                <Button type="primary" loading={syncing()} onPress={runSync}>
+                  {t("触发原地更新", "Update notification")}
+                </Button>
+                <Button onPress={() => api.destroy("nui-notif-updatable")}>
+                  {t("关闭此通知", "Close notice")}
+                </Button>
+              </Space>
+            </View>
+          );
+        },
+      },
     ],
     api: [
       { name: "title", description: { zh: "通知提醒标题", en: "Title of notification" }, type: "JSX.Element" },
@@ -1374,6 +1612,9 @@ api.success({
       { name: "okType", description: { zh: "确认按钮类型", en: "Button type of the Confirm button" }, type: '"primary" | "default" | "dashed" | "link" | "text" | "danger"', defaultValue: '"primary"' },
       { name: "showCancel", description: { zh: "是否显示取消按钮", en: "Whether to show the Cancel button" }, type: "boolean", defaultValue: "true" },
       { name: "placement", description: { zh: "气泡框位置", en: "Popup placement" }, type: "AntdPlacement", defaultValue: '"top"' },
+      { name: "arrow", description: { zh: "是否显示箭头", en: "Show rounded directional arrow" }, type: "boolean | { pointAtCenter?: boolean }", defaultValue: "true" },
+      { name: "zIndex", description: { zh: "浮层层级", en: "Overlay z-index" }, type: "number", defaultValue: "1060" },
+      { name: "mouseEnterDelay / mouseLeaveDelay", description: { zh: "hover 触发延迟（秒）", en: "Hover enter/leave delay in seconds" }, type: "number", defaultValue: "0.1 / 0.1" },
       { name: "icon", description: { zh: "自定义图标，传 null 隐藏", en: "Custom icon (null to hide)" }, type: "JSX.Element" },
       { name: "onConfirm", description: { zh: "点击确认回调，返回 Promise 自动加载", en: "Callback on confirm (supports Promise)" }, type: "() => void | Promise<unknown>" },
       { name: "onCancel", description: { zh: "点击取消回调", en: "Callback on cancel" }, type: "() => void" },
@@ -1488,7 +1729,7 @@ api.success({
                   type="circle"
                   percent={percent()}
                   size={96}
-                  format={(p) => `${p ?? 0}d`}
+                  format={(p) => `${p ?? 0} Days`}
                 />
               </Space>
             </View>
@@ -2120,6 +2361,85 @@ export const OTHER_DOCS: ComponentDocSpec[] = [
           );
         },
       },
+      {
+        id: "app-modal-variants",
+        title: { zh: "useApp modal 静态方法", en: "useApp().modal methods" },
+        description: {
+          zh: "通过 useApp() 统一呼出 info / success / warning / error 信息对话框，自动继承主题上下文。",
+          en: "Invoke info, success, warning, and error dialogs directly via useApp().modal.",
+        },
+        code: `const { modal } = useApp();
+modal.info({ title: "Info", content: "Details ready." });
+modal.success({ title: "Success", content: "Published." });
+modal.warning({ title: "Warning", content: "Check quota." });
+modal.error({ title: "Error", content: "Sync failed." });`,
+        render: () => {
+          const { modal } = useApp();
+          return (
+            <Space wrap size="small">
+              <Button onPress={() => modal?.info({ title: t("信息提示", "Info"), content: t("来自 useApp().modal.info。", "Opened via useApp().modal.info.") })}>
+                info
+              </Button>
+              <Button onPress={() => modal?.success({ title: t("发布成功", "Success"), content: t("配置已生效。", "Changes are now active.") })}>
+                success
+              </Button>
+              <Button onPress={() => modal?.warning({ title: t("注意风险", "Warning"), content: t("即将达到配额上限。", "Approaching quota limit.") })}>
+                warning
+              </Button>
+              <Button danger onPress={() => modal?.error({ title: t("操作失败", "Error"), content: t("请检查网络连接后重试。", "Please check your network and retry.") })}>
+                error
+              </Button>
+            </Space>
+          );
+        },
+      },
+      {
+        id: "app-themed-context",
+        title: { zh: "与 ConfigProvider 嵌套", en: "Nested inside ConfigProvider" },
+        description: {
+          zh: "在局部主题域内挂载 App 容器，容器背景与内部按钮会自动随算法和品牌色切换。",
+          en: "Mount App inside a nested ConfigProvider so its background and children inherit local tokens.",
+        },
+        code: `<ConfigProvider theme={{ algorithm: dark ? darkAlgorithm : defaultAlgorithm, token: { colorPrimary: "#722ed1" } }}>
+  <App style={{ padding: 16, borderRadius: 8 }}>
+    <Button type="primary">Themed Action</Button>
+  </App>
+</ConfigProvider>`,
+        render: () => {
+          const dark = signal(false);
+          return (
+            <View style={{ gap: 12 }}>
+              <Flex align="center" gap="small">
+                <Switch size="small" checked={dark()} onChange={(v) => dark.set(Boolean(v))} />
+                <Text>{dark() ? "darkAlgorithm" : "defaultAlgorithm"}</Text>
+              </Flex>
+              <ConfigProvider
+                theme={{
+                  algorithm: dark() ? [darkAlgorithm] : [defaultAlgorithm],
+                  token: { colorPrimary: "#722ed1" },
+                }}
+              >
+                <App
+                  style={{
+                    flex: undefined,
+                    padding: 16,
+                    borderRadius: 8,
+                    gap: 10,
+                  }}
+                >
+                  <Text style={{ color: dark() ? "#ffffff" : "#1f1f1f", fontWeight: "600" }}>
+                    {t("局部 App 容器", "Scoped App Container")}
+                  </Text>
+                  <Space wrap size="small">
+                    <Button type="primary">{t("品牌主按钮", "Primary")}</Button>
+                    <Button>{t("次要按钮", "Default")}</Button>
+                  </Space>
+                </App>
+              </ConfigProvider>
+            </View>
+          );
+        },
+      },
     ],
     api: [
       { name: "component", description: { zh: "设为 false 时不应用默认容器背景色", en: "Pass false to skip default background fill" }, type: 'false | "div"', defaultValue: '"div"' },
@@ -2300,6 +2620,97 @@ export const OTHER_DOCS: ComponentDocSpec[] = [
                 componentDisabled={disabled()}
               >
                 <NestedLocalePreview />
+              </ConfigProvider>
+            </View>
+          );
+        },
+      },
+      {
+        id: "config-provider-variant-wave",
+        title: { zh: "全局表单变体与波纹反馈", en: "Global variant & wave" },
+        description: {
+          zh: "通过 variant 批量切换输入框等控件的外观变体，并通过 wave={{ disabled }} 控制点击波纹。",
+          en: "Set default input variant globally and toggle button click ripple via wave={{ disabled }}.",
+        },
+        span: 2,
+        code: `<ConfigProvider variant={variant} wave={{ disabled: !waveEnabled }}>
+  <Input placeholder="Inherits variant" />
+  <Button type="primary">Click wave</Button>
+</ConfigProvider>`,
+        render: () => {
+          const variant = signal<"outlined" | "filled" | "borderless" | "underlined">("outlined");
+          const waveEnabled = signal(true);
+          return (
+            <View style={{ gap: 14 }}>
+              <Space wrap size="middle" align="center">
+                <Segmented
+                  options={[
+                    { label: "outlined", value: "outlined" },
+                    { label: "filled", value: "filled" },
+                    { label: "borderless", value: "borderless" },
+                    { label: "underlined", value: "underlined" },
+                  ]}
+                  value={variant()}
+                  onChange={(v) => variant.set(v as "outlined" | "filled" | "borderless" | "underlined")}
+                />
+                <Flex align="center" gap="small">
+                  <Switch size="small" checked={waveEnabled()} onChange={(v) => waveEnabled.set(Boolean(v))} />
+                  <Text>wave</Text>
+                </Flex>
+              </Space>
+              <ConfigProvider variant={variant()} wave={{ disabled: !waveEnabled() }}>
+                <Space wrap size="small" align="center">
+                  <Input placeholder={t(`当前变体: ${variant()}`, `Variant: ${variant()}`)} style={{ width: 220 }} />
+                  <Button type="primary">{waveEnabled() ? t("带点击波纹", "Wave ON") : t("已关闭波纹", "Wave OFF")}</Button>
+                </Space>
+              </ConfigProvider>
+            </View>
+          );
+        },
+      },
+      {
+        id: "config-provider-render-empty",
+        title: { zh: "自定义空状态 (renderEmpty)", en: "Custom empty state" },
+        description: {
+          zh: "通过 renderEmpty 全局定制组件无数据时的占位视图，支持按 componentName 区分展示。",
+          en: "Customize empty-state rendering across descendants using renderEmpty(componentName).",
+        },
+        span: 2,
+        code: `<ConfigProvider
+  renderEmpty={(name) => (
+    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={\`No data for \${name ?? "view"}\`} />
+  )}
+>
+  <Empty />
+</ConfigProvider>`,
+        render: () => {
+          const custom = signal(true);
+          return (
+            <View style={{ gap: 12 }}>
+              <Flex align="center" gap="small">
+                <Switch size="small" checked={custom()} onChange={(v) => custom.set(Boolean(v))} />
+                <Text>{custom() ? t("启用自定义 renderEmpty", "Custom renderEmpty ON") : t("默认 Empty", "Default Empty")}</Text>
+              </Flex>
+              <ConfigProvider
+                renderEmpty={
+                  custom()
+                    ? (componentName) => (
+                        <Card size="small">
+                          <Empty
+                            image={Empty.PRESENTED_IMAGE_SIMPLE}
+                            description={t(
+                              `自定义占位（${componentName ?? "Global"} 暂无内容）`,
+                              `Custom empty state for ${componentName ?? "Global"}`,
+                            )}
+                          >
+                            <Tag color="blue">renderEmpty</Tag>
+                          </Empty>
+                        </Card>
+                      )
+                    : undefined
+                }
+              >
+                <Empty />
               </ConfigProvider>
             </View>
           );

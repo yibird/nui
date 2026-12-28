@@ -13,6 +13,7 @@ import {
   message,
   Radio,
   Segmented,
+  Select,
   SHOW_PARENT,
   Switch,
   Tag,
@@ -254,6 +255,30 @@ export const DATA_ENTRY_B_DOCS: ComponentDocSpec[] = [
           );
         },
       },
+      {
+        id: "cascader-variants-status",
+        title: { zh: "尺寸、形态变体与状态", en: "Sizes, Variants & Status" },
+        description: {
+          zh: "对齐 antdv-next 尺寸（24 / 32 / 40px）、四种变体与 error/warning 状态。",
+          en: "Exact 24/32/40px heights, four surface variants, and error/warning states.",
+        },
+        code: `<Cascader size="small" options={options} placeholder="Small" />
+<Cascader variant="filled" options={options} placeholder="Filled" />
+<Cascader variant="borderless" options={options} placeholder="Borderless" />
+<Cascader variant="underlined" options={options} placeholder="Underlined" />
+<Cascader status="error" options={options} placeholder="Error" />`,
+        render: () => (
+          <Flex gap={10} wrap="wrap" align="center">
+            <Cascader size="small" options={REGION_OPTIONS} placeholder="Small (24px)" />
+            <Cascader size="large" options={REGION_OPTIONS} placeholder="Large (40px)" />
+            <Cascader variant="filled" options={REGION_OPTIONS} placeholder="Filled" />
+            <Cascader variant="borderless" options={REGION_OPTIONS} placeholder="Borderless" />
+            <Cascader variant="underlined" options={REGION_OPTIONS} placeholder="Underlined" />
+            <Cascader status="error" options={REGION_OPTIONS} placeholder="Error" />
+            <Cascader status="warning" options={REGION_OPTIONS} placeholder="Warning" />
+          </Flex>
+        ),
+      },
     ],
     api: [
       { name: "options", description: { zh: "可选项数据源", en: "Data options for cascade" }, type: "CascaderOption[]" },
@@ -262,6 +287,9 @@ export const DATA_ENTRY_B_DOCS: ComponentDocSpec[] = [
       { name: "changeOnSelect", description: { zh: "点选每级菜单选项值都会发生变化", en: "Update value on every level click" }, type: "boolean", defaultValue: "false" },
       { name: "showSearch", description: { zh: "在选择框中显示搜索框", en: "Enable search filter" }, type: "boolean | CascaderSearchConfig", defaultValue: "false" },
       { name: "displayRender", description: { zh: "选择后展示的渲染函数", en: "Custom display renderer" }, type: "(labels, selectedOptions) => JSX.Element" },
+      { name: "size", description: { zh: "控件尺寸", en: "Control size" }, type: "'small' | 'middle' | 'large'", defaultValue: "'middle'" },
+      { name: "variant", description: { zh: "形态变体", en: "Surface variant" }, type: "'outlined' | 'filled' | 'borderless' | 'underlined'", defaultValue: "'outlined'" },
+      { name: "status", description: { zh: "校验状态", en: "Validation status" }, type: "'error' | 'warning' | ''", defaultValue: "''" },
       { name: "allowClear", description: { zh: "是否支持清除", en: "Show clear button" }, type: "boolean | { clearIcon?: JSX.Element }", defaultValue: "true" },
       { name: "expandTrigger", description: { zh: "次级菜单展开方式", en: "Trigger to expand submenus" }, type: '"click" | "hover"', defaultValue: '"click"' },
       { name: "onChange", description: { zh: "选择完成后的回调", en: "Callback when selection changes" }, type: "(value, selectedOptions) => void" },
@@ -275,9 +303,10 @@ export const DATA_ENTRY_B_DOCS: ComponentDocSpec[] = [
       { name: "clear", description: { zh: "清除按钮", en: "Clear button" } },
     ],
     tokens: [
-      { name: "controlHeight", description: { zh: "输入框高度", en: "Control height" }, type: "number", defaultValue: "32" },
+      { name: "controlWidth / controlHeight", description: { zh: "触发框最小宽度与高度（184 / 32）", en: "Min width & height (184 / 32)" }, type: "number", defaultValue: "184 / 32" },
+      { name: "controlItemWidth / dropdownHeight", description: { zh: "单列最小宽度与高度（111 / 180）", en: "Column min width & height (111 / 180)" }, type: "number", defaultValue: "111 / 180" },
       { name: "colorPrimaryBg", description: { zh: "选中项高亮背景", en: "Selected option background" }, type: "string", defaultValue: "#e6f4ff" },
-      { name: "borderRadius", description: { zh: "弹层圆角", en: "Menu border radius" }, type: "number", defaultValue: "6" },
+      { name: "borderRadiusLG", description: { zh: "弹层圆角", en: "Menu border radius" }, type: "number", defaultValue: "8" },
     ],
   },
 
@@ -422,6 +451,9 @@ export const DATA_ENTRY_B_DOCS: ComponentDocSpec[] = [
       { name: "showSearch", description: { zh: "是否支持搜索框", en: "Enable search input" }, type: "boolean", defaultValue: "false" },
       { name: "treeDefaultExpandAll", description: { zh: "默认展开所有树节点", en: "Expand all nodes by default" }, type: "boolean", defaultValue: "false" },
       { name: "treeLine", description: { zh: "是否展示线条样式", en: "Show connecting lines" }, type: "boolean | { showLeafIcon?: boolean }", defaultValue: "false" },
+      { name: "size", description: { zh: "控件尺寸", en: "Control size" }, type: "'small' | 'middle' | 'large'", defaultValue: "'middle'" },
+      { name: "variant", description: { zh: "形态变体", en: "Surface variant" }, type: "'outlined' | 'filled' | 'borderless' | 'underlined'", defaultValue: "'outlined'" },
+      { name: "status", description: { zh: "校验状态", en: "Validation status" }, type: "'error' | 'warning' | ''", defaultValue: "''" },
       { name: "onChange", description: { zh: "选中树节点时调用", en: "Callback when value changes" }, type: "(value, labelList, extra?) => void" },
     ],
     semantic: [
@@ -432,9 +464,10 @@ export const DATA_ENTRY_B_DOCS: ComponentDocSpec[] = [
       { name: "suffix", description: { zh: "后缀箭头", en: "Suffix icon" } },
     ],
     tokens: [
-      { name: "controlHeight", description: { zh: "选择框高度", en: "Control height" }, type: "number", defaultValue: "32" },
+      { name: "controlHeight", description: { zh: "选择框高度（24 / 32 / 40）", en: "Control height (24 / 32 / 40)" }, type: "number", defaultValue: "32" },
+      { name: "titleHeight / switcherSize / indentSize", description: { zh: "树节点行高/展开器/缩进", en: "Tree row/switcher/indent size" }, type: "number", defaultValue: "24" },
       { name: "colorPrimaryBg", description: { zh: "选中节点背景色", en: "Selected node background" }, type: "string", defaultValue: "#e6f4ff" },
-      { name: "borderRadius", description: { zh: "圆角大小", en: "Border radius" }, type: "number", defaultValue: "6" },
+      { name: "borderRadiusLG", description: { zh: "弹层圆角", en: "Popup border radius" }, type: "number", defaultValue: "8" },
     ],
   },
 
@@ -572,6 +605,30 @@ export const DATA_ENTRY_B_DOCS: ComponentDocSpec[] = [
           );
         },
       },
+      {
+        id: "date-picker-variants-sizes",
+        title: { zh: "尺寸、形态变体与状态", en: "Sizes, Variants & Status" },
+        description: {
+          zh: "对齐 antdv-next 24/32/40px 高度、四种变体（含 focused 白底 filled）及 error/warning 状态。",
+          en: "Exact 24/32/40px heights, four variants, and error/warning validation states.",
+        },
+        code: `<DatePicker size="small" />
+<DatePicker variant="filled" />
+<DatePicker variant="borderless" />
+<DatePicker variant="underlined" />
+<DatePicker status="error" />`,
+        render: () => (
+          <Flex gap={10} wrap="wrap" align="center">
+            <DatePicker size="small" placeholder="Small" />
+            <DatePicker size="large" placeholder="Large" />
+            <DatePicker variant="filled" placeholder="Filled" />
+            <DatePicker variant="borderless" placeholder="Borderless" />
+            <DatePicker variant="underlined" placeholder="Underlined" />
+            <DatePicker status="error" placeholder="Error" />
+            <DatePicker status="warning" placeholder="Warning" />
+          </Flex>
+        ),
+      },
     ],
     api: [
       { name: "picker", description: { zh: "设置选择器类型", en: "Picker granularity" }, type: '"date" | "week" | "month" | "quarter" | "year"', defaultValue: '"date"' },
@@ -580,6 +637,9 @@ export const DATA_ENTRY_B_DOCS: ComponentDocSpec[] = [
       { name: "showTime", description: { zh: "增加时间选择功能", en: "Enable time selection" }, type: "boolean | ShowTimeOptions", defaultValue: "false" },
       { name: "presets", description: { zh: "预设时间范围快捷选择", en: "Quick preset shortcuts" }, type: "DatePresetItem[]" },
       { name: "disabledDate", description: { zh: "不可选择的日期", en: "Disable specific dates" }, type: "(date: Date) => boolean" },
+      { name: "size", description: { zh: "控件尺寸", en: "Control size" }, type: "'small' | 'middle' | 'large'", defaultValue: "'middle'" },
+      { name: "variant", description: { zh: "形态变体", en: "Surface variant" }, type: "'outlined' | 'filled' | 'borderless' | 'underlined'", defaultValue: "'outlined'" },
+      { name: "status", description: { zh: "校验状态", en: "Validation status" }, type: "'error' | 'warning' | ''", defaultValue: "''" },
       { name: "allowClear", description: { zh: "是否显示清除按钮", en: "Show clear button" }, type: "boolean | { clearIcon?: JSX.Element }", defaultValue: "true" },
       { name: "needConfirm", description: { zh: "是否需要点击确定按钮才触发改变", en: "Require OK button confirmation" }, type: "boolean" },
       { name: "onChange", description: { zh: "日期变化时的回调", en: "Callback when date changes" }, type: "(date: Date | null, dateString: string) => void" },
@@ -592,7 +652,8 @@ export const DATA_ENTRY_B_DOCS: ComponentDocSpec[] = [
       { name: "popup", description: { zh: "弹出日历面板", en: "Calendar popup panel" } },
     ],
     tokens: [
-      { name: "controlHeight", description: { zh: "输入框高度", en: "Control height" }, type: "number", defaultValue: "32" },
+      { name: "controlHeight", description: { zh: "输入框高度（24 / 32 / 40）", en: "Control heights (24 / 32 / 40)" }, type: "number", defaultValue: "32" },
+      { name: "panelWidth / cellHeight", description: { zh: "日历面板宽度与行高（288 / 36）", en: "Calendar width & row height (288 / 36)" }, type: "number", defaultValue: "288 / 36" },
       { name: "colorPrimary", description: { zh: "选中日期高亮色", en: "Selected date color" }, type: "string", defaultValue: "#1677ff" },
       { name: "colorPrimaryBg", description: { zh: "区间日期填充色", en: "In-range highlight background" }, type: "string", defaultValue: "#e6f4ff" },
     ],
@@ -722,6 +783,9 @@ export const DATA_ENTRY_B_DOCS: ComponentDocSpec[] = [
       { name: "secondStep", description: { zh: "秒选项间隔", en: "Interval between seconds" }, type: "number", defaultValue: "1" },
       { name: "disabledTime", description: { zh: "不可选择的时间", en: "Specifying disabled hours/minutes/seconds" }, type: "() => DisabledTimeConfig" },
       { name: "needConfirm", description: { zh: "是否需要点击确定按钮确认", en: "Require OK button confirmation" }, type: "boolean", defaultValue: "true" },
+      { name: "size", description: { zh: "控件尺寸", en: "Control size" }, type: "'small' | 'middle' | 'large'", defaultValue: "'middle'" },
+      { name: "variant", description: { zh: "形态变体", en: "Surface variant" }, type: "'outlined' | 'filled' | 'borderless' | 'underlined'", defaultValue: "'outlined'" },
+      { name: "status", description: { zh: "校验状态", en: "Validation status" }, type: "'error' | 'warning' | ''", defaultValue: "''" },
       { name: "onChange", description: { zh: "时间发生变化的回调", en: "Callback when time changes" }, type: "(time: Date | null, timeString: string) => void" },
     ],
     semantic: [
@@ -731,9 +795,10 @@ export const DATA_ENTRY_B_DOCS: ComponentDocSpec[] = [
       { name: "suffix", description: { zh: "时钟图标后缀", en: "Clock suffix icon" } },
     ],
     tokens: [
-      { name: "controlHeight", description: { zh: "输入框高度", en: "Control height" }, type: "number", defaultValue: "32" },
+      { name: "controlHeight", description: { zh: "输入框高度（24 / 32 / 40）", en: "Control height (24 / 32 / 40)" }, type: "number", defaultValue: "32" },
+      { name: "timeColumnWidth / Height", description: { zh: "时间列宽度与高度（56 / 224）", en: "Time column width & height (56 / 224)" }, type: "number", defaultValue: "56 / 224" },
       { name: "colorPrimaryBg", description: { zh: "选中时间单元格背景", en: "Active time cell background" }, type: "string", defaultValue: "#e6f4ff" },
-      { name: "borderRadius", description: { zh: "弹层圆角", en: "Popup border radius" }, type: "number", defaultValue: "6" },
+      { name: "borderRadiusLG", description: { zh: "弹层圆角", en: "Popup border radius" }, type: "number", defaultValue: "8" },
     ],
   },
 
@@ -1026,6 +1091,10 @@ const data: Record<string, MentionsOptionProps[]> = {
       { name: "split", description: { zh: "选中项前后分隔符", en: "Delimiter after selection" }, type: "string", defaultValue: '" "' },
       { name: "autoSize", description: { zh: "自适应内容高度", en: "Auto adjust height" }, type: "boolean | { minRows?: number; maxRows?: number }" },
       { name: "placement", description: { zh: "弹出层展示位置", en: "Popup placement" }, type: '"top" | "bottom"', defaultValue: '"bottom"' },
+      { name: "size", description: { zh: "控件尺寸", en: "Control size" }, type: "'small' | 'middle' | 'large'", defaultValue: "'middle'" },
+      { name: "variant", description: { zh: "形态变体", en: "Surface variant" }, type: "'outlined' | 'filled' | 'borderless' | 'underlined'", defaultValue: "'outlined'" },
+      { name: "status", description: { zh: "校验状态", en: "Validation status" }, type: "'error' | 'warning' | ''", defaultValue: "''" },
+      { name: "loading", description: { zh: "异步加载态", en: "Async loading indicator" }, type: "boolean", defaultValue: "false" },
       { name: "allowClear", description: { zh: "支持清除", en: "Show clear button" }, type: "boolean | { clearIcon?: JSX.Element }", defaultValue: "false" },
       { name: "onSearch", description: { zh: "搜索时触发", en: "Triggered on trigger search" }, type: "(text: string, prefix: string) => void" },
       { name: "onSelect", description: { zh: "选择选项时触发", en: "Callback when item selected" }, type: "(option, prefix: string) => void" },
@@ -1037,9 +1106,11 @@ const data: Record<string, MentionsOptionProps[]> = {
       { name: "suffix", description: { zh: "清除按钮区域", en: "Clear suffix area" } },
     ],
     tokens: [
+      { name: "dropdownHeight", description: { zh: "候选项列表最大高度", en: "Dropdown max height" }, type: "number", defaultValue: "250" },
+      { name: "controlItemWidth", description: { zh: "候选项最小宽度", en: "Menu item min width" }, type: "number", defaultValue: "100" },
       { name: "colorBgContainer", description: { zh: "输入框背景色", en: "Input background" }, type: "string", defaultValue: "#ffffff" },
       { name: "colorBorder", description: { zh: "边框色", en: "Border color" }, type: "string", defaultValue: "#d9d9d9" },
-      { name: "borderRadius", description: { zh: "圆角大小", en: "Border radius" }, type: "number", defaultValue: "6" },
+      { name: "borderRadiusLG", description: { zh: "弹层圆角", en: "Popup border radius" }, type: "number", defaultValue: "8" },
     ],
   },
 
@@ -1201,9 +1272,11 @@ const data: Record<string, MentionsOptionProps[]> = {
       { name: "footer", description: { zh: "列表底部", en: "Panel footer" } },
     ],
     tokens: [
+      { name: "listWidth / listHeight", description: { zh: "默认单栏尺寸（分页宽度 250）", en: "Default panel size (250 wide when paginated)" }, type: "number", defaultValue: "180 / 200" },
+      { name: "headerHeight / itemHeight", description: { zh: "头部与列表项高度（40 / 32）", en: "Header & row height (40 / 32)" }, type: "number", defaultValue: "40 / 32" },
       { name: "colorBorder", description: { zh: "列表框边框色", en: "Panel border color" }, type: "string", defaultValue: "#d9d9d9" },
       { name: "borderRadiusLG", description: { zh: "列表框圆角", en: "Panel border radius" }, type: "number", defaultValue: "8" },
-      { name: "colorPrimaryBg", description: { zh: "选中行背景", en: "Selected row background" }, type: "string", defaultValue: "#e6f4ff" },
+      { name: "controlItemBgActive", description: { zh: "勾选行高亮背景", en: "Checked row background" }, type: "string", defaultValue: "#e6f4ff" },
     ],
   },
 
@@ -1360,8 +1433,10 @@ const data: Record<string, MentionsOptionProps[]> = {
       { name: "item", description: { zh: "单个文件行或卡片", en: "Individual file row/card" } },
     ],
     tokens: [
+      { name: "pictureCardSize", description: { zh: "照片墙卡片尺寸（含圆形）", en: "Picture card/circle tile size" }, type: "number", defaultValue: "102" },
       { name: "colorPrimary", description: { zh: "拖拽激活边框色", en: "Drag-over border color" }, type: "string", defaultValue: "#1677ff" },
       { name: "colorFillAlter", description: { zh: "拖拽区背景色", en: "Dragger background" }, type: "string", defaultValue: "rgba(0,0,0,0.02)" },
+      { name: "actionsColor", description: { zh: "列表操作图标颜色", en: "List action icon color" }, type: "string", defaultValue: "rgba(0,0,0,0.45)" },
       { name: "borderRadiusLG", description: { zh: "卡片与拖拽区圆角", en: "Dragger/card border radius" }, type: "number", defaultValue: "8" },
     ],
   },
@@ -1374,10 +1449,10 @@ const data: Record<string, MentionsOptionProps[]> = {
     title: "Form",
     subtitle: "表单",
     category: "data-entry",
-    badge: "useForm, rules, Form.List & layouts",
+    badge: "useForm, rules, dependencies & Form.List",
     description: {
-      zh: "高性能表单控件，自带数据域管理、校验引擎与多种布局模式。",
-      en: "High-performance form component with data binding, async validation, and flexible layouts.",
+      zh: "高性能表单控件，自带数据域管理、异步校验引擎、内嵌反馈图标动效、无抖动错误信息与多种布局模式。",
+      en: "High-performance form component with data binding, async validation, inline zoom-in feedback icons, jump-free help messages, and flexible layouts.",
     },
     whenToUse: {
       zh: [
@@ -1392,10 +1467,10 @@ const data: Record<string, MentionsOptionProps[]> = {
     demos: [
       {
         id: "form-basic-login",
-        title: { zh: "登录表单与校验提交", en: "Validation & submit" },
+        title: { zh: "登录表单、内嵌反馈与校验动画", en: "Validation, Feedback & Submit" },
         description: {
-          zh: "使用 useForm() 绑定校验规则，点击提交触发完整校验并弹出成功提示或展示错误信息。",
-          en: "Wire useForm() with required/email/min rules, submit to validate, and reset cleanly.",
+          zh: "使用 useForm() 绑定规则，hasFeedback 图标内嵌于输入框右侧并带缩放弹入动画，校验错误无缝占用 24px 底部间距避免抖动。",
+          en: "Inline zoom-in feedback icons inside Input/Password suffixes with jump-free 24px animated validation help messages.",
         },
         code: `const [form] = useForm<{ email: string; password: string; remember: boolean }>();
 
@@ -1405,16 +1480,10 @@ const data: Record<string, MentionsOptionProps[]> = {
   initialValues={{ email: "", password: "", remember: true }}
   onFinish={(values) => message.success("Submitted: " + values.email)}
 >
-  <Form.Item name="email" label="Email" rules={[{ required: true }, { type: "email" }]}>
-    {(ctx) => (
-      <Input
-        value={typeof ctx.value === "string" ? ctx.value : ""}
-        status={ctx.status === "error" ? "error" : ""}
-        onChange={(e) => ctx.onChange(e.value)}
-      />
-    )}
+  <Form.Item name="email" label="Email" hasFeedback rules={[{ required: true }, { type: "email" }]}>
+    <Input prefix={<Icon name="mail" size={14} />} placeholder="alice@example.com" />
   </Form.Item>
-  <Button type="primary" onPress={() => form.submit()}>Submit</Button>
+  <Button type="primary" htmlType="submit">Submit</Button>
 </Form>`,
         render: () => {
           const { token } = useToken();
@@ -1440,61 +1509,35 @@ const data: Record<string, MentionsOptionProps[]> = {
                   name="email"
                   label={t("邮箱", "Email")}
                   hasFeedback
-                  rules={[
-                    { required: true, message: t("请输入邮箱", "Email is required") },
-                    { type: "email", message: t("邮箱格式不正确", "Enter a valid email") },
-                  ]}
+                  tooltip={t("用于接收登录通知", "Used for login notifications")}
+                  rules={[{ required: true }, { type: "email" }]}
                 >
-                  {(ctx) => (
-                    <Input
-                      value={typeof ctx.value === "string" ? ctx.value : ""}
-                      status={ctx.status === "error" || ctx.status === "warning" ? ctx.status : ""}
-                      placeholder="alice@example.com"
-                      prefix={<Icon name="mail" size={14} color={token().colorTextDescription} />}
-                      onChange={(e) => ctx.onChange(e.value)}
-                      onBlur={ctx.onBlur}
-                    />
-                  )}
+                  <Input
+                    placeholder="alice@example.com"
+                    prefix={<Icon name="mail" size={14} color={token().colorTextDescription} />}
+                  />
                 </Form.Item>
                 <Form.Item
                   name="password"
                   label={t("密码", "Password")}
                   hasFeedback
-                  rules={[
-                    { required: true, message: t("请输入密码", "Password is required") },
-                    { min: 6, message: t("至少 6 位字符", "Minimum 6 characters") },
-                  ]}
+                  rules={[{ required: true }, { min: 6 }]}
                 >
-                  {(ctx) => (
-                    <Input.Password
-                      value={typeof ctx.value === "string" ? ctx.value : ""}
-                      status={ctx.status === "error" || ctx.status === "warning" ? ctx.status : ""}
-                      placeholder={t("至少 6 位", "At least 6 chars")}
-                      prefix={<Icon name="lock" size={14} color={token().colorTextDescription} />}
-                      onChange={(e) => ctx.onChange(e.value)}
-                      onBlur={ctx.onBlur}
-                    />
-                  )}
+                  <Input.Password
+                    placeholder={t("至少 6 位", "At least 6 chars")}
+                    prefix={<Icon name="lock" size={14} color={token().colorTextDescription} />}
+                  />
                 </Form.Item>
                 <Form.Item name="remember">
-                  {(ctx) => (
-                    <Checkbox
-                      checked={Boolean(ctx.value)}
-                      onChange={(e) => ctx.onChange(e.checked)}
-                    >
-                      {t("记住我", "Remember me")}
-                    </Checkbox>
-                  )}
+                  <Checkbox>{t("记住我", "Remember me")}</Checkbox>
                 </Form.Item>
                 <Flex gap={8}>
-                  <Button type="primary" onPress={() => form.submit()}>
+                  <Button type="primary" htmlType="submit">
                     {t("提交", "Submit")}
                   </Button>
                   <Button
-                    onPress={() => {
-                      form.resetFields();
-                      result.set("");
-                    }}
+                    htmlType="reset"
+                    onClick={() => result.set("")}
                   >
                     {t("重置", "Reset")}
                   </Button>
@@ -1509,49 +1552,146 @@ const data: Record<string, MentionsOptionProps[]> = {
       },
       {
         id: "form-layouts",
-        title: { zh: "表单布局切换", en: "Form layout switcher" },
+        title: { zh: "布局、尺寸、形态与必选样式", en: "Layout, Size, Variant & RequiredMark" },
         description: {
-          zh: "动态切换 horizontal、vertical、inline 三种布局以及可选标记。",
-          en: "Switch live between horizontal, vertical, and inline layouts with optional marks.",
+          zh: "动态切换 horizontal、vertical、inline 三种布局，并支持尺寸、形态变体、禁用与必选标记模式。",
+          en: "Switch between horizontal, vertical, and inline layouts along with size, variant, disabled, and requiredMark.",
         },
-        code: `const layout = signal<"horizontal" | "vertical" | "inline">("horizontal");
-
-<Form layout={layout()} requiredMark="optional">
-  <Form.Item label="Layout">
-    <Radio.Group optionType="button" value={layout()} options={["horizontal", "vertical", "inline"]} onChange={...} />
-  </Form.Item>
-  <Form.Item name="name" label="Name" rules={[{ required: true }]}>
-    <Input placeholder="Project name" />
-  </Form.Item>
-  <Form.Item name="owner" label="Owner">
-    <Input placeholder="Optional owner" />
-  </Form.Item>
+        code: `<Form layout={layout()} size={size()} variant={variant()} requiredMark={mark()} disabled={disabled()}>
+  <Form.Item name="name" label="Project" rules={[{ required: true }]}><Input /></Form.Item>
+  <Form.Item name="owner" label="Owner"><Input /></Form.Item>
 </Form>`,
         render: () => {
           const layout = signal<"horizontal" | "vertical" | "inline">("horizontal");
+          const size = signal<"small" | "middle" | "large">("middle");
+          const variant = signal<"outlined" | "filled" | "underlined" | "borderless">("outlined");
+          const mark = signal<boolean | "optional">("optional");
           return (
-            <View style={{ gap: 14, width: "100%" }}>
-              <Radio.Group
-                optionType="button"
-                size="small"
-                value={layout()}
-                options={[
-                  { label: "Horizontal", value: "horizontal" },
-                  { label: "Vertical", value: "vertical" },
-                  { label: "Inline", value: "inline" },
-                ]}
-                onChange={(v) => layout.set(v as "horizontal" | "vertical" | "inline")}
-              />
-              <Form layout={layout()} requiredMark="optional" labelCol={{ span: 6 }}>
+            <View style={{ gap: 12, width: "100%" }}>
+              <Flex gap={8} wrap="wrap">
+                <Radio.Group
+                  optionType="button"
+                  size="small"
+                  value={layout()}
+                  options={["horizontal", "vertical", "inline"]}
+                  onChange={(v) => layout.set(v as "horizontal" | "vertical" | "inline")}
+                />
+                <Radio.Group
+                  optionType="button"
+                  size="small"
+                  value={size()}
+                  options={["small", "middle", "large"]}
+                  onChange={(v) => size.set(v as "small" | "middle" | "large")}
+                />
+                <Radio.Group
+                  optionType="button"
+                  size="small"
+                  value={variant()}
+                  options={["outlined", "filled", "underlined", "borderless"]}
+                  onChange={(v) => variant.set(v as "outlined" | "filled" | "underlined" | "borderless")}
+                />
+                <Radio.Group
+                  optionType="button"
+                  size="small"
+                  value={mark() === "optional" ? "optional" : mark() ? "required" : "hidden"}
+                  options={[
+                    { label: "*", value: "required" },
+                    { label: "optional", value: "optional" },
+                    { label: "hidden", value: "hidden" },
+                  ]}
+                  onChange={(v) => mark.set(v === "optional" ? "optional" : v === "required")}
+                />
+              </Flex>
+              <Form layout={layout()} size={size()} variant={variant()} requiredMark={mark()} labelCol={{ span: 6 }}>
                 <Form.Item name="name" label={t("项目名", "Project")} rules={[{ required: true }]}>
                   <Input placeholder="nui-docs" style={{ width: layout() === "inline" ? 160 : undefined }} />
                 </Form.Item>
                 <Form.Item name="owner" label={t("负责人", "Owner")}>
                   <Input placeholder="alice" style={{ width: layout() === "inline" ? 140 : undefined }} />
                 </Form.Item>
-                <Form.Item name="active" label={t("启用", "Active")}>
-                  <Switch defaultChecked />
+                <Form.Item name="env" label={t("环境", "Env")}>
+                  <Select
+                    defaultValue="prod"
+                    options={[{ value: "dev", label: "Dev" }, { value: "prod", label: "Prod" }]}
+                    style={{ width: layout() === "inline" ? 120 : undefined }}
+                  />
                 </Form.Item>
+              </Form>
+            </View>
+          );
+        },
+      },
+      {
+        id: "form-dependencies-warning",
+        title: { zh: "字段依赖、警告规则与校验状态", en: "Dependencies, Warning & Status" },
+        description: {
+          zh: "使用 dependencies 实现两次密码联动校验，warningOnly 展示非阻塞警告，validateStatus 静态展示校验反馈。",
+          en: "Link confirm password via dependencies, show non-blocking warningOnly rules, and preview static validateStatus.",
+        },
+        code: `<Form.Item
+  name="confirm"
+  label="Confirm"
+  dependencies={["pwd"]}
+  hasFeedback
+  rules={[
+    { required: true },
+    (form) => ({
+      validator: (_, val) =>
+        !val || form.getFieldValue("pwd") === val ? Promise.resolve() : Promise.reject(new Error("Mismatch")),
+    }),
+  ]}
+>
+  <Input.Password />
+</Form.Item>`,
+        render: () => {
+          const [form] = useForm<{ pwd: string; confirm: string; url: string }>();
+          return (
+            <View style={{ maxWidth: 420 }}>
+              <Form form={form} layout="vertical" onFinish={() => message.success(t("校验通过", "Validated"))}>
+                <Form.Item name="pwd" label={t("密码", "Password")} hasFeedback rules={[{ required: true }, { min: 6 }]}>
+                  <Input.Password placeholder="••••••" />
+                </Form.Item>
+                <Form.Item
+                  name="confirm"
+                  label={t("确认密码", "Confirm Password")}
+                  dependencies={["pwd"]}
+                  hasFeedback
+                  rules={[
+                    { required: true },
+                    (inst) => ({
+                      validator: (_rule, val) =>
+                        !val || inst.getFieldValue("pwd") === val
+                          ? Promise.resolve()
+                          : Promise.reject(new Error(t("两次输入的密码不一致", "Passwords do not match"))),
+                    }),
+                  ]}
+                >
+                  <Input.Password placeholder={t("再次输入密码", "Confirm password")} />
+                </Form.Item>
+                <Form.Item
+                  name="url"
+                  label="URL"
+                  extra={t("非阻塞 warningOnly 示例", "Non-blocking warningOnly example")}
+                  rules={[{ type: "url", warningOnly: true, message: t("建议使用有效 URL", "Recommended: valid URL") }]}
+                >
+                  <Input placeholder="https://www.antdv-next.com" />
+                </Form.Item>
+                <Form.Item label={t("校验中状态", "Validating")} validateStatus="validating" hasFeedback>
+                  <Input defaultValue="checking..." />
+                </Form.Item>
+                <Flex gap={8}>
+                  <Button type="primary" htmlType="submit">{t("提交", "Submit")}</Button>
+                  <Button
+                    onPress={() => {
+                      form
+                        .validateFields(undefined, { validateOnly: true })
+                        .then(() => message.success(t("仅校验通过", "Validate only: valid")))
+                        .catch(() => message.warning(t("仅校验未通过（未修改 UI 状态）", "Validate only: invalid (UI untouched)")));
+                    }}
+                  >
+                    {t("仅校验", "Validate Only")}
+                  </Button>
+                </Flex>
               </Form>
             </View>
           );
@@ -1561,8 +1701,8 @@ const data: Record<string, MentionsOptionProps[]> = {
         id: "form-dynamic-list",
         title: { zh: "动态增减表单项", en: "Dynamic Form.List" },
         description: {
-          zh: "使用 Form.List 动态添加或移除数组字段，并在提交时统一校验输出。",
-          en: "Add or remove dynamic rows with Form.List and submit the collected array.",
+          zh: "使用 Form.List 动态添加或移除数组字段，支持在头部插入并在提交时统一校验输出。",
+          en: "Add, prepend, or remove dynamic rows with Form.List and submit the collected array.",
         },
         code: `const [form] = useForm<{ members: string[] }>();
 
@@ -1602,13 +1742,7 @@ const data: Record<string, MentionsOptionProps[]> = {
                                 noStyle
                                 rules={[{ required: true, message: t("必填", "Required") }]}
                               >
-                                {(ctx) => (
-                                  <Input
-                                    value={typeof ctx.value === "string" ? ctx.value : ""}
-                                    placeholder={`${t("成员", "Member")} #${field().name + 1}`}
-                                    onChange={(e) => ctx.onChange(e.value)}
-                                  />
-                                )}
+                                <Input placeholder={`${t("成员", "Member")} #${field().name + 1}`} />
                               </Form.Item>
                             </View>
                             <Button
@@ -1621,19 +1755,28 @@ const data: Record<string, MentionsOptionProps[]> = {
                           </Flex>
                         )}
                       </Each>
-                      <Button
-                        type="dashed"
-                        block
-                        icon={<Icon name="plus" size={14} />}
-                        onPress={() => add("")}
-                      >
-                        {t("添加成员", "Add member")}
-                      </Button>
+                      <Flex gap={8}>
+                        <Button
+                          type="dashed"
+                          style={{ flex: 1 }}
+                          icon={<Icon name="plus" size={14} />}
+                          onPress={() => add("")}
+                        >
+                          {t("添加成员", "Add member")}
+                        </Button>
+                        <Button
+                          type="dashed"
+                          icon={<Icon name="plus" size={14} />}
+                          onPress={() => add("", 0)}
+                        >
+                          {t("头部插入", "Add at head")}
+                        </Button>
+                      </Flex>
                     </View>
                   )}
                 </Form.List>
                 <View style={{ marginTop: 12 }}>
-                  <Button type="primary" onPress={() => form.submit()}>
+                  <Button type="primary" htmlType="submit">
                     {t("保存列表", "Save list")}
                   </Button>
                 </View>
@@ -1648,12 +1791,18 @@ const data: Record<string, MentionsOptionProps[]> = {
     ],
     api: [
       { name: "form", description: { zh: "经 useForm() 创建的表单控制实例", en: "Form instance created by useForm()" }, type: "FormInstance<Values>" },
-      { name: "layout", description: { zh: "表单布局", en: "Form layout mode" }, type: '"horizontal" | "vertical" | "inline"', defaultValue: '"horizontal"' },
+      { name: "layout", description: { zh: "表单布局（Form.Item 可独立覆盖）", en: "Form layout (overridable per Form.Item)" }, type: '"horizontal" | "vertical" | "inline"', defaultValue: '"horizontal"' },
+      { name: "size", description: { zh: "表单控件与标签高度尺寸", en: "Control and label height size" }, type: '"small" | "middle" | "large"', defaultValue: '"middle"' },
+      { name: "variant", description: { zh: "统一设置表单内控件变体", en: "Shared variant for child controls" }, type: '"outlined" | "filled" | "borderless" | "underlined"', defaultValue: '"outlined"' },
       { name: "initialValues", description: { zh: "表单默认值", en: "Initial values map" }, type: "Partial<Values>" },
       { name: "requiredMark", description: { zh: "必选样式或可选文案", en: "Required/optional label mark" }, type: 'boolean | "optional" | ((label, info) => JSX.Element)', defaultValue: "true" },
+      { name: "labelWrap", description: { zh: "标签文本是否换行", en: "Allow label text to wrap" }, type: "boolean", defaultValue: "false" },
+      { name: "colon", description: { zh: "是否显示水平布局标签冒号", en: "Show colon on horizontal labels" }, type: "boolean", defaultValue: "true" },
       { name: "validateTrigger", description: { zh: "统一设置校验触发时机", en: "Validation trigger event" }, type: "string | string[] | false", defaultValue: '"onChange"' },
+      { name: "validateMessages", description: { zh: "覆盖默认国际化校验提示模板", en: "Custom validation message templates" }, type: "Record<string, unknown>" },
       { name: "disabled", description: { zh: "禁用整张表单", en: "Disable all fields" }, type: "boolean", defaultValue: "false" },
       { name: "labelCol / wrapperCol", description: { zh: "标签与控件列宽比例", en: "Label and wrapper column specs" }, type: "ColLayoutSpec" },
+      { name: "scrollToFirstError", description: { zh: "提交失败自动滚动至首个错误项", en: "Scroll to first error on submit failure" }, type: "boolean", defaultValue: "false" },
       { name: "onFinish", description: { zh: "提交且校验成功后回调", en: "Callback after successful submit" }, type: "(values: Values) => void" },
       { name: "onFinishFailed", description: { zh: "校验失败后回调", en: "Callback when validation fails" }, type: "(errorInfo: ValidateErrorEntity) => void" },
       { name: "onValuesChange", description: { zh: "字段值更新时触发", en: "Callback on any field change" }, type: "(changedValues, allValues) => void" },
@@ -1668,7 +1817,8 @@ const data: Record<string, MentionsOptionProps[]> = {
     ],
     tokens: [
       { name: "colorError", description: { zh: "校验错误文本与边框色", en: "Validation error color" }, type: "string", defaultValue: "#ff4d4f" },
-      { name: "colorTextHeading", description: { zh: "表单标签颜色", en: "Label text color" }, type: "string", defaultValue: "rgba(0,0,0,0.88)" },
+      { name: "colorText", description: { zh: "表单标签颜色", en: "Label text color" }, type: "string", defaultValue: "rgba(0,0,0,0.88)" },
+      { name: "marginLG", description: { zh: "表单项底部间距（24px）", en: "Form item margin-bottom" }, type: "number", defaultValue: "24" },
       { name: "controlHeight", description: { zh: "水平布局标签最小高度", en: "Label min-height" }, type: "number", defaultValue: "32" },
     ],
   },

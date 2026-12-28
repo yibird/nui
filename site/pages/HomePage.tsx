@@ -51,17 +51,40 @@ export function HomePage() {
     { key: "3", name: "QRCode / BorderBeam", status: "100%", targets: "NSH Canvas" },
   ];
 
-  const features = [
+  const features: Array<{
+    icon: "rocket" | "block" | "safety-certificate" | "bg-colors" | "thunderbolt" | "global";
+    badge?: { zh: string; en: string; color: string };
+    title: { zh: string; en: string };
+    desc: { zh: string; en: string };
+  }> = [
     {
-      icon: "rocket" as const,
+      icon: "rocket",
       title: { zh: "百分百 API 复刻", en: "100% Antdv Next Parity" },
       desc: {
-        zh: "完整复刻 antdv-next v1.8.7 全部 70 个组件及 Icon，统一语义化 classes / styles 与国际化语言包。",
-        en: "Faithfully mirrors all 70 antdv-next v1.8.7 components plus Icon, semantic props, and locales.",
+        zh: "完整复刻 antdv-next v1.9.0 全部 71 个组件（70 个 Ant Design 组件 + Icon），统一语义化 API 与交互行为。",
+        en: "Faithfully mirrors all 71 antdv-next v1.9.0 components (70 + Icon) with consistent APIs and behavior.",
       },
     },
     {
-      icon: "bg-colors" as const,
+      icon: "block",
+      badge: { zh: "-92% JS", en: "-92% JS", color: "blue" },
+      title: { zh: "按需加载", en: "On-Demand Loading" },
+      desc: {
+        zh: "声明 sideEffects 安全边界，根入口 import { Button } from \"nui\" 直达 36.6 KB JS（较未优化减少 92%），同时支持 nui/components/* 与 nsh build --split 分包。",
+        en: "Safe sideEffects boundaries let import { Button } from \"nui\" tree-shake down to 36.6 KB JS (-92%), plus nui/components/* subpaths and nsh build --split.",
+      },
+    },
+    {
+      icon: "safety-certificate",
+      badge: { zh: "TS 7 · 0 错误", en: "TS 7 · 0 Errors", color: "success" },
+      title: { zh: "类型安全", en: "Type Safe" },
+      desc: {
+        zh: "基于严格 TypeScript 7 全量导出 Props、Events、Methods、Semantic 与 Token 类型，全库与文档通过 nsh check 零错误验证。",
+        en: "Strict TypeScript 7 exports for all Props, Events, Methods, Semantic slots, and Tokens, verified with zero errors via nsh check.",
+      },
+    },
+    {
+      icon: "bg-colors",
       title: { zh: "Design Token 驱动", en: "Design Token Engine" },
       desc: {
         zh: "内置 10 阶 HSV 调色板、default / dark / compact 可组合算法，支持运行时无缝换肤。",
@@ -69,7 +92,7 @@ export function HomePage() {
       },
     },
     {
-      icon: "thunderbolt" as const,
+      icon: "thunderbolt",
       title: { zh: "NSH 原生性能", en: "Native Shell Performance" },
       desc: {
         zh: "基于 NSH 细粒度 Signal 响应式与零 DOM 原生渲染，一套 TSX 代码直通 Windows / macOS / Linux / Web / 终端。",
@@ -77,11 +100,11 @@ export function HomePage() {
       },
     },
     {
-      icon: "code" as const,
-      title: { zh: "严谨 TypeScript 类型", en: "Strict TypeScript 7" },
+      icon: "global",
+      title: { zh: "语义化与国际化", en: "Semantic Styling & i18n" },
       desc: {
-        zh: "全量导出完整 Props、Events、Methods 与 Token 类型定义，通过 nsh check 严格模式零错误验证。",
-        en: "Complete strict TypeScript definitions verified with zero errors via nsh check.",
+        zh: "统一支持语义化 classes / styles、RTL 布局与中英双语语言包，轻松定制结构与文案。",
+        en: "Unified semantic classes / styles, RTL support, and built-in English and Chinese locales.",
       },
     },
   ];
@@ -103,23 +126,6 @@ export function HomePage() {
         }}
       >
         <View style={{ maxWidth: 1120, width: "100%", alignItems: "center", gap: 20 }}>
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "center",
-              flexWrap: "wrap",
-              gap: 8,
-            }}
-          >
-            <Tag color="blue" variant="filled">
-              {t("基于 NSH 0.9.0 · 对标 antdv-next v1.8.7", "Built on NSH 0.9.0 · antdv-next v1.8.7 Parity")}
-            </Tag>
-            <Tag color="blue" variant="solid">
-              {t("v1.0.0 · 71 个组件", "v1.0.0 · 71 Components")}
-            </Tag>
-          </View>
-
           <Text
             role="header"
             accessibilityLevel={1}
@@ -145,8 +151,8 @@ export function HomePage() {
             }}
           >
             {t(
-              "参考 antdv-next 打造的高质量 NSH 原生 UI 组件库。提供 71 个全功能跨平台组件、完整 Design Token 主题引擎、中英双语国际化与交互式文档。",
-              "An enterprise-class UI component library for Native Shell (NSH) with 100% antdv-next parity: 71 components, Design Token theming, i18n, and interactive docs.",
+              "参考 antdv-next 打造的高质量 NSH 原生 UI 组件库。提供 71 个全功能跨平台组件、按需加载 Tree-Shaking、严格类型安全、Design Token 主题引擎与中英双语国际化。",
+              "An enterprise-class UI component library for Native Shell (NSH) with 100% antdv-next parity: 71 components, on-demand tree-shaking, strict type safety, Design Token theming, and i18n.",
             )}
           </Text>
 
@@ -293,20 +299,27 @@ export function HomePage() {
         <Row gutter={[16, 16]} align="stretch">
           <Each of={features} key={(f) => f.icon}>
             {(feat) => (
-              <Col span={12}>
+              <Col span={8}>
                 <Card hoverable style={{ height: "100%" }}>
                   <View style={{ gap: 10 }}>
-                    <View
-                      style={{
-                        width: 40,
-                        height: 40,
-                        borderRadius: token().borderRadiusLG,
-                        backgroundColor: token().colorPrimaryBg,
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      <Icon name={feat().icon} size={20} color={token().colorPrimary} />
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <View
+                        style={{
+                          width: 40,
+                          height: 40,
+                          borderRadius: token().borderRadiusLG,
+                          backgroundColor: token().colorPrimaryBg,
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        <Icon name={feat().icon} size={20} color={token().colorPrimary} />
+                      </View>
+                      <If when={Boolean(feat().badge)}>
+                        <Tag color={feat().badge!.color}>
+                          {t(feat().badge!.zh, feat().badge!.en)}
+                        </Tag>
+                      </If>
                     </View>
                     <Text style={{ fontSize: 16, fontWeight: "600", color: token().colorTextHeading }}>
                       {t(feat().title.zh, feat().title.en)}

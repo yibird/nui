@@ -1,26 +1,30 @@
-import { cleanup, keymap, mount, View } from "nsh";
+import { cleanup, keymap, mount, UrlScheme, View } from "nsh";
+import { Head } from "nsh/web";
 import { App, ConfigProvider } from "nui";
-import { CommandSearch } from "./site/components/CommandSearch";
-import { SiteHeader } from "./site/components/SiteHeader";
-import { SiteSidebar } from "./site/components/SiteSidebar";
-import { ThemeEditorDrawer } from "./site/components/ThemeEditorDrawer";
-import { ALL_COMPONENT_DOCS, findComponentDoc } from "./site/demos/registry";
-import { ComponentDocPage } from "./site/pages/ComponentDocPage";
-import { DocsGuidePage } from "./site/pages/DocsGuidePage";
-import { HomePage } from "./site/pages/HomePage";
-import { OverviewPage } from "./site/pages/OverviewPage";
-import { ThemesPage } from "./site/pages/ThemesPage";
+import { CommandSearch } from "./components/CommandSearch";
+import { SiteHeader } from "./components/SiteHeader";
+import { SiteSidebar } from "./components/SiteSidebar";
+import { ThemeEditorDrawer } from "./components/ThemeEditorDrawer";
+import { ALL_COMPONENT_DOCS, findComponentDoc } from "./demos/registry";
+import { ComponentDocPage } from "./pages/ComponentDocPage";
+import { DocsGuidePage } from "./pages/DocsGuidePage";
+import { HomePage } from "./pages/HomePage";
+import { OverviewPage } from "./pages/OverviewPage";
+import { ThemesPage } from "./pages/ThemesPage";
 import {
   activeThemeConfig,
   componentSize,
   currentDirection,
   currentLocale,
+  lang,
+  parseRouteFromUrl,
   route,
   searchOpen,
   sidebarOpen,
   siteToken,
+  t,
   type DocsSection,
-} from "./site/state";
+} from "./state";
 
 function NuiDocsApp() {
   try {
@@ -30,6 +34,18 @@ function NuiDocsApp() {
     });
   } catch {
     // Ignore in environments without keymap
+  }
+
+  try {
+    const unsub = UrlScheme.on("change", (ev) => {
+      const parsed = parseRouteFromUrl(ev.url ?? UrlScheme.url());
+      if (parsed) route.set(parsed);
+    });
+    cleanup(() => {
+      if (typeof unsub === "function") unsub();
+    });
+  } catch {
+    // Ignore in environments without UrlScheme
   }
 
   const activeDoc = () => {
@@ -43,6 +59,18 @@ function NuiDocsApp() {
     return r.kind === "docs" ? r.section : "introduce";
   };
 
+  const pageTitle = () => {
+    const r = route();
+    if (r.kind === "component") {
+      const doc = activeDoc();
+      return `${doc.name} — nui Docs`;
+    }
+    if (r.kind === "overview") return t("组件总览 — nui 文档", "Components — nui Docs");
+    if (r.kind === "themes") return t("主题工坊 — nui 文档", "Themes — nui Docs");
+    if (r.kind === "docs") return t("文档 — nui 文档", "Docs — nui Docs");
+    return t("nui — Native Shell 企业级组件库", "nui — Ant Design for NSH");
+  };
+
   return (
     <ConfigProvider
       locale={currentLocale()}
@@ -50,6 +78,14 @@ function NuiDocsApp() {
       componentSize={componentSize()}
       theme={activeThemeConfig()}
     >
+      <Head
+        title={pageTitle()}
+        lang={lang() === "zh" ? "zh-CN" : "en"}
+        description={t(
+          "面向 Native Shell (NSH) 的企业级 Ant Design (antdv-next v1.9.0) 风格 UI 组件库交互式文档站。",
+          "Interactive documentation site for nui, an Ant Design (antdv-next v1.9.0) parity UI component library for Native Shell (NSH).",
+        )}
+      />
       <App>
         <View
           style={{

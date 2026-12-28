@@ -1,7 +1,13 @@
-import { Clipboard, Scroll, signal, Text, View } from "nsh";
+import { Clipboard, computed, Scroll, signal, Text, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon, useToken } from "nui";
 import { t } from "../state";
+import {
+  DARK_HIGHLIGHT_PALETTE,
+  highlightCode,
+  LIGHT_HIGHLIGHT_PALETTE,
+  type HighlightTokenType,
+} from "./highlightCode";
 
 export interface CodeBlockProps {
   code: string;
@@ -12,6 +18,17 @@ export interface CodeBlockProps {
 export function CodeBlock(props: CodeBlockProps) {
   const { token } = useToken();
   const copied = signal(false);
+
+  const palette = computed(() =>
+    token().isDark ? DARK_HIGHLIGHT_PALETTE : LIGHT_HIGHLIGHT_PALETTE,
+  );
+
+  const highlighted = computed(() => highlightCode(props.code.trim(), props.language));
+
+  const spanStyle = (type: HighlightTokenType) => ({
+    color: palette()[type],
+    ...(type === "comment" ? { fontStyle: "italic" as const } : {}),
+  });
 
   const handleCopy = () => {
     void Clipboard.writeText(props.code).catch(() => {});
@@ -96,11 +113,15 @@ export function CodeBlock(props: CodeBlockProps) {
             fontFamily: token().fontFamilyCode,
             fontSize: 12.5,
             lineHeight: 20,
-            color: token().isDark ? "#e2e8f0" : "#1e293b",
+            color: palette().plain,
             userSelect: "text",
           }}
         >
-          {props.code.trim()}
+          <Each of={highlighted()}>
+            {(tok) => (
+              <Text style={spanStyle(tok().type)}>{tok().value}</Text>
+            )}
+          </Each>
         </Text>
       </Scroll>
     </View>

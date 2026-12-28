@@ -1,4 +1,4 @@
-import { Image, Text, View } from "nsh";
+import { Image, Text, View, windowSize } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Button, Icon, Tag, Tooltip, useToken } from "nui";
 import {
@@ -17,6 +17,8 @@ import {
 
 export function SiteHeader() {
   const { token } = useToken();
+  const isCompactHeader = () => windowSize().width < 980;
+  const navPadH = () => (isCompactHeader() ? 10 : 14);
 
   const logoSvg = () =>
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none"><rect width="32" height="32" rx="8" fill="${token().colorPrimary}"/><path d="M9 22V10l8 12V10" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="22.5" cy="11.5" r="2.5" fill="#fff"/><path d="M22.5 16v6" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>`;
@@ -28,7 +30,7 @@ export function SiteHeader() {
       hoverStyle={{ backgroundColor: token().colorFillTertiary }}
       style={{
         height: 60,
-        paddingHorizontal: 14,
+        paddingHorizontal: navPadH(),
         alignItems: "center",
         justifyContent: "center",
         borderBottomWidth: 2,
@@ -66,7 +68,7 @@ export function SiteHeader() {
       }}
     >
       {/* Left: Brand + Search */}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 16, flexShrink: 1, minWidth: 0 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12, flexShrink: 1, minWidth: 0, overflow: "hidden" }}>
         <If when={route().kind !== "home" && route().kind !== "themes"}>
           <Tooltip title={sidebarOpen() ? t("收起菜单", "Collapse menu") : t("展开菜单", "Expand menu")}>
             <Button
@@ -104,51 +106,81 @@ export function SiteHeader() {
           >
             nui
           </Text>
-          <Tag color="blue" variant="filled">
-            v1.0
-          </Tag>
+          <If when={!isCompactHeader()}>
+            <Tag color="blue" variant="filled">
+              v0.0.1
+            </Tag>
+          </If>
         </BaseButton>
 
         <View style={{ width: 1, height: 20, backgroundColor: token().colorBorderSecondary, flexShrink: 0 }} />
 
-        <BaseButton
-          accessibilityLabel={t("搜索文档", "Search docs")}
-          onPress={() => searchOpen.set(true)}
-          hoverStyle={{ borderColor: token().colorPrimary }}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            height: 34,
-            width: 200,
-            minWidth: 120,
-            flexShrink: 1,
-            paddingHorizontal: 12,
-            borderRadius: token().borderRadius,
-            borderWidth: token().lineWidth,
-            borderColor: token().colorBorder,
-            backgroundColor: token().colorFillQuaternary,
-            cursor: "pointer",
-          }}
+        <If
+          when={!isCompactHeader()}
+          else={
+            <Tooltip title={t("搜索文档", "Search docs")}>
+              <BaseButton
+                accessibilityLabel={t("搜索文档", "Search docs")}
+                onPress={() => searchOpen.set(true)}
+                hoverStyle={{ borderColor: token().colorPrimary, backgroundColor: token().colorFillTertiary }}
+                style={{
+                  width: 32,
+                  height: 32,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: token().borderRadius,
+                  borderWidth: token().lineWidth,
+                  borderColor: token().colorBorder,
+                  backgroundColor: token().colorFillQuaternary,
+                  cursor: "pointer",
+                  flexShrink: 0,
+                }}
+              >
+                <Icon name="search" size={14} color={token().colorTextTertiary} />
+              </BaseButton>
+            </Tooltip>
+          }
         >
-          <Icon name="search" size={14} color={token().colorTextTertiary} />
-          <Text style={{ flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis", fontSize: 13, color: token().colorTextPlaceholder }}>
-            {t("搜索组件...", "Search components...")}
-          </Text>
-          <View
+          <BaseButton
+            accessibilityLabel={t("搜索文档", "Search docs")}
+            onPress={() => searchOpen.set(true)}
+            hoverStyle={{ borderColor: token().colorPrimary }}
             style={{
-              paddingHorizontal: 5,
-              paddingVertical: 1,
-              borderRadius: 4,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              height: 34,
+              width: 200,
+              flexShrink: 1,
+              minWidth: 0,
+              paddingHorizontal: 12,
+              borderRadius: token().borderRadius,
               borderWidth: token().lineWidth,
-              borderColor: token().colorBorderSecondary,
-              backgroundColor: token().colorBgContainer,
-              flexShrink: 0,
+              borderColor: token().colorBorder,
+              backgroundColor: token().colorFillQuaternary,
+              cursor: "pointer",
+              overflow: "hidden",
             }}
           >
-            <Text style={{ fontSize: 10, color: token().colorTextTertiary }}>Ctrl K</Text>
-          </View>
-        </BaseButton>
+            <Icon name="search" size={14} color={token().colorTextTertiary} />
+            <Text style={{ flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis", fontSize: 13, color: token().colorTextPlaceholder }}>
+              {t("搜索组件...", "Search components...")}
+            </Text>
+            <View
+              style={{
+                paddingHorizontal: 5,
+                paddingVertical: 1,
+                borderRadius: 4,
+                borderWidth: token().lineWidth,
+                borderColor: token().colorBorderSecondary,
+                backgroundColor: token().colorBgContainer,
+                flexShrink: 0,
+              }}
+            >
+              <Text style={{ fontSize: 10, color: token().colorTextTertiary }}>Ctrl K</Text>
+            </View>
+          </BaseButton>
+        </If>
       </View>
 
       {/* Right: Nav + Utility toggles */}
