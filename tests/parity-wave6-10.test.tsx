@@ -9,11 +9,13 @@ test("Wave 6: Modal, Drawer, Message, Notification, and Progress align cleanly",
   await app.wait(40);
   expect(app.shows("text:W6ModalTitle")).toBe(true);
   await app.keyboard.press("Escape");
+  await app.waitFor("text:W6ModalTitle", { state: "gone" });
 
   await app.press("id:w6-drawer-btn");
   await app.wait(40);
   expect(app.shows("text:W6DrawerTitle")).toBe(true);
   await app.keyboard.press("Escape");
+  await app.waitFor("text:W6DrawerTitle", { state: "gone" });
 
   await app.press("id:w6-msg-btn");
   expect(app.shows("text:W6MsgOk")).toBe(true);

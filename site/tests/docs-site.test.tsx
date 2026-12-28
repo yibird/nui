@@ -147,6 +147,7 @@ test("nui docs site: home, theme presets, guides, overview, all 7 categories, co
   expect(app.texts().join(" ")).toContain("搜索文档与组件");
   await app.type("输入组件英文名、中文名或分类...", "BorderBeam");
   await app.press("id:search-item-border-beam");
+  await app.waitFor("text:搜索文档与组件", { state: "gone" });
   expect(app.texts().join(" ")).toContain("import { BorderBeam } from \"nui\";");
 
   // 5. Bilingual ZH <-> EN toggle
