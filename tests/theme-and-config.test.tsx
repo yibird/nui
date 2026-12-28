@@ -43,8 +43,15 @@ test("theme seed, palettes, dark and compact algorithms match antdv-next", () =>
   expect(custom.colorPrimary).toBe("#00b96b");
   expect(custom.borderRadius).toBe(10);
 
-  // Composite alpha colorSplit matches antdv-next (no longer invisible 6%-of-#f0f0f0)
+  // Composite alpha colorSplit & tertiary shadow match antdv-next v1.8.7
   expect(light.colorSplit).toBe("rgba(5, 5, 5, 0.06)");
+  expect(light.boxShadowTertiary).toBe(
+    "0 1px 2px 0 rgba(0, 0, 0, 0.05), 0 1px 6px -1px rgba(0, 0, 0, 0.03), 0 2px 4px 0 rgba(0, 0, 0, 0.03)",
+  );
+  expect(dark.colorPrimaryBg).toBe("#15325b");
+  expect(compact.controlInteractiveSize).toBe(14);
+  expect(compact.controlHeightSM).toBe(21);
+  expect(compact.controlHeightLG).toBe(35);
 
   // Derived dark/compact seed values are NOT overwritten by raw seed keys in config.token
   const darkWithSeed = getDesignToken({
