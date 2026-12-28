@@ -1,35 +1,53 @@
-# nui — Ant Design (antdv-next) for Native Shell (NSH)
+<p align="center">
+  <img src="./assets/logo.svg" width="96" height="96" alt="nui logo" />
+</p>
 
-**nui** is an enterprise-class UI component library built natively for **Native Shell (`nsh.dev`, v0.9.0 TSX)** with **100% component parity** against **`antdv-next` v1.8.7** (all **70** components + `Icon` = **71** components).
+<h1 align="center">nui</h1>
+
+<p align="center">
+  Enterprise-class Ant Design (<code>antdv-next</code> v1.9.0) UI component library for Native Shell (NSH).
+</p>
+
+<p align="center">
+  English | <a href="./README.zh-CN.md">简体中文</a>
+</p>
+
+---
+
+**nui** is an enterprise-class UI component library built natively for **Native Shell (`nsh.dev`, v0.9.0 TSX)** with **100% component parity** against **`antdv-next` v1.9.0** (all **70** components + `Icon` = **71** components).
 
 ## Highlights
 
-- **100% Component Parity**: Every single component from `antdv-next` v1.8.7 across General, Layout, Navigation, Data Entry, Data Display, Feedback, and Other categories.
+- **100% Component Parity**: Every single component from `antdv-next` v1.9.0 across General, Layout, Navigation, Data Entry, Data Display, Feedback, and Other categories.
 - **Zero DOM & Fine-Grained Reactivity**: Runs natively on NSH's QuickJS + Rust layout engine (`View`, `Text`, `Scroll`, `List`, `Overlay`, `Canvas`, `Animated`, `Picker`, `Clipboard`, `signal`, `computed`, `effect`).
 - **3-Tier Design Token Engine**: Exact `seedToken`, 10-step HSV palette generator, and composable `defaultAlgorithm`, `darkAlgorithm`, and `compactAlgorithm`.
 - **Full Internationalization**: Built-in `zhCN` and `enUS` locales matching `antdv-next` verbatim.
-- **Interactive Docs App**: Built 100% with `nui`, featuring live demos, expandable TSX source code, API/Semantic/Token tables, `Ctrl+K` command search, bilingual ZH/EN toggle, Light/Dark/Compact/RTL toggles, and a live Theme Editor Drawer.
+- **Independent Web Docs Site**: Located in [`./site`](./site), built 100% with `nui`, featuring live demos, expandable TSX source code, API/Semantic/Token tables, `Ctrl+K` command search, bilingual ZH/EN toggle, Light/Dark/Compact/RTL toggles, and a live Theme Editor Drawer.
 
-## Commands
+## Project Structure
 
-```sh
-nsh dev               # Run interactive docs app in native Windows/macOS/Linux host
-nsh run --target web  # Preview docs app in browser
-nsh check             # TypeScript 7 strict type check
-nsh build             # Bundle and compile to QuickJS bytecode (.nsh/out/bundle.nshc)
-nsh test              # Run headless automated test suites
+```text
+nui/
+├── assets/          # Brand logo & shared static assets
+├── src/             # nui component library (components, theme, locale)
+├── tests/           # Library automated tests & fixtures
+├── site/            # Independent web documentation project (NSH app)
+├── index.ts         # Root library entry for nsh check / test
+├── nsh.json         # Root NSH config for library verification
+├── README.md        # English README (default)
+└── README.zh-CN.md  # Chinese README
 ```
 
 ## Quick Start
 
 ```tsx
 import { mount, signal } from "nsh";
-import { App, Button, ConfigProvider, Space, message, zhCN } from "nui";
+import { App, Button, ConfigProvider, Space, message, enUS } from "nui";
 
 function MyApp() {
   const count = signal(0);
   return (
-    <ConfigProvider locale={zhCN}>
+    <ConfigProvider locale={enUS}>
       <App>
         <Space>
           <Button
@@ -50,6 +68,37 @@ function MyApp() {
 mount(MyApp);
 ```
 
+## Commands
+
+### Component Library (`nui`)
+
+```sh
+nsh check  # TypeScript 7 strict type check for the library
+nsh test   # Run headless automated test suites (library + site)
+```
+
+### Web Documentation Site (`site/`)
+
+Run inside `site/`:
+
+```sh
+cd site
+nsh run --target web      # Start web docs dev server in browser
+nsh dev                   # Optional: preview docs in native desktop host
+nsh check                 # Type check docs project
+nsh test                  # Run docs site tests
+nsh package --target web  # Build static web site output
+```
+
+Or from the repository root:
+
+```sh
+npm run docs:dev          # Run web docs dev server
+npm run docs:check        # Type check docs site
+npm run docs:test         # Run docs site tests
+npm run docs:build        # Package static web docs site
+```
+
 ## Complete Component Index (71/71)
 
 - **General (4)**: `Button`, `FloatButton` (`Group`, `BackTop`), `Icon` (150+ SVG icons + `createFromIconfontCN`), `Typography` (`Text`, `Title`, `Paragraph`, `Link`)
@@ -62,4 +111,4 @@ mount(MyApp);
 
 ## License
 
-MIT
+[MIT](./LICENSE)
