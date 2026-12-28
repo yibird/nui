@@ -1,12 +1,13 @@
 import { Animated, cleanup, computed, createAnimatedValue, effect, Scroll, signal, View } from "nsh";
 import type { JSX, TextStyle, ViewStyle } from "nsh";
 import { useMergedState } from "../_hooks";
-import { EASE_IN_OUT } from "../_utils/motion";
+import { EASE_IN_OUT } from "../_constant/motion";
+import { isFunc, isNumber, isPlainObject } from "../_utils/is";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { normalizeSize, useConfig } from "../config-provider";
-import { CloseIcon, IconColorContext, PlusIcon } from "../_icons";
+import { Close, IconColorContext, Plus } from "../_icons";
 import { useToken } from "../../theme";
 import type { TabsType, Tab, TabItem, TabPaneProps, TabsProps } from "./types";
 
@@ -90,7 +91,7 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
 
   const extraLeft = () => {
     const extra = props.tabBarExtraContent;
-    if (extra && typeof extra === "object" && !Array.isArray(extra) && ("left" in extra || "right" in extra)) {
+    if (isPlainObject(extra) && ("left" in extra || "right" in extra)) {
       return (extra as { left?: JSX.Element; right?: JSX.Element }).left;
     }
     return undefined;
@@ -98,7 +99,7 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
 
   const extraRight = () => {
     const extra = props.tabBarExtraContent;
-    if (extra && typeof extra === "object" && !Array.isArray(extra) && ("left" in extra || "right" in extra)) {
+    if (isPlainObject(extra) && ("left" in extra || "right" in extra)) {
       return (extra as { left?: JSX.Element; right?: JSX.Element }).right;
     }
     return extra as JSX.Element | undefined;
@@ -113,9 +114,9 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
     const originLen = isVertical() ? rect.height : rect.width;
     const indCfg = props.indicator;
     const len =
-      typeof indCfg?.size === "function"
+      isFunc(indCfg?.size)
         ? indCfg.size(originLen)
-        : typeof indCfg?.size === "number"
+        : isNumber(indCfg?.size)
           ? indCfg.size
           : originLen;
     const startBase = isVertical() ? rect.y : rect.x;
@@ -168,7 +169,7 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
           backgroundColor: token().colorPrimary,
           borderRadius: 0,
           transform: [{ translateY: inkOffset }],
-          transitionProperty: "all",
+          transitionProperty: "background-color",
           transitionDuration: 300,
           transitionTimingFunction: "cubic-bezier(0.645, 0.045, 0.355, 1)",
         };
@@ -182,7 +183,7 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
         backgroundColor: token().colorPrimary,
         borderRadius: 0,
         transform: [{ translateX: inkOffset }],
-        transitionProperty: "all",
+        transitionProperty: "background-color",
         transitionDuration: 300,
         transitionTimingFunction: "cubic-bezier(0.645, 0.045, 0.355, 1)",
       };
@@ -237,6 +238,8 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
                 borderColor: token().colorBorderSecondary,
                 borderBottomWidth: placement() === "top" && isActive() ? 0 : 1,
                 borderTopWidth: placement() === "bottom" && isActive() ? 0 : 1,
+                marginBottom: placement() === "top" && isActive() ? -1 : 0,
+                marginTop: placement() === "bottom" && isActive() ? -1 : 0,
                 borderBottomColor:
                   placement() === "top" && isActive() ? activeBg : token().colorBorderSecondary,
                 borderTopColor:
@@ -250,6 +253,7 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
               };
             };
 
+            let removePressHandled = false;
             return (
               <View
                 role="tab"
@@ -267,7 +271,17 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
                     return { ...prev, [tab().key]: { x, y, width, height } };
                   });
                 }}
-                onPress={isDis() ? undefined : () => handleTabPress(tab())}
+                onPress={
+                  isDis()
+                    ? undefined
+                    : () => {
+                        if (removePressHandled) {
+                          removePressHandled = false;
+                          return;
+                        }
+                        handleTabPress(tab());
+                      }
+                }
                 onMouseEnter={() => {
                   if (!isDis()) hoveredKey.set(tab().key);
                 }}
@@ -299,25 +313,34 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
                 <If when={isEditable() && tab().closable !== false}>
                   <View
                     role="button"
+                    disabled={isDis()}
                     class={semantic().classes.remove}
                     accessibilityLabel={cfg.locale().global.close}
-                    onPress={() => {
-                      if (!isDis()) props.onEdit?.(tab().key, "remove");
-                    }}
+                    onPress={
+                      isDis()
+                        ? undefined
+                        : () => {
+                            removePressHandled = true;
+                            queueMicrotask(() => {
+                              removePressHandled = false;
+                            });
+                            props.onEdit?.(tab().key, "remove");
+                          }
+                    }
                     style={mergeStyles(
                       {
                         marginLeft: 8,
                         marginRight: -4,
                         alignItems: "center",
                         justifyContent: "center",
-                        cursor: "pointer",
+                        cursor: isDis() ? "not-allowed" : "pointer",
                       },
                       semantic().styles.remove,
                     )}
                   >
                     <If
                       when={tab().closeIcon !== undefined || props.removeIcon !== undefined}
-                      else={<CloseIcon size={12} color={token().colorIcon} />}
+                      else={<Close size={12} color={token().colorIcon} />}
                     >
                       {renderNode(tab().closeIcon ?? props.removeIcon)}
                     </If>
@@ -360,7 +383,7 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
               cursor: "pointer",
             }}
           >
-            <If when={props.addIcon !== undefined} else={<PlusIcon size={13} color={token().colorText} />}>
+            <If when={props.addIcon !== undefined} else={<Plus size={13} color={token().colorText} />}>
               {renderNode(props.addIcon)}
             </If>
           </View>
@@ -427,7 +450,7 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
           paddingRight: placement() === "right" ? 24 : 0,
           borderLeftWidth: placement() === "left" ? 1 : 0,
           borderRightWidth: placement() === "right" ? 1 : 0,
-          borderColor: token().colorBorder,
+          borderColor: token().colorBorderSecondary,
           marginLeft: placement() === "left" ? -1 : 0,
           marginRight: placement() === "right" ? -1 : 0,
         },

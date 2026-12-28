@@ -1,5 +1,6 @@
 import { Animated, cleanup, computed, createAnimatedValue, Easing, effect, Image, signal, Text, untracked, View } from "nsh";
 import type { JSX } from "nsh";
+import { EASE_OUT_BACK } from "../_constant/motion";
 import { ANTD_PRESET_COLOR_HEX, type AntdPresetColorKey } from "../_utils/color";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
@@ -9,7 +10,6 @@ import type { BadgeStatus, BadgeProps, RibbonPlacement, BadgeRibbonProps } from 
 
 export type { BadgeStatus, BadgeSemanticName, BadgeProps, BadgeRef, RibbonPlacement, RibbonSemanticName, BadgeRibbonProps, RibbonProps, BadgeRibbonRef } from "./types";
 
-const BADGE_EASE_OUT_BACK = Easing.bezier(0.12, 0.4, 0.29, 1.46);
 const BADGE_SCROLL_DURATION = 300;
 const BADGE_ZOOM_DURATION = 300;
 
@@ -104,7 +104,7 @@ function ScrollNumberContent(props: {
           const anim = Animated.timing(ty, {
             toValue: state.direction === 1 ? -h : h,
             duration: BADGE_SCROLL_DURATION,
-            easing: BADGE_EASE_OUT_BACK,
+            easing: EASE_OUT_BACK,
           });
           anim.start();
           cleanup(() => anim.stop());
@@ -193,7 +193,7 @@ function BadgeBase(props: BadgeProps): JSX.Element {
     if (props.dot) return false;
     if (isCustomCountNode(props.count)) return false;
     if (props.count === undefined || props.count === null || props.count === "" || props.count === false) {
-      return !hasStatusOrColor();
+      return hasChildren() || !hasStatusOrColor();
     }
     if (isZero() && !props.showZero) return true;
     return false;
@@ -261,12 +261,12 @@ function BadgeBase(props: BadgeProps): JSX.Element {
       zoomScale.set(0);
       zoomOpacity.set(0);
       Animated.parallel([
-        Animated.timing(zoomScale, { toValue: 1, duration: BADGE_ZOOM_DURATION, easing: BADGE_EASE_OUT_BACK }),
+        Animated.timing(zoomScale, { toValue: 1, duration: BADGE_ZOOM_DURATION, easing: EASE_OUT_BACK }),
         Animated.timing(zoomOpacity, { toValue: 1, duration: 200, easing: Easing.out(Easing.quad) }),
       ]).start();
     } else {
       Animated.parallel([
-        Animated.timing(zoomScale, { toValue: 0, duration: BADGE_ZOOM_DURATION, easing: BADGE_EASE_OUT_BACK }),
+        Animated.timing(zoomScale, { toValue: 0, duration: BADGE_ZOOM_DURATION, easing: EASE_OUT_BACK }),
         Animated.timing(zoomOpacity, { toValue: 0, duration: 200, easing: Easing.in(Easing.quad) }),
       ]).start(() => {
         if (seq === zoomSeq && untracked(isHidden)) {
@@ -416,7 +416,7 @@ function BadgeBase(props: BadgeProps): JSX.Element {
             minWidth: h,
             height: h,
             borderRadius: h / 2,
-            paddingHorizontal: isSingle ? 0 : 8,
+            paddingHorizontal: isSingle ? 0 : isSmall() ? 4 : 6,
             backgroundColor: dotColor(),
             alignItems: "center",
             justifyContent: "center",

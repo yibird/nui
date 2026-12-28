@@ -5,7 +5,7 @@ import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles, parseSize } from "../_utils/style";
 import { useToken } from "../../theme";
 import { normalizeSize, type SizeType } from "../config-provider";
-import { PictureIcon } from "../_icons";
+import { Picture } from "../_icons";
 import type { SkeletonSemanticClassNames, SkeletonSemanticStyles, SkeletonAvatarProps, SkeletonButtonProps, SkeletonInputProps, SkeletonNodeProps, SkeletonImageProps, SkeletonProps } from "./types";
 
 export type { SkeletonSemanticClassNames, SkeletonSemanticStyles, SkeletonClassNamesType, SkeletonStylesType, SkeletonElementSemanticClassNames, SkeletonElementSemanticStyles, SkeletonElementProps, SkeletonAvatarProps, SkeletonButtonProps, SkeletonInputProps, SkeletonNodeProps, SkeletonImageProps, SkeletonTitleProps, SkeletonParagraphProps, SkeletonProps } from "./types";
@@ -183,7 +183,7 @@ export function SkeletonImage(props: SkeletonImageProps): JSX.Element {
       classes={props.classes}
       styles={props.styles}
     >
-      <PictureIcon size={40} color={token().colorTextQuaternary} />
+      <Picture size={40} color={token().colorTextQuaternary} />
     </SkeletonNode>
   );
 }

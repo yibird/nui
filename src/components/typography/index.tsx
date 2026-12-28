@@ -7,7 +7,7 @@ import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { useLocale } from "../config-provider";
-import { CheckIcon, CloseIcon, CopyIcon, EditIcon, EnterIcon } from "../_icons";
+import { Check, Close, Copy, Edit, Enter } from "../_icons";
 import type { CopyConfig, EditConfig, EllipsisConfig, TypographyProps, TypographyBlockProps, TypographyTextProps, TypographyTitleProps, TypographyParagraphProps, TypographyLinkProps } from "./types";
 
 export type { BaseType, TypographySemanticName, CopyConfig, EditConfig, EllipsisConfig, ActionsConfig, TypographyProps, TypographyBlockProps, TypographyTextProps, TypographyTitleProps, TypographyParagraphProps, TypographyLinkProps } from "./types";
@@ -100,6 +100,7 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
   };
 
   const handleCopy = async (e?: PressEvent) => {
+    if (props.disabled) return;
     const cCfg = copyConfig();
     if (!cCfg) return;
     let text = "";
@@ -207,21 +208,30 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
 
   const handleTextPress = (e: PressEvent) => {
     if (props.disabled) return;
-    if (props.kind === "link" && props.href) {
-      openUrl(props.href).catch(() => {});
-    }
     const eCfg = editConfig();
     if (eCfg && eCfg.triggerType?.includes("text")) {
       startEdit();
     }
     props.onClick?.(e);
     props.onPress?.(e);
+    if (props.kind === "link" && props.href) {
+      openUrl(props.href).catch(() => {});
+    }
   };
 
   const linkHoverStyle = computed<TextStyle>(() => {
     if (props.kind !== "link" || props.disabled) return {};
+    const t = token();
+    const color =
+      props.type === "danger"
+        ? t.colorErrorHover
+        : props.type === "warning"
+          ? t.colorWarningHover
+          : props.type === "success"
+            ? t.colorSuccessHover
+            : t.colorLinkHover;
     return {
-      color: token().colorLinkHover,
+      color,
       textDecorationLine: "underline",
     };
   });
@@ -271,7 +281,7 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
         >
           {!isEmptyNode(eCfg.icon)
             ? renderNode(eCfg.icon, { color: t.colorLink, fontSize: 14 })
-            : <EditIcon size={14} color={t.colorLink} />}
+            : <Edit size={14} color={t.colorLink} />}
         </View>,
       );
     }
@@ -298,10 +308,10 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
           {isCopied
             ? !isEmptyNode(customIcons?.[1])
               ? renderNode(customIcons![1], { color: t.colorSuccess, fontSize: 14 })
-              : <CheckIcon size={14} color={t.colorSuccess} />
+              : <Check size={14} color={t.colorSuccess} />
             : !isEmptyNode(customIcons?.[0])
               ? renderNode(customIcons![0], { color: t.colorLink, fontSize: 14 })
-              : <CopyIcon size={14} color={t.colorLink} />}
+              : <Copy size={14} color={t.colorLink} />}
         </View>,
       );
     }
@@ -336,7 +346,6 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
             maxLength={editConfig()?.maxLength}
             onChange={(e) => {
               draft.set(e.value);
-              editConfig()?.onChange?.(e.value);
             }}
             onSubmit={commitEdit}
             style={mergeStyles(
@@ -363,11 +372,11 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
             >
               {!isEmptyNode(editConfig()?.enterIcon)
                 ? renderNode(editConfig()?.enterIcon, { color: token().colorPrimary, fontSize: 14 })
-                : <EnterIcon size={14} color={token().colorPrimary} />}
+                : <Enter size={14} color={token().colorPrimary} />}
             </View>
           </If>
           <View role="button" onPress={cancelEdit} style={{ padding: 4, cursor: "pointer" }}>
-            <CloseIcon size={14} color={token().colorTextSecondary} />
+            <Close size={14} color={token().colorTextSecondary} />
           </View>
         </View>
       }

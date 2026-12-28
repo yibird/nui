@@ -10,7 +10,7 @@ import { alphaColor, cx, escapeRegExp, mergeStyles } from "../_utils/style";
 import { normalizeSize, useConfig, useLocale, type VariantType } from "../config-provider";
 import { Empty } from "../empty";
 import { useFormItemInputContext } from "../form/context";
-import { CheckIcon, CloseCircleFilledIcon, CloseIcon, DownIcon, LoadingIcon, SearchIcon } from "../_icons";
+import { Check, CloseCircleFilled, Close, Down, Loading, Search } from "../_icons";
 import { getCompactRadiusStyle, useCompactItem } from "../space/context";
 import { useToken } from "../../theme";
 import type { RawValue, LabeledValue, SelectValue, SelectOptionItem, SelectSearchConfig, SelectProps, SelectOptionProps, SelectOptGroupProps } from "./types";
@@ -121,8 +121,6 @@ function SelectComponent(props: SelectProps): JSX.Element {
       props.onDropdownVisibleChange?.(next);
       if (!next) {
         if (searchConfig().searchValue === undefined) innerSearchQuery.set("");
-        props.onBlur?.();
-        formCtx.onFieldBlur?.();
       } else {
         props.onFocus?.();
       }
@@ -440,9 +438,12 @@ function SelectComponent(props: SelectProps): JSX.Element {
             }
             const match = labelMap.get(part);
             if (match && match.value !== undefined && !match.disabled) {
-              cur.push({ value: match.value, label: match.label ?? String(match.value) });
-              curKeys.add(part);
-              changed = true;
+              const matchKey = String(match.value);
+              if (!curKeys.has(matchKey)) {
+                cur.push({ value: match.value, label: match.label ?? matchKey });
+                curKeys.add(matchKey);
+                changed = true;
+              }
             }
           }
         }
@@ -605,7 +606,7 @@ function SelectComponent(props: SelectProps): JSX.Element {
                     })}
               </View>
               <If when={isMulti() && isSelected()}>
-                <CheckIcon size={12} color={t.colorPrimary} strokeWidth={2.2} />
+                <Check size={12} color={t.colorPrimary} strokeWidth={2.2} />
               </If>
             </View>
           }
@@ -730,7 +731,7 @@ function SelectComponent(props: SelectProps): JSX.Element {
         )}
       >
         <View class={sem().classes.itemContent}>
-          {renderNode(item.label, mergeStyles({ fontSize: token().fontSize, color: isDisabled() ? token().colorTextDisabled : token().colorText }, sem().styles.itemContent))}
+          {renderNode(item.label, mergeStyles({ fontSize: effectiveSize() === "small" ? token().fontSizeSM : token().fontSize, color: isDisabled() ? token().colorTextDisabled : token().colorText }, sem().styles.itemContent))}
         </View>
         <If when={closable}>
           <View
@@ -740,7 +741,7 @@ function SelectComponent(props: SelectProps): JSX.Element {
             onPress={() => handleRemoveTag(item.value)}
             style={mergeStyles({ cursor: "pointer", alignItems: "center", justifyContent: "center" }, sem().styles.itemRemove)}
           >
-            <CloseIcon size={10} color={token().colorIcon} strokeWidth={2.2} />
+            <Close size={10} color={token().colorIcon} strokeWidth={2.2} />
           </View>
         </If>
       </View>
@@ -748,7 +749,7 @@ function SelectComponent(props: SelectProps): JSX.Element {
   };
 
   return (
-    <View style={mergeStyles({ position: "relative" }, compactOuterStyle())}>
+    <View style={mergeStyles({ position: "relative" }, compactOuterStyle(), props.style)}>
       {/* Collect declarative <Select.Option> / <Select.OptGroup> children when options prop is omitted */}
       <If when={props.options === undefined && props.children !== undefined}>
         <SelectCollectionContext.Provider value={{ registerOption }}>
@@ -796,7 +797,6 @@ function SelectComponent(props: SelectProps): JSX.Element {
           },
           boxStyle(),
           compactRadiusStyle(),
-          props.style,
           sem().styles.root,
         )}
       >
@@ -958,7 +958,7 @@ function SelectComponent(props: SelectProps): JSX.Element {
           >
             {typeof props.allowClear === "object" && props.allowClear?.clearIcon !== undefined
               ? renderNode(props.allowClear.clearIcon, { fontSize: 12, color: clearHovered() ? token().colorIcon : token().colorTextQuaternary })
-              : <CloseCircleFilledIcon size={12} color={clearHovered() ? token().colorIcon : token().colorTextQuaternary} />}
+              : <CloseCircleFilled size={12} color={clearHovered() ? token().colorIcon : token().colorTextQuaternary} />}
           </View>
         </If>
 
@@ -969,6 +969,9 @@ function SelectComponent(props: SelectProps): JSX.Element {
               if (isDisabled()) return;
               suppressTriggerOnce();
               setOpen(!open());
+              if (canSearch()) {
+                queueMicrotask(() => searchInputRef?.focus());
+              }
             }}
             style={mergeStyles(
               {
@@ -983,14 +986,14 @@ function SelectComponent(props: SelectProps): JSX.Element {
             )}
           >
             {props.loading
-              ? <LoadingIcon spin size={12} color={token().colorTextQuaternary} />
+              ? <Loading spin size={12} color={token().colorTextQuaternary} />
               : props.suffix !== undefined
                 ? renderNode(props.suffix, { color: token().colorTextQuaternary })
                 : props.suffixIcon !== undefined
                   ? renderNode(props.suffixIcon, { color: token().colorTextQuaternary })
                   : canSearch() && open()
-                    ? <SearchIcon size={12} color={token().colorTextQuaternary} />
-                    : <DownIcon size={12} color={token().colorTextQuaternary} />}
+                    ? <Search size={12} color={token().colorTextQuaternary} />
+                    : <Down size={12} color={token().colorTextQuaternary} />}
           </View>
         </If>
       </View>

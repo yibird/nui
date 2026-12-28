@@ -1,14 +1,15 @@
 import { Animated, cleanup, createAnimatedValue, effect, Overlay, signal, View } from "nsh";
 import type { JSX, Signal, StyleProp, TextStyle, ViewStyle } from "nsh";
 import { Button } from "nsh/base";
-import { EASE_IN_OUT } from "../_utils/motion";
+import { EASE_IN_OUT } from "../_constant/motion";
+import { isFunc, isObject } from "../_utils/is";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { appOverlayHooks } from "../app";
 import { useLocale } from "../config-provider";
-import { CheckCircleFilledIcon, CloseCircleFilledIcon, CloseIcon, ExclamationCircleFilledIcon, InfoCircleFilledIcon } from "../_icons";
+import { CheckCircleFilled, CloseCircleFilled, Close, ExclamationCircleFilled, InfoCircleFilled } from "../_icons";
 import type { ArgsProps, NotificationConfig, NotificationInstance, NotificationPlacement, NotificationSemanticClassNames, NotificationSemanticStyles } from "./types";
 
 export type { NotificationPlacement, NotificationIconType, NotificationSemanticClassNames, NotificationSemanticStyles, NotificationClassNamesType, NotificationStylesType, NotificationClosableType, ArgsProps, NotificationConfig, NotificationInstance } from "./types";
@@ -53,10 +54,11 @@ function createNotificationStore(initialConfig: NotificationConfig = {}): Notifi
 const globalStore = createNotificationStore();
 
 function createNotificationController(store: NotificationStore): NotificationInstance {
-  const removeImmediate = (key: string) => {
+  const removeImmediate = (key: string, expectedVersion?: number) => {
     const list = store.items();
     const target = list.find((it) => it._key === key);
     if (!target) return;
+    if (expectedVersion !== undefined && (target._version !== expectedVersion || !target._closing)) return;
     store.items.set(list.filter((it) => it._key !== key));
     target.onClose?.();
   };
@@ -65,8 +67,9 @@ function createNotificationController(store: NotificationStore): NotificationIns
     const list = store.items();
     const target = list.find((it) => it._key === key);
     if (!target || target._closing) return;
+    const version = target._version;
     store.items.set(list.map((it) => (it._key === key ? { ...it, _closing: true } : it)));
-    setTimeout(() => removeImmediate(key), 200);
+    setTimeout(() => removeImmediate(key, version), 200);
   };
 
   const open = (args: ArgsProps) => {
@@ -161,8 +164,13 @@ function NotificationCard(props: {
         return enterAnims.length === 1 ? enterAnims[0] : Animated.parallel(enterAnims);
       })()
     : null;
+  let exitAnim: { stop: () => void } | null = null;
   enterAnim?.start();
-  cleanup(() => enterAnim?.stop());
+  cleanup(() => {
+    enterAnim?.stop();
+    exitAnim?.stop();
+    exitAnim = null;
+  });
 
   let timer: number | undefined;
   let progressRunning: ReturnType<typeof Animated.timing> | undefined;
@@ -220,6 +228,8 @@ function NotificationCard(props: {
     const it = props.item();
     if (it._closing) {
       stopTimer();
+      enterAnim?.stop();
+      exitAnim?.stop();
       const exitX = initOffsetX();
       const exitY = initOffsetY();
       if (token().motion === false) {
@@ -231,7 +241,9 @@ function NotificationCard(props: {
       const exitAnims = [Animated.timing(opacity, { toValue: 0, duration: 200, easing: EASE_IN_OUT })];
       if (exitX !== 0) exitAnims.push(Animated.timing(tx, { toValue: exitX, duration: 200, easing: EASE_IN_OUT }));
       if (exitY !== 0) exitAnims.push(Animated.timing(ty, { toValue: exitY, duration: 200, easing: EASE_IN_OUT }));
-      (exitAnims.length === 1 ? exitAnims[0] : Animated.parallel(exitAnims)).start();
+      const anim = exitAnims.length === 1 ? exitAnims[0] : Animated.parallel(exitAnims);
+      exitAnim = anim;
+      anim.start();
       return;
     }
     if (it._version !== trackedVersion) {
@@ -252,9 +264,9 @@ function NotificationCard(props: {
     const it = props.item();
     const gCfg = props.storeConfig();
     const gClasses = resolveSemantic(it, gCfg.classes).classes;
-    const gStyles = typeof gCfg.styles === "function" ? gCfg.styles({ props: it }) : (gCfg.styles ?? {});
+    const gStyles = isFunc(gCfg.styles) ? gCfg.styles({ props: it }) : (gCfg.styles ?? {});
     const lClasses = resolveSemantic(it, it.classes).classes;
-    const lStyles = typeof it.styles === "function" ? it.styles({ props: it }) : (it.styles ?? {});
+    const lStyles = isFunc(it.styles) ? it.styles({ props: it }) : (it.styles ?? {});
     return {
       classes: { ...gClasses, ...lClasses },
       styles: { ...gStyles, ...lStyles },
@@ -267,7 +279,7 @@ function NotificationCard(props: {
   const isClosable = () => props.item().closable !== false && props.item().closeIcon !== false;
   const closableCfg = () => {
     const c = props.item().closable;
-    return c && typeof c === "object" ? c : undefined;
+    return isObject(c) ? c : undefined;
   };
 
   return (
@@ -305,7 +317,7 @@ function NotificationCard(props: {
           overflow: "hidden",
           opacity,
           transform: [{ translateX: tx }, { translateY: ty }],
-          pointerEvents: "auto",
+          pointerEvents: props.item()._closing ? "none" : "auto",
         },
         sem().styles.wrapper,
         sem().styles.root,
@@ -324,10 +336,10 @@ function NotificationCard(props: {
               (() => {
                 const m = iconMeta();
                 switch (m.name) {
-                  case "check-circle-filled": return <CheckCircleFilledIcon size={24} color={m.color} />;
-                  case "exclamation-circle-filled": return <ExclamationCircleFilledIcon size={24} color={m.color} />;
-                  case "close-circle-filled": return <CloseCircleFilledIcon size={24} color={m.color} />;
-                  default: return <InfoCircleFilledIcon size={24} color={m.color} />;
+                  case "check-circle-filled": return <CheckCircleFilled size={24} color={m.color} />;
+                  case "exclamation-circle-filled": return <ExclamationCircleFilled size={24} color={m.color} />;
+                  case "close-circle-filled": return <CloseCircleFilled size={24} color={m.color} />;
+                  default: return <InfoCircleFilled size={24} color={m.color} />;
                 }
               })()
             )}
@@ -424,7 +436,7 @@ function NotificationCard(props: {
           ) : closableCfg()?.closeIcon !== undefined ? (
             renderNode(closableCfg()?.closeIcon, { color: token().colorIcon, fontSize: token().fontSize })
           ) : (
-            <CloseIcon size={token().fontSizeIcon} color={token().colorIcon} />
+            <Close size={token().fontSizeIcon} color={token().colorIcon} />
           )}
         </Button>
       </If>
@@ -468,15 +480,22 @@ function NotificationCard(props: {
 }
 
 function ScopedNotificationContainer(props: { store: NotificationStore }): JSX.Element {
+  const { token } = useToken();
   const closeByKey = (key: string) => {
     const list = props.store.items();
     const target = list.find((it) => it._key === key);
     if (!target || target._closing) return;
+    const version = target._version;
+    if (token().motion === false) {
+      props.store.items.set(list.filter((it) => it._key !== key));
+      target.onClose?.();
+      return;
+    }
     props.store.items.set(list.map((it) => (it._key === key ? { ...it, _closing: true } : it)));
     setTimeout(() => {
       const cur = props.store.items();
       const found = cur.find((it) => it._key === key);
-      if (!found) return;
+      if (!found || found._version !== version || !found._closing) return;
       props.store.items.set(cur.filter((it) => it._key !== key));
       found.onClose?.();
     }, 200);
@@ -519,7 +538,7 @@ function ScopedNotificationContainer(props: { store: NotificationStore }): JSX.E
           left: 0,
           right: 0,
           bottom: 0,
-          zIndex: 2050,
+          zIndex: token().zIndexPopupBase + 1050,
           pointerEvents: "box-none",
         }}
       >

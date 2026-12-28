@@ -1,8 +1,8 @@
 import { Animated, cleanup, createAnimatedValue, effect, View } from "nsh";
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { useToken } from "../../theme";
-import { EASE_OUT_BACK } from "../_utils/motion";
-import { CheckCircleFilledIcon, CloseCircleFilledIcon, ExclamationCircleFilledIcon, LoadingIcon } from "../_icons";
+import { EASE_OUT_BACK } from "../_constant/motion";
+import { CheckCircleFilled, CloseCircleFilled, ExclamationCircleFilled, Loading } from "../_icons";
 import type { ValidateStatus } from "./context";
 
 export interface FormFeedbackIconProps {
@@ -58,10 +58,10 @@ export function FormFeedbackIcon(props: FormFeedbackIconProps): JSX.Element {
 
   const icon = () => {
     const st = props.status;
-    if (st === "success") return <CheckCircleFilledIcon size={sz()} color={token().colorSuccess} />;
-    if (st === "error") return <CloseCircleFilledIcon size={sz()} color={token().colorError} />;
-    if (st === "warning") return <ExclamationCircleFilledIcon size={sz()} color={token().colorWarning} />;
-    if (st === "validating") return <LoadingIcon size={sz()} color={token().colorPrimary} spin />;
+    if (st === "success") return <CheckCircleFilled size={sz()} color={token().colorSuccess} />;
+    if (st === "error") return <CloseCircleFilled size={sz()} color={token().colorError} />;
+    if (st === "warning") return <ExclamationCircleFilled size={sz()} color={token().colorWarning} />;
+    if (st === "validating") return <Loading size={sz()} color={token().colorPrimary} spin />;
     return null;
   };
 

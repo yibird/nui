@@ -96,7 +96,9 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
 
   const syncFromColor = (c: AggregationColor) => {
     const hsb = c.toHsb();
-    hue.set(hsb.h);
+    if (hsb.s > 0 && hsb.b > 0) {
+      hue.set(hsb.h);
+    }
     sat.set(hsb.s);
     bri.set(hsb.b);
     alpha.set(hsb.a);
@@ -393,6 +395,7 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
                   onPress={() => {
                     const cleared = activeColor().setAlpha(0);
                     alpha.set(0);
+                    activeMode.set("single");
                     emitColor(cleared, true);
                     props.onClear?.();
                   }}

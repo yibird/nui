@@ -8,7 +8,7 @@ import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { useLocale } from "../config-provider";
-import { InboxIcon, LeftIcon, LoadingIcon, RightIcon } from "../_icons";
+import { Inbox, Left, Loading, Right } from "../_icons";
 import type { ListyRef, ListyGroup, ListyProps } from "./types";
 
 export type { ScrollAlign, ListySemanticName, ListyKeyScrollToConfig, ListyGroupScrollToConfig, ListyPositionScrollToConfig, ListyScrollToConfig, ListyRef, ListyGroup, ListyGridConfig, ListyPaginationConfig, ListyProps } from "./types";
@@ -230,7 +230,7 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
         sem().styles.empty,
       )}
     >
-      <InboxIcon size={28} color={token().colorTextQuaternary} />
+      <Inbox size={28} color={token().colorTextQuaternary} />
       {() =>
         renderNode(props.emptyText ?? locale().Table.emptyText, {
           fontSize: token().fontSize,
@@ -384,7 +384,7 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
             cursor: currentPage() <= 1 ? "not-allowed" : "pointer",
           }}
         >
-          <LeftIcon size={12} color={token().colorText} />
+          <Left size={12} color={token().colorText} />
         </Button>
         <Text
           style={{
@@ -410,7 +410,7 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
             cursor: currentPage() >= totalPages() ? "not-allowed" : "pointer",
           }}
         >
-          <RightIcon size={12} color={token().colorText} />
+          <Right size={12} color={token().colorText} />
         </Button>
       </View>
     </If>
@@ -517,7 +517,7 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
             zIndex: 4,
           }}
         >
-          <LoadingIcon size={24} color={token().colorPrimary} spin />
+          <Loading size={24} color={token().colorPrimary} spin />
         </View>
       </If>
     </View>

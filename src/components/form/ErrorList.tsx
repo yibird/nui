@@ -1,6 +1,6 @@
 import { Animated, cleanup, createAnimatedValue, View } from "nsh";
 import type { JSX, StyleProp, ViewStyle } from "nsh";
-import { EASE_IN_OUT } from "../_utils/motion";
+import { EASE_IN_OUT } from "../_constant/motion";
 import { renderNode } from "../_utils/render";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";

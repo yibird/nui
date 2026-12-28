@@ -6,7 +6,7 @@ import { isEmptyNode, renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
-import { CloseIcon, FileTextIcon, VerticalAlignTopIcon } from "../_icons";
+import { Close, FileText, VerticalAlignTop } from "../_icons";
 import type { FloatButtonShape, FloatButtonGroupTrigger, FloatButtonPlacement, FloatButtonBadgeProps, FloatButtonGroupContextValue, FloatButtonProps, FloatButtonGroupProps, BackTopProps } from "./types";
 
 export type { FloatButtonType, FloatButtonShape, FloatButtonGroupTrigger, FloatButtonPlacement, FloatButtonSemanticName, FloatButtonGroupSemanticName, FloatButtonBadgeProps, FloatButtonGroupContextValue, FloatButtonProps, FloatButtonGroupProps, BackTopProps } from "./types";
@@ -90,11 +90,11 @@ function FloatButtonComponent(props: FloatButtonProps): JSX.Element {
 
   const handlePress = (e: PressEvent) => {
     if (isDisabled()) return;
+    props.onClick?.(e);
+    props.onPress?.(e);
     if (props.href) {
       openUrl(props.href).catch(() => {});
     }
-    props.onClick?.(e);
-    props.onPress?.(e);
   };
 
   const inGroup = Boolean(groupCtx?.inGroup);
@@ -166,7 +166,7 @@ function FloatButtonComponent(props: FloatButtonProps): JSX.Element {
         >
           {!isEmptyNode(props.icon)
             ? renderNode(props.icon, { fontSize: 18, color: fg() })
-            : <FileTextIcon size={18} color={fg()} />}
+            : <FileText size={18} color={fg()} />}
         </View>
       </If>
       <If when={hasLabel()}>
@@ -315,8 +315,8 @@ export function FloatButtonGroup(props: FloatButtonGroupProps): JSX.Element {
                 style={sem().styles.trigger as StyleProp<ViewStyle>}
                 icon={
                   open()
-                    ? (props.closeIcon ?? <CloseIcon size={18} color={props.type === "primary" ? token().colorTextLightSolid : token().colorText} />)
-                    : (props.icon ?? <FileTextIcon size={18} color={props.type === "primary" ? token().colorTextLightSolid : token().colorText} />)
+                    ? (props.closeIcon ?? <Close size={18} color={props.type === "primary" ? token().colorTextLightSolid : token().colorText} />)
+                    : (props.icon ?? <FileText size={18} color={props.type === "primary" ? token().colorTextLightSolid : token().colorText} />)
                 }
                 onClick={(e) => {
                   if (triggerMode() === "click") {
@@ -367,7 +367,7 @@ export function BackTop(props: BackTopProps): JSX.Element {
         testID={props.testID}
         icon={
           props.icon ?? (
-            <VerticalAlignTopIcon size={18} color={props.type === "primary" ? token().colorTextLightSolid : token().colorText} />
+            <VerticalAlignTop size={18} color={props.type === "primary" ? token().colorTextLightSolid : token().colorText} />
           )
         }
         onClick={handlePress}

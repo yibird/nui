@@ -8,7 +8,7 @@ import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { normalizeSize, useConfig, type VariantType } from "../config-provider";
 import { useFormItemInputContext } from "../form/context";
-import { CloseCircleFilledIcon, EyeIcon, EyeInvisibleIcon, LoadingIcon, SearchIcon } from "../_icons";
+import { CloseCircleFilled, Eye, EyeInvisible, Loading, Search } from "../_icons";
 import { getCompactRadiusStyle, SpaceCompactContext, useCompactItem, type SpaceCompactPosition } from "../space/context";
 import { useToken } from "../../theme";
 import type { InputStatus, InputChangeEvent, InputCountConfig, InputProps, TextAreaProps, InputPasswordProps, InputSearchProps, InputOTPProps, InputGroupProps } from "./types";
@@ -320,7 +320,7 @@ function InputComponent(props: InputProps): JSX.Element {
         >
           {typeof props.allowClear === "object" && props.allowClear?.clearIcon !== undefined
             ? renderNode(props.allowClear.clearIcon, { fontSize: 12, color: token().colorTextQuaternary })
-            : <CloseCircleFilledIcon size={12} color={token().colorTextQuaternary} />}
+            : <CloseCircleFilled size={12} color={token().colorTextQuaternary} />}
         </View>
       </If>
 
@@ -540,7 +540,7 @@ export function TextArea(props: TextAreaProps): JSX.Element {
           >
             {typeof props.allowClear === "object" && props.allowClear?.clearIcon !== undefined
               ? renderNode(props.allowClear.clearIcon, { fontSize: 12, color: token().colorTextQuaternary })
-              : <CloseCircleFilledIcon size={12} color={token().colorTextQuaternary} />}
+              : <CloseCircleFilled size={12} color={token().colorTextQuaternary} />}
           </View>
         </If>
         <If when={formCtx.hasFeedback() && formCtx.status() !== "" && Boolean(formCtx.feedbackIcon)}>
@@ -619,8 +619,8 @@ export function InputPassword(props: InputPasswordProps): JSX.Element {
     const icon = props.iconRender
       ? props.iconRender({ visible: innerVisible() })
       : innerVisible()
-        ? <EyeIcon size={14} color={token().colorIcon} />
-        : <EyeInvisibleIcon size={14} color={token().colorIcon} />;
+        ? <Eye size={14} color={token().colorIcon} />
+        : <EyeInvisible size={14} color={token().colorIcon} />;
     return (
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
         {props.suffix !== undefined ? renderNode(props.suffix) : null}
@@ -786,12 +786,12 @@ export function InputSearch(props: InputSearchProps): JSX.Element {
   const buttonContent = (): JSX.Element => {
     const t = token();
     if (props.loading) {
-      return <LoadingIcon spin size={14} color={t.colorTextLightSolid} />;
+      return <Loading spin size={14} color={t.colorTextLightSolid} />;
     }
     if (props.enterButton === true) {
       return props.searchIcon
         ? renderNode(props.searchIcon, { color: t.colorTextLightSolid, fontSize: metrics().fontSize })
-        : <SearchIcon size={14} color={t.colorTextLightSolid} />;
+        : <Search size={14} color={t.colorTextLightSolid} />;
     }
     return renderNode(props.enterButton, {
       color: t.colorTextLightSolid,
@@ -812,10 +812,10 @@ export function InputSearch(props: InputSearchProps): JSX.Element {
           style={{ cursor: effectiveDisabled() ? "not-allowed" : "pointer", alignItems: "center", justifyContent: "center" }}
         >
           {props.loading
-            ? <LoadingIcon spin size={14} color={token().colorPrimary} />
+            ? <Loading spin size={14} color={token().colorPrimary} />
             : props.searchIcon
               ? renderNode(props.searchIcon, { color: token().colorIcon })
-              : <SearchIcon size={14} color={token().colorIcon} />}
+              : <Search size={14} color={token().colorIcon} />}
         </View>
       </View>
     );
@@ -953,27 +953,54 @@ export function InputOTP(props: InputOTPProps): JSX.Element {
   const cellWidth = () => (effectiveSize() === "small" ? 28 : effectiveSize() === "large" ? 44 : 36);
   const indices = () => Array.from({ length: len() }, (_, i) => i);
 
+  const slotState = signal<string[]>(Array.from({ length: len() }, (_, i) => val()[i] ?? ""));
+  let lastEmittedOtp = val();
+
   const cellsArray = (): string[] => {
     const raw = val();
-    return Array.from({ length: len() }, (_, i) => raw[i] ?? "");
+    if (raw !== lastEmittedOtp) {
+      lastEmittedOtp = raw;
+      slotState.set(Array.from({ length: len() }, (_, i) => raw[i] ?? ""));
+    }
+    const cur = slotState();
+    return cur.length === len() ? cur : Array.from({ length: len() }, (_, i) => cur[i] ?? "");
   };
 
   const commitCells = (nextCells: string[]) => {
     const trimmed = nextCells.slice(0, len()).map((c) => (props.formatter ? props.formatter(c) : c));
+    slotState.set(trimmed);
+    const joined = trimmed.join("");
+    lastEmittedOtp = joined;
     props.onInput?.(trimmed);
-    setVal(trimmed.join(""));
+    setVal(joined);
   };
 
   const handleCellChange = (idx: number, raw: string) => {
     if (effectiveDisabled()) return;
-    const formatted = props.formatter ? props.formatter(raw) : raw;
-    const next = cellsArray();
+    const next = cellsArray().slice();
+    const prevCh = next[idx] ?? "";
+    let inputStr = raw;
+    if (typeof props.mask === "string" && props.mask.length > 0 && prevCh) {
+      if (inputStr.startsWith(props.mask) && inputStr.length === props.mask.length + 1) {
+        inputStr = inputStr.slice(props.mask.length);
+      } else if (inputStr.endsWith(props.mask) && inputStr.length === props.mask.length + 1) {
+        inputStr = inputStr.slice(0, inputStr.length - props.mask.length);
+      }
+    }
+    const formatted = props.formatter ? props.formatter(inputStr) : inputStr;
     if (!formatted) {
       next[idx] = "";
       commitCells(next);
       return;
     }
     const chars = Array.from(formatted);
+    if (chars.length === 2 && prevCh) {
+      const replacement = chars[0] === prevCh ? chars[1]! : chars[1] === prevCh ? chars[0]! : chars[1]!;
+      next[idx] = replacement;
+      commitCells(next);
+      if (idx + 1 < len()) refs[idx + 1]?.focus();
+      return;
+    }
     if (chars.length > 1) {
       // Distribute paste across cells starting at idx
       for (let i = 0; i < chars.length && idx + i < len(); i += 1) {

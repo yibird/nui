@@ -3,7 +3,7 @@ import type { JSX, TextStyle, ViewStyle } from "nsh";
 import { computeFixedVirtualRange } from "../_components";
 import { renderNode } from "../_utils/render";
 import { cx, mergeStyles } from "../_utils/style";
-import { MinusIcon, PlusIcon } from "../_icons";
+import { Minus, Plus } from "../_icons";
 import { useConfig } from "../config-provider";
 import { Empty } from "../empty";
 import { Tooltip } from "../tooltip";
@@ -109,7 +109,7 @@ export function TableBody<RecordType extends Record<string, unknown>>(
           transitionDuration: 300,
         }}
       >
-        {isExpanded ? <MinusIcon size={10} color={token().colorTextSecondary} /> : <PlusIcon size={10} color={token().colorTextSecondary} />}
+        {isExpanded ? <Minus size={10} color={token().colorTextSecondary} /> : <Plus size={10} color={token().colorTextSecondary} />}
       </View>
     );
   };

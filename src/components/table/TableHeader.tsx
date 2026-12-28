@@ -3,7 +3,7 @@ import type { JSX, TextStyle, ViewRef, ViewStyle } from "nsh";
 import { PopupOverlay } from "../_internal";
 import { renderNode } from "../_utils/render";
 import { cx, mergeStyles } from "../_utils/style";
-import { CaretDownIcon, CaretUpIcon, DownIcon, MinusIcon, PlusIcon } from "../_icons";
+import { CaretDown, CaretUp, Down, Minus, Plus } from "../_icons";
 import { Tooltip, type TooltipProps } from "../tooltip";
 import { useToken } from "../../theme";
 import type { Locale } from "../../locale";
@@ -151,9 +151,12 @@ export function TableHeader<RecordType extends Record<string, unknown>>(
                         key: "invert",
                         text: props.tableLocale().selectInvert,
                         onSelect: () => {
-                          const curSet = new Set(props.selectedRowKeys());
+                          const curPageSet = new Set(props.selectableCurrentKeys());
+                          const curSelected = props.selectedRowKeys();
+                          const curSet = new Set(curSelected);
+                          const otherPages = curSelected.filter((k) => !curPageSet.has(k));
                           const inv = props.selectableCurrentKeys().filter((k) => !curSet.has(k));
-                          props.onUpdateSelection(inv, "invert");
+                          props.onUpdateSelection([...otherPages, ...inv], "invert");
                         },
                       };
                     }
@@ -235,8 +238,8 @@ export function TableHeader<RecordType extends Record<string, unknown>>(
                               flexShrink: 0,
                             }}
                           >
-                                <CaretUpIcon size={12} color={curOrder() === "ascend" ? token().colorPrimary : tt().headerIconColor} />
-                                <CaretDownIcon size={12} color={curOrder() === "descend" ? token().colorPrimary : tt().headerIconColor} style={{ marginTop: -3.6 }} />
+                                <CaretUp size={12} color={curOrder() === "ascend" ? token().colorPrimary : tt().headerIconColor} />
+                                <CaretDown size={12} color={curOrder() === "descend" ? token().colorPrimary : tt().headerIconColor} style={{ marginTop: -3.6 }} />
                           </View>
                         }
                       >
@@ -344,7 +347,7 @@ export function TableHeader<RecordType extends Record<string, unknown>>(
                                   onPress={() => props.setSelectionMenuOpen(!props.selectionMenuOpen())}
                                   style={{ padding: 2, cursor: "pointer" }}
                                 >
-                                  <DownIcon size={10} color={tt().headerIconColor} />
+                                  <Down size={10} color={tt().headerIconColor} />
                                 </View>
                                 <PopupOverlay
                                   open={props.selectionMenuOpen()}
@@ -423,7 +426,7 @@ export function TableHeader<RecordType extends Record<string, unknown>>(
                                 cursor: "pointer",
                               }}
                             >
-                              {allExpanded() ? <MinusIcon size={10} color={token().colorTextSecondary} /> : <PlusIcon size={10} color={token().colorTextSecondary} />}
+                              {allExpanded() ? <Minus size={10} color={token().colorTextSecondary} /> : <Plus size={10} color={token().colorTextSecondary} />}
                             </View>
                           </If>
                         }
@@ -495,6 +498,7 @@ export function TableHeader<RecordType extends Record<string, unknown>>(
         borderColor: tt().borderColor,
         borderTopLeftRadius: tProps.title ? 0 : tt().headerBorderRadius,
         borderTopRightRadius: tProps.title ? 0 : tt().headerBorderRadius,
+        overflow: "hidden",
         position: props.stickyCfg() ? "sticky" : "relative",
         top: props.stickyCfg() ? (props.stickyCfg()!.offsetHeader ?? 0) : undefined,
         zIndex: props.stickyCfg() ? 6 : undefined,

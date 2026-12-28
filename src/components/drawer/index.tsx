@@ -1,14 +1,15 @@
-import { Animated, cleanup, computed, context, createAnimatedValue, effect, Overlay, PanResponder, Scroll, signal, View } from "nsh";
+import { Animated, cleanup, computed, context, createAnimatedValue, effect, Overlay, PanResponder, Scroll, signal, View, windowSize } from "nsh";
 import type { JSX, StyleProp, TextStyle, ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import { useThrottle } from "../_hooks";
-import { EASE_DRAWER_LEAVE, EASE_OUT_QUINT } from "../_utils/motion";
+import { EASE_DRAWER_LEAVE, EASE_OUT_QUINT } from "../_constant/motion";
+import { isFunc, isNumber, isObject, isString } from "../_utils/is";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { clamp, cx, mergeStyles, parseSize, toNumber } from "../_utils/style";
 import { useToken } from "../../theme";
 import { useConfig, useLocale } from "../config-provider";
-import { CloseIcon } from "../_icons";
+import { Close } from "../_icons";
 import type { DrawerPlacement, DrawerSemanticClassNames, DrawerSemanticStyles, DrawerProps, DrawerPurePanelProps } from "./types";
 
 export type { DrawerPlacement, DrawerSizeType, PushState, DrawerResizableConfig, DrawerSemanticClassNames, DrawerSemanticStyles, DrawerClassNamesType, DrawerStylesType, DrawerClosableType, DrawerMaskType, DrawerProps, DrawerPurePanelProps } from "./types";
@@ -55,7 +56,7 @@ export function PurePanel(props: DrawerPurePanelProps): JSX.Element {
   const isClosable = () => resolvedClosable() !== false && props.closeIcon !== false;
   const closableCfg = () => {
     const c = resolvedClosable();
-    return c && typeof c === "object" ? c : undefined;
+    return isObject(c) ? c : undefined;
   };
   const closePlacement = () => closableCfg()?.placement ?? "start";
   const hasHeader = () =>
@@ -91,7 +92,7 @@ export function PurePanel(props: DrawerPurePanelProps): JSX.Element {
       ) : closableCfg()?.closeIcon !== undefined ? (
         renderNode(closableCfg()?.closeIcon, { color: token().colorIcon, fontSize: token().fontSizeLG })
       ) : (
-        <CloseIcon size={token().fontSizeIcon + 2} color={token().colorIcon} />
+        <Close size={token().fontSizeIcon + 2} color={token().colorIcon} />
       )}
     </Button>
   );
@@ -193,12 +194,12 @@ export function PurePanel(props: DrawerPurePanelProps): JSX.Element {
   );
 }
 
-export function Drawer(props: DrawerProps): JSX.Element {
+function DrawerComponent(props: DrawerProps): JSX.Element {
   const { token } = useToken();
   const parentDrawer = DrawerContext();
   const sem = computed((): { classes: DrawerSemanticClassNames; styles: DrawerSemanticStyles } => ({
     classes: resolveSemantic(props, props.classes).classes,
-    styles: typeof props.styles === "function" ? props.styles({ props }) : (props.styles ?? {}),
+    styles: isFunc(props.styles) ? props.styles({ props }) : (props.styles ?? {}),
   }));
 
   const placement = (): DrawerPlacement => props.placement ?? "right";
@@ -218,8 +219,8 @@ export function Drawer(props: DrawerProps): JSX.Element {
   const baseSize = (): number | `${number}%` => {
     const explicit = isHorizontal() ? props.width : props.height;
     if (explicit !== undefined) return parseSize(explicit, 378) ?? 378;
-    if (typeof props.size === "number") return props.size;
-    if (typeof props.size === "string") {
+    if (isNumber(props.size)) return props.size;
+    if (isString(props.size)) {
       if (props.size === "large") return 736;
       if (props.size === "default") return 378;
       return parseSize(props.size, 378) ?? 378;
@@ -231,17 +232,46 @@ export function Drawer(props: DrawerProps): JSX.Element {
 
   const numericPanelSize = () => {
     const s = panelSize();
-    return typeof s === "number" ? s : toNumber(s, 378);
+    if (isNumber(s)) return s;
+    const trimmed = s.trim();
+    if (trimmed.endsWith("%")) {
+      const ws = windowSize();
+      const axis = isHorizontal() ? (ws.width || 1024) : (ws.height || 768);
+      const pct = parseFloat(trimmed);
+      if (Number.isFinite(pct)) return Math.round((pct / 100) * axis);
+    }
+    return toNumber(s, 378);
   };
 
   const pushDistance = () => {
     if (props.push === false) return 0;
-    if (props.push && typeof props.push === "object") return toNumber(props.push.distance, 180);
+    if (isObject(props.push)) return toNumber(props.push.distance, 180);
     return 180;
   };
 
   let activePushAnim: { stop: () => void } | null = null;
   let activeDrawerAnim: { stop: () => void } | null = null;
+  let pushedParent = false;
+
+  const pushParentOnce = () => {
+    if (!pushedParent && parentDrawer) {
+      pushedParent = true;
+      parentDrawer.push();
+    }
+  };
+
+  const pullParentOnce = () => {
+    if (pushedParent && parentDrawer) {
+      pushedParent = false;
+      parentDrawer.pull();
+    }
+  };
+
+  effect(() => {
+    void placement();
+    void (isHorizontal() ? props.width : props.height);
+    resizedSize.set(undefined);
+  });
 
   cleanup(() => {
     animGen += 1;
@@ -249,12 +279,17 @@ export function Drawer(props: DrawerProps): JSX.Element {
     activePushAnim = null;
     activeDrawerAnim?.stop();
     activeDrawerAnim = null;
+    pullParentOnce();
   });
 
   const childCtx: DrawerContextValue = {
     push() {
       pushed.set(true);
       activePushAnim?.stop();
+      if (token().motion === false) {
+        pushShift.set(pushDistance());
+        return;
+      }
       const anim = Animated.timing(pushShift, {
         toValue: pushDistance(),
         duration: 280,
@@ -266,6 +301,10 @@ export function Drawer(props: DrawerProps): JSX.Element {
     pull() {
       pushed.set(false);
       activePushAnim?.stop();
+      if (token().motion === false) {
+        pushShift.set(0);
+        return;
+      }
       const anim = Animated.timing(pushShift, {
         toValue: 0,
         duration: 240,
@@ -287,7 +326,7 @@ export function Drawer(props: DrawerProps): JSX.Element {
         maskOpacity.set(1);
         slideOffset.set(0);
         if (!mounted()) mounted.set(true);
-        parentDrawer?.push();
+        pushParentOnce();
         activeDrawerAnim = null;
         props.afterOpenChange?.(true);
         return;
@@ -297,7 +336,7 @@ export function Drawer(props: DrawerProps): JSX.Element {
         slideOffset.set(1);
         mounted.set(true);
       }
-      parentDrawer?.push();
+      pushParentOnce();
       const anim = Animated.parallel([
         Animated.timing(maskOpacity, {
           toValue: 1,
@@ -318,7 +357,7 @@ export function Drawer(props: DrawerProps): JSX.Element {
         }
       });
     } else if (mounted()) {
-      parentDrawer?.pull();
+      pullParentOnce();
       if (!useMotion) {
         maskOpacity.set(0);
         slideOffset.set(1);
@@ -352,18 +391,18 @@ export function Drawer(props: DrawerProps): JSX.Element {
 
   const maskEnabled = () => {
     if (props.mask === false) return false;
-    if (props.mask && typeof props.mask === "object") return props.mask.enabled !== false;
+    if (isObject(props.mask)) return props.mask.enabled !== false;
     return true;
   };
 
   const maskClosable = () => {
-    if (props.mask && typeof props.mask === "object" && props.mask.closable !== undefined) {
+    if (isObject(props.mask) && props.mask.closable !== undefined) {
       return props.mask.closable;
     }
     return props.maskClosable !== false;
   };
 
-  const resizableCfg = () => (props.resizable && typeof props.resizable === "object" ? props.resizable : undefined);
+  const resizableCfg = () => (isObject(props.resizable) ? props.resizable : undefined);
 
   let dragStartSize = 378;
 
@@ -513,6 +552,7 @@ export function Drawer(props: DrawerProps): JSX.Element {
             right: 0,
             bottom: 0,
             zIndex: props.zIndex ?? token().zIndexPopupBase,
+            pointerEvents: props.open ? undefined : "none",
           }}
           onCancel={() => {
             if (props.open && props.keyboard !== false) props.onClose?.();
@@ -540,7 +580,7 @@ export function Drawer(props: DrawerProps): JSX.Element {
               <View
                 class={sem().classes.mask}
                 onPress={() => {
-                  if (maskClosable()) props.onClose?.();
+                  if (props.open && maskClosable()) props.onClose?.();
                 }}
                 style={mergeStyles(
                   {
@@ -565,6 +605,7 @@ export function Drawer(props: DrawerProps): JSX.Element {
                 panelPositionStyle(),
                 {
                   transform: transformStyle(),
+                  pointerEvents: props.open ? "auto" : "none",
                 },
                 props.contentWrapperStyle,
                 props.drawerStyle,
@@ -604,8 +645,8 @@ export function Drawer(props: DrawerProps): JSX.Element {
   );
 }
 
-export const DrawerWithSub = Object.assign(Drawer, {
+export const DrawerWithSub = Object.assign(DrawerComponent, {
   PurePanel,
 });
 
-export { DrawerWithSub as default };
+export { DrawerWithSub as Drawer, DrawerWithSub as default };

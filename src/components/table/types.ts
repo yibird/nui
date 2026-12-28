@@ -160,6 +160,9 @@ export interface TableRowSelection<T = Record<string, unknown>> {
     info: { type: "all" | "none" | "invert" | "single" | "multiple" },
   ) => void;
   onSelect?: (record: T, selected: boolean, selectedRows: T[], nativeEvent?: unknown) => void;
+  onSelectAll?: (selected: boolean, selectedRows: T[], changeRows: T[]) => void;
+  onSelectInvert?: (selectedRowKeys: Key[]) => void;
+  onSelectNone?: () => void;
   getCheckboxProps?: (record: T) => { disabled?: boolean; name?: string };
   getTitleCheckboxProps?: () => { disabled?: boolean; name?: string };
   hideSelectAll?: boolean;

@@ -4,7 +4,7 @@ import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
-import { CheckIcon, CloseIcon, RightIcon } from "../_icons";
+import { Check, Close, Right } from "../_icons";
 import type { StepStatus, StepsDirection, StepsVariant, StepItem, ProgressDotRender, StepsProps } from "./types";
 
 export type { StepStatus, StepsType, StepsDirection, StepsVariant, StepsSemanticClassNames, StepsSemanticStyles, StepsClassNamesType, StepsStylesType, StepItem, ProgressDotRender, IconRenderType, StepsEmits, StepsEmitsProps, BaseStepsProps, StepsProps } from "./types";
@@ -248,9 +248,9 @@ export function Steps(props: StepsProps): JSX.Element {
 
       const contentNode =
         st === "finish"
-          ? (fg: string) => <CheckIcon size={sm ? 12 : 14} color={fg} strokeWidth={2.2} />
+          ? (fg: string) => <Check size={sm ? 12 : 14} color={fg} strokeWidth={2.2} />
           : st === "error"
-            ? (fg: string) => <CloseIcon size={sm ? 12 : 14} color={fg} strokeWidth={2.2} />
+            ? (fg: string) => <Close size={sm ? 12 : 14} color={fg} strokeWidth={2.2} />
             : (fg: string) => (
                 <Text style={{ color: fg, fontSize: sm ? 12 : 14, fontWeight: 400 }}>
                   {label}
@@ -327,7 +327,7 @@ export function Steps(props: StepsProps): JSX.Element {
 
     const showRing = () =>
       props.percent !== undefined &&
-      (status() === "process" || originalIndex() === current()) &&
+      status() === "process" &&
       item().icon === undefined;
 
     const oriNode = (
@@ -392,7 +392,7 @@ export function Steps(props: StepsProps): JSX.Element {
     const railColor = (st: StepStatus = status()) => {
       const tk = t();
       if (st === "error") return tk.colorError;
-      if (st === "process" || st === "finish") return tk.colorPrimary;
+      if (st === "finish") return tk.colorPrimary;
       return tk.colorTextQuaternary;
     };
 
@@ -596,7 +596,7 @@ export function Steps(props: StepsProps): JSX.Element {
           </View>
           <If when={!isLast()}>
             <View style={{ marginLeft: "auto" }}>
-              <RightIcon size={12} color={t().colorTextQuaternary} />
+              <Right size={12} color={t().colorTextQuaternary} />
             </View>
           </If>
         </View>

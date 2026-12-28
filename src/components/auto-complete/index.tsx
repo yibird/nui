@@ -8,7 +8,7 @@ import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { normalizeSize, useConfig, type VariantType } from "../config-provider";
 import { useFormItemInputContext } from "../form/context";
-import { CloseCircleFilledIcon } from "../_icons";
+import { CloseCircleFilled } from "../_icons";
 import { useToken } from "../../theme";
 import type { AutoCompleteOptionItem, AutoCompleteProps, AutoCompleteOptionProps } from "./types";
 
@@ -130,17 +130,19 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
   const handleKeyPress = (e: { key: string }) => {
     const list = filteredOptions();
     if (!list.length) return;
-    if (e.key === "ArrowDown") {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (!open()) setOpen(true);
-      const next = (activeIdx() + 1) % list.length;
-      activeIdx.set(next);
-      if (props.backfill && list[next]) backfillPreview.set(list[next]!.value);
-    } else if (e.key === "ArrowUp") {
-      if (!open()) setOpen(true);
-      const next = activeIdx() <= 0 ? list.length - 1 : activeIdx() - 1;
-      activeIdx.set(next);
-      if (props.backfill && list[next]) backfillPreview.set(list[next]!.value);
-    } else if (e.key === "Enter" && open() && activeIdx() >= 0 && list[activeIdx()]) {
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      let next = activeIdx();
+      for (let i = 0; i < list.length; i += 1) {
+        next = next < 0 ? (step === 1 ? 0 : list.length - 1) : (next + step + list.length) % list.length;
+        if (!list[next]?.disabled) {
+          activeIdx.set(next);
+          if (props.backfill && list[next]) backfillPreview.set(list[next]!.value);
+          break;
+        }
+      }
+    } else if (e.key === "Enter" && open() && activeIdx() >= 0 && list[activeIdx()] && !list[activeIdx()]!.disabled) {
       selectOption(list[activeIdx()]!);
     }
   };
@@ -245,12 +247,14 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
           }}
           onKeyPress={handleKeyPress}
           onFocus={() => {
+            if (isDisabled() || isReadonly()) return;
             focused.set(true);
             setOpen(true);
             props.onFocus?.();
           }}
           onBlur={() => {
             focused.set(false);
+            setOpen(false);
             props.onBlur?.();
             formCtx.onFieldBlur?.();
           }}
@@ -279,6 +283,7 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
             accessibilityLabel="Clear"
             onPress={() => {
               backfillPreview.set(null);
+              activeIdx.set(-1);
               setVal("");
               props.onChange?.("");
               props.onSearch?.("");
@@ -289,7 +294,7 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
           >
             {typeof props.allowClear === "object" && props.allowClear?.clearIcon !== undefined
               ? renderNode(props.allowClear.clearIcon, { fontSize: 12, color: token().colorTextQuaternary })
-              : <CloseCircleFilledIcon size={12} color={token().colorTextQuaternary} />}
+              : <CloseCircleFilled size={12} color={token().colorTextQuaternary} />}
           </View>
         </If>
       </View>

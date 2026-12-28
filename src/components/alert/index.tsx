@@ -1,12 +1,12 @@
 import { cleanup, computed, signal, View } from "nsh";
-import type { JSX, StyleProp, TextStyle } from "nsh";
+import type { AccessibilityRole, JSX, StyleProp, TextStyle } from "nsh";
 import { Button } from "nsh/base";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { useLocale } from "../config-provider";
-import { CheckCircleFilledIcon, CloseCircleFilledIcon, CloseIcon, ExclamationCircleFilledIcon, IconColorContext, InfoCircleFilledIcon } from "../_icons";
+import { CheckCircleFilled, CloseCircleFilled, Close, ExclamationCircleFilled, IconColorContext, InfoCircleFilled } from "../_icons";
 import type { AlertType, AlertVariant, AlertSemanticClassNames, AlertSemanticStyles, AlertProps } from "./types";
 
 export type { AlertType, AlertVariant, AlertSemanticClassNames, AlertSemanticStyles, AlertClassNamesType, AlertStylesType, AlertClosableType, AlertProps } from "./types";
@@ -43,15 +43,15 @@ export function Alert(props: AlertProps): JSX.Element {
 
   const resolvedVariant = (): AlertVariant => props.variant ?? "outlined";
 
-  const hasTitle = () => props.title !== undefined || props.message !== undefined;
+  const isNotEmpty = (v: unknown) => v !== undefined && v !== null && v !== false && v !== "";
+  const hasTitle = () => isNotEmpty(props.title) || isNotEmpty(props.message);
   const titleNode = () => (props.title !== undefined ? props.title : props.message);
-  const hasDescription = () =>
-    props.description !== undefined && props.description !== null && props.description !== false && props.description !== "";
+  const hasDescription = () => isNotEmpty(props.description);
 
   const isClosable = () => {
     if (props.closable === true) return true;
     if (props.closable && typeof props.closable === "object") return true;
-    if (props.closeIcon !== undefined && props.closeIcon !== false && props.closable !== false) return true;
+    if (props.closeIcon !== undefined && props.closeIcon !== null && props.closeIcon !== false && props.closable !== false) return true;
     return false;
   };
 
@@ -117,7 +117,7 @@ export function Alert(props: AlertProps): JSX.Element {
     if (props.closeIcon !== undefined) return props.closeIcon;
     if (closableConfig()?.closeIcon !== undefined) return closableConfig()?.closeIcon;
     return (
-      <CloseIcon
+      <Close
         size={token().fontSizeIcon}
         color={
           closableConfig()?.disabled
@@ -134,7 +134,7 @@ export function Alert(props: AlertProps): JSX.Element {
     <If when={!closed()}>
       <View
         testID={props.id}
-        role="alert"
+        role={(props.role ?? "alert") as AccessibilityRole}
         class={cx(
           props.class,
           props.rootClass,
@@ -160,7 +160,8 @@ export function Alert(props: AlertProps): JSX.Element {
             gap: hasDescription() ? token().marginSM : token().marginXS,
             overflow: "hidden",
             opacity: closing() ? 0 : 1,
-            maxHeight: closing() ? 0 : (measuredH() > 0 ? measuredH() : undefined),
+            maxHeight: closing() ? 0 : undefined,
+            pointerEvents: closing() ? "none" : "auto",
             transitionProperty: "all",
             transitionDuration: 300,
             transitionTimingFunction: "cubic-bezier(0.78, 0.14, 0.15, 0.86)",
@@ -190,10 +191,10 @@ export function Alert(props: AlertProps): JSX.Element {
                   const sz = hasDescription() ? 24 : token().fontSize;
                   const col = palette().icon;
                   switch (palette().iconName) {
-                    case "check-circle-filled": return <CheckCircleFilledIcon size={sz} color={col} />;
-                    case "exclamation-circle-filled": return <ExclamationCircleFilledIcon size={sz} color={col} />;
-                    case "close-circle-filled": return <CloseCircleFilledIcon size={sz} color={col} />;
-                    default: return <InfoCircleFilledIcon size={sz} color={col} />;
+                    case "check-circle-filled": return <CheckCircleFilled size={sz} color={col} />;
+                    case "exclamation-circle-filled": return <ExclamationCircleFilled size={sz} color={col} />;
+                    case "close-circle-filled": return <CloseCircleFilled size={sz} color={col} />;
+                    default: return <InfoCircleFilled size={sz} color={col} />;
                   }
                 })()
               )}

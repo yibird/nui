@@ -1,4 +1,4 @@
-import { computed, context, signal, View } from "nsh";
+import { computed, context, openUrl, signal, View } from "nsh";
 import type { JSX } from "nsh";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
@@ -6,7 +6,7 @@ import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { useConfig } from "../config-provider";
 import { Dropdown } from "../dropdown";
-import { DownIcon } from "../_icons";
+import { Down } from "../_icons";
 import type { ItemType as MenuItemTypeUnion } from "../menu";
 import type { BreadcrumbSemanticClassNames, BreadcrumbSemanticStyles, BreadcrumbProps, BreadcrumbItemProps, BreadcrumbSeparatorProps } from "./types";
 
@@ -75,10 +75,13 @@ export function BreadcrumbItem(props: BreadcrumbItemProps): JSX.Element {
     <View
       role={isClickable() ? "link" : undefined}
       onPress={
-        props.onClick || props.onPress
+        props.onClick || props.onPress || props.href
           ? () => {
               props.onClick?.();
               props.onPress?.();
+              if (props.href) {
+                openUrl(props.href).catch(() => {});
+              }
             }
           : undefined
       }
@@ -113,7 +116,7 @@ export function BreadcrumbItem(props: BreadcrumbItemProps): JSX.Element {
       })}
       <If when={props.menu && props.menu.items && props.menu.items.length > 0}>
         <View style={{ marginLeft: 2 }}>
-          {renderNode(props.dropdownIcon ?? ctx?.dropdownIcon() ?? <DownIcon size={12} color={textColor()} />)}
+          {renderNode(props.dropdownIcon ?? ctx?.dropdownIcon() ?? <Down size={12} color={textColor()} />)}
         </View>
       </If>
     </View>
@@ -168,7 +171,7 @@ function BreadcrumbComponent<T extends Record<string, unknown> = Record<string, 
   const ctxValue: BreadcrumbContextValue = {
     prefixCls,
     separator: () => props.separator ?? "/",
-    dropdownIcon: () => props.dropdownIcon ?? <DownIcon size={12} color={token().colorTextDescription} />,
+    dropdownIcon: () => props.dropdownIcon ?? <Down size={12} color={token().colorTextDescription} />,
     classes: () => semantic().classes,
     styles: () => semantic().styles,
   };

@@ -9,7 +9,7 @@ import { cx, escapeRegExp, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { normalizeSize, useConfig, useLocale, type VariantType } from "../config-provider";
 import { useFormItemInputContext, type ValidateStatus } from "../form/context";
-import { CloseCircleFilledIcon, LoadingIcon } from "../_icons";
+import { CloseCircleFilled, Loading } from "../_icons";
 import type { MentionsOptionProps, MentionsConfig, MentionsEntity, MentionsProps } from "./types";
 
 export type { MentionsOptionProps, MentionsConfig, MentionsEntity, MentionSemanticName, MentionsProps } from "./types";
@@ -180,7 +180,7 @@ function MentionsComponent(props: MentionsProps): JSX.Element {
   const controlRadius = () => resolveControlRadius(mergedSize(), mergedVariant(), token());
   const fontSize = () => resolveControlFontSize(mergedSize(), token());
 
-  const canClear = () => Boolean(props.allowClear && !mergedDisabled() && mergedValue().length > 0);
+  const canClear = () => Boolean(props.allowClear && !mergedDisabled() && !props.readonly && mergedValue().length > 0);
 
   const popupAnchor = () => {
     const cb = caretBounds();
@@ -211,7 +211,7 @@ function MentionsComponent(props: MentionsProps): JSX.Element {
           when={!props.loading}
           else={
             <View style={{ padding: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }}>
-              <LoadingIcon size={14} color={token().colorPrimary} spin />
+              <Loading size={14} color={token().colorPrimary} spin />
               <Text style={{ fontSize: token().fontSizeSM, color: token().colorTextSecondary }}>Loading...</Text>
             </View>
           }
@@ -366,7 +366,7 @@ function MentionsComponent(props: MentionsProps): JSX.Element {
           )}
         >
           {(typeof props.allowClear === "object" && props.allowClear.clearIcon) || (
-            <CloseCircleFilledIcon size={12} color={token().colorTextQuaternary} />
+            <CloseCircleFilled size={12} color={token().colorTextQuaternary} />
           )}
         </View>
       </If>

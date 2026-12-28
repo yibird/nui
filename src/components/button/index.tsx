@@ -9,7 +9,7 @@ import { useToken, type GlobalToken } from "../../theme";
 import { TriggerActionContext } from "../_internal/TriggerContext";
 import { normalizeSize, useConfig } from "../config-provider";
 import { FormActionsContext } from "../form/context";
-import { IconColorContext, LoadingIcon } from "../_icons";
+import { IconColorContext, Loading } from "../_icons";
 import { getCompactRadiusStyle, useCompactItem } from "../space/context";
 import type { LegacyButtonType, ButtonShape, ButtonVariantType, ButtonColorType, BaseButtonProps, ButtonProps } from "./types";
 
@@ -510,7 +510,7 @@ export function Button(props: ButtonProps): JSX.Element {
       }
       return (
         <View class={sem().classes.icon} style={mergeStyles({ alignItems: "center", justifyContent: "center" }, sem().styles.icon as StyleProp<ViewStyle>)}>
-          <LoadingIcon spin size={metrics().iconSize} color={activeTextColor()} />
+          <Loading spin size={metrics().iconSize} color={activeTextColor()} />
         </View>
       );
     }
@@ -527,11 +527,11 @@ export function Button(props: ButtonProps): JSX.Element {
   const handlePress = (e?: PressEvent) => {
     if (isBlockedPress()) return;
     triggerWave();
+    props.onClick?.(e);
+    props.onPress?.(e);
     if (props.href) {
       openUrl(props.href).catch(() => {});
     }
-    props.onClick?.(e);
-    props.onPress?.(e);
     triggerCtx.onTriggerPress?.();
     if (props.htmlType === "submit") {
       formActions?.submit();

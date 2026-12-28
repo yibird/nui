@@ -138,10 +138,10 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
     getFieldsValue: (nameList, filterFunc) => {
       if (!nameList || nameList === true) {
         if (!filterFunc) return { ...store } as Values;
-        const out: Record<string, unknown> = {};
+        let out: Record<string, unknown> = {};
         for (const [k, f] of fields.entries()) {
           const meta = { touched: touched.has(k), errors: errors.get(k) ?? [], warnings: warnings.get(k) ?? [] };
-          if (filterFunc(meta)) out[k] = getByPath(store, f.namePath);
+          if (filterFunc(meta)) out = setByPath(out, f.namePath, getByPath(store, f.namePath));
         }
         return out as Values;
       }

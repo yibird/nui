@@ -8,7 +8,7 @@ import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { normalizeSize, useConfig, type VariantType } from "../config-provider";
 import { useFormItemInputContext } from "../form/context";
-import { CloseCircleFilledIcon, DownIcon, MinusIcon, PlusIcon, UpIcon } from "../_icons";
+import { CloseCircleFilled, Down, Minus, Plus, Up } from "../_icons";
 import { getCompactRadiusStyle, useCompactItem } from "../space/context";
 import { useToken } from "../../theme";
 import type { ValueType, InputNumberStatus, InputNumberStepContext, InputNumberProps } from "./types";
@@ -111,7 +111,8 @@ export function InputNumber(props: InputNumberProps): JSX.Element {
     const rawTyping = typingText();
     if (rawTyping !== null) {
       if (props.formatter) {
-        return props.formatter(rawTyping, { userTyping: true, input: rawTyping });
+        const unformatted = parseRaw(rawTyping) ?? rawTyping;
+        return props.formatter(unformatted, { userTyping: true, input: rawTyping });
       }
       return rawTyping;
     }
@@ -294,7 +295,7 @@ export function InputNumber(props: InputNumberProps): JSX.Element {
         >
           {typeof props.controls === "object" && props.controls?.downIcon !== undefined
             ? renderNode(props.controls.downIcon, { fontSize: 12, color: isAtMin() ? token().colorTextDisabled : token().colorIcon })
-            : <MinusIcon size={12} color={isAtMin() ? token().colorTextDisabled : token().colorIcon} />}
+            : <Minus size={12} color={isAtMin() ? token().colorTextDisabled : token().colorIcon} />}
         </View>
       </If>
 
@@ -321,10 +322,7 @@ export function InputNumber(props: InputNumberProps): JSX.Element {
           props.onInput?.(e.value);
           const parsed = parseRaw(e.value);
           if (parsed !== null) {
-            const n = toNum(parsed);
-            if (n !== null && (props.min === undefined || n >= Number(props.min)) && (props.max === undefined || n <= Number(props.max))) {
-              commit(parsed);
-            }
+            commit(parsed);
           } else if (e.value.trim() === "") {
             commit(null);
           }
@@ -350,12 +348,15 @@ export function InputNumber(props: InputNumberProps): JSX.Element {
         onBlur={() => {
           focused.set(false);
           if (props.changeOnBlur !== false && typingText() !== null) {
-            const parsed = parseRaw(typingText()!);
-            if (parsed !== null) {
-              const clamped = clampVal(toNum(parsed)!, props.min, props.max);
-              commit(props.stringMode ? formatWithPrecision(clamped, props.precision) : clamped);
-            } else {
+            const rawStr = typingText()!;
+            if (rawStr.trim() === "") {
               commit(null);
+            } else {
+              const parsed = parseRaw(rawStr);
+              if (parsed !== null) {
+                const clamped = clampVal(toNum(parsed)!, props.min, props.max);
+                commit(props.stringMode ? formatWithPrecision(clamped, props.precision) : clamped);
+              }
             }
           }
           typingText.set(null);
@@ -369,6 +370,7 @@ export function InputNumber(props: InputNumberProps): JSX.Element {
             height: Math.max(16, metrics().height - 4),
             borderWidth: 0,
             paddingHorizontal: 0,
+            paddingRight: !isSpinner() && showControls() && (hovered() || focused()) && props.suffix === undefined ? 18 : 0,
             paddingVertical: 0,
             backgroundColor: "transparent",
             fontSize: metrics().fontSize,
@@ -384,7 +386,7 @@ export function InputNumber(props: InputNumberProps): JSX.Element {
         )}
       />
 
-      <If when={Boolean(props.allowClear) && !effectiveDisabled() && !effectiveReadonly() && val() !== null}>
+      <If when={Boolean(props.allowClear) && !effectiveDisabled() && !effectiveReadonly() && val() !== null && val() !== ""}>
         <View
           class={sem().classes.clear}
           accessibilityLabel="Clear"
@@ -408,7 +410,7 @@ export function InputNumber(props: InputNumberProps): JSX.Element {
         >
           {typeof props.allowClear === "object" && props.allowClear?.clearIcon !== undefined
             ? renderNode(props.allowClear.clearIcon, { fontSize: 12, color: token().colorTextQuaternary })
-            : <CloseCircleFilledIcon size={12} color={token().colorTextQuaternary} />}
+            : <CloseCircleFilled size={12} color={token().colorTextQuaternary} />}
         </View>
       </If>
 
@@ -455,7 +457,7 @@ export function InputNumber(props: InputNumberProps): JSX.Element {
         >
           {typeof props.controls === "object" && props.controls?.upIcon !== undefined
             ? renderNode(props.controls.upIcon, { fontSize: 12, color: isAtMax() ? token().colorTextDisabled : token().colorIcon })
-            : <PlusIcon size={12} color={isAtMax() ? token().colorTextDisabled : token().colorIcon} />}
+            : <Plus size={12} color={isAtMax() ? token().colorTextDisabled : token().colorIcon} />}
         </View>
       </If>
 
@@ -506,7 +508,7 @@ export function InputNumber(props: InputNumberProps): JSX.Element {
           >
             {typeof props.controls === "object" && props.controls?.upIcon !== undefined
               ? renderNode(props.controls.upIcon, { fontSize: 8, color: isAtMax() ? token().colorTextDisabled : token().colorIcon })
-              : <UpIcon size={8} color={isAtMax() ? token().colorTextDisabled : token().colorIcon} />}
+              : <Up size={8} color={isAtMax() ? token().colorTextDisabled : token().colorIcon} />}
           </View>
           <View
             class={sem().classes.action}
@@ -529,7 +531,7 @@ export function InputNumber(props: InputNumberProps): JSX.Element {
           >
             {typeof props.controls === "object" && props.controls?.downIcon !== undefined
               ? renderNode(props.controls.downIcon, { fontSize: 8, color: isAtMin() ? token().colorTextDisabled : token().colorIcon })
-              : <DownIcon size={8} color={isAtMin() ? token().colorTextDisabled : token().colorIcon} />}
+              : <Down size={8} color={isAtMin() ? token().colorTextDisabled : token().colorIcon} />}
           </View>
         </View>
       </If>

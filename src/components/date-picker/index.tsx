@@ -10,7 +10,7 @@ import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { normalizeSize, useConfig, useLocale, type VariantType } from "../config-provider";
 import { useFormItemInputContext, type ValidateStatus } from "../form/context";
-import { CalendarIcon, CloseCircleFilledIcon, DoubleLeftIcon, DoubleRightIcon, LeftIcon, RightIcon, SwapRightIcon } from "../_icons";
+import { Calendar, CloseCircleFilled, DoubleLeft, DoubleRight, Left, Right, SwapRight } from "../_icons";
 import type { PickerMode, ShowTimeOptions, DatePickerProps, RangeValue, DateRangePickerProps } from "./types";
 
 export type { PickerMode, ShowTimeOptions, DatePresetItem, DatePickerSemanticName, DatePickerProps, RangeValue, DateRangePickerProps } from "./types";
@@ -184,7 +184,7 @@ function CalendarPanel(props: CalendarPanelProps): JSX.Element {
               onPress={() => shiftYear(props.panelMode === "decade" || props.panelMode === "year" ? -10 : -1)}
               style={headerBtnStyle}
             >
-              <DoubleLeftIcon size={12} color={token().colorTextSecondary} />
+              <DoubleLeft size={12} color={token().colorTextSecondary} />
             </View>
             <If when={props.panelMode === "date" || props.panelMode === "week"}>
               <View
@@ -192,7 +192,7 @@ function CalendarPanel(props: CalendarPanelProps): JSX.Element {
                 onPress={() => shiftMonth(-1)}
                 style={headerBtnStyle}
               >
-                <LeftIcon size={12} color={token().colorTextSecondary} />
+                <Left size={12} color={token().colorTextSecondary} />
               </View>
             </If>
           </If>
@@ -233,7 +233,7 @@ function CalendarPanel(props: CalendarPanelProps): JSX.Element {
                 onPress={() => shiftMonth(1)}
                 style={headerBtnStyle}
               >
-                <RightIcon size={12} color={token().colorTextSecondary} />
+                <Right size={12} color={token().colorTextSecondary} />
               </View>
             </If>
             <View
@@ -241,7 +241,7 @@ function CalendarPanel(props: CalendarPanelProps): JSX.Element {
               onPress={() => shiftYear(props.panelMode === "decade" || props.panelMode === "year" ? 10 : 1)}
               style={headerBtnStyle}
             >
-              <DoubleRightIcon size={12} color={token().colorTextSecondary} />
+              <DoubleRight size={12} color={token().colorTextSecondary} />
             </View>
           </If>
         </View>
@@ -266,8 +266,15 @@ function CalendarPanel(props: CalendarPanelProps): JSX.Element {
           </View>
           <Each of={weeks()} key="index">
             {(weekCells) => {
-              const isSelectedWeek = () =>
-                props.panelMode === "week" && isSameWeek(props.selectedDate, weekCells()[0]?.date ?? null);
+              const isSelectedWeek = () => {
+                if (props.panelMode !== "week") return false;
+                const first = weekCells()[0]?.date ?? null;
+                return (
+                  isSameWeek(props.selectedDate, first) ||
+                  isSameWeek(props.rangeStart ?? null, first) ||
+                  isSameWeek(props.rangeEnd ?? null, first)
+                );
+              };
               return (
                 <View
                   style={{
@@ -430,10 +437,24 @@ function CalendarPanel(props: CalendarPanelProps): JSX.Element {
               const d = () => new Date(year(), (q() - 1) * 3, 1);
               const active = () =>
                 Boolean(
-                  props.selectedDate &&
+                  (props.selectedDate &&
                     props.selectedDate.getFullYear() === year() &&
-                    getQuarter(props.selectedDate) === q(),
+                    getQuarter(props.selectedDate) === q()) ||
+                  (props.rangeStart &&
+                    props.rangeStart.getFullYear() === year() &&
+                    getQuarter(props.rangeStart) === q()) ||
+                  (props.rangeEnd &&
+                    props.rangeEnd.getFullYear() === year() &&
+                    getQuarter(props.rangeEnd) === q()),
                 );
+              const inQuarterRange = () => {
+                const a = rangeMin();
+                const b = rangeMax();
+                if (!a || !b) return false;
+                const qStart = d().getTime();
+                const qEnd = new Date(year(), q() * 3, 0).getTime();
+                return qEnd >= a.getTime() && qStart <= b.getTime();
+              };
               const disabled = () => Boolean(props.disabledDate?.(d()));
               return (
                 <View
@@ -450,7 +471,9 @@ function CalendarPanel(props: CalendarPanelProps): JSX.Element {
                       ? token().colorBgContainerDisabled
                       : active()
                         ? token().colorPrimary
-                        : "transparent",
+                        : inQuarterRange()
+                          ? token().colorPrimaryBg
+                          : "transparent",
                     cursor: disabled() ? "not-allowed" : "pointer",
                   }}
                 >
@@ -702,7 +725,7 @@ function DatePickerComponent(props: DatePickerProps): JSX.Element {
         else={
           <View class={semantic().classes.suffix} style={mergeStyles({ flexShrink: 0 }, semantic().styles.suffix)}>
             {props.suffix ?? props.suffixIcon ?? (
-              <CalendarIcon size={14} color={token().colorTextQuaternary} />
+              <Calendar size={14} color={token().colorTextQuaternary} />
             )}
           </View>
         }
@@ -722,7 +745,7 @@ function DatePickerComponent(props: DatePickerProps): JSX.Element {
           style={{ flexShrink: 0, cursor: "pointer" }}
         >
           {(typeof props.allowClear === "object" && props.allowClear.clearIcon) || (
-            <CloseCircleFilledIcon size={14} color={clearHovered() ? token().colorIcon : token().colorTextQuaternary} />
+            <CloseCircleFilled size={14} color={clearHovered() ? token().colorIcon : token().colorTextQuaternary} />
           )}
         </View>
       </If>
@@ -857,13 +880,16 @@ function DatePickerComponent(props: DatePickerProps): JSX.Element {
                   borderTopColor: token().colorSplit,
                 }}
               >
-                <If when={showTime() || props.showNow || (props.showToday ?? pickerMode() === "date")}>
+                <If when={props.showNow ?? (showTime() || (props.showToday ?? pickerMode() === "date"))}>
                   <Button
                     onPress={() => {
                       const now = new Date();
                       if (props.disabledDate?.(now)) return;
-                      commitDate(now, !needConfirm());
-                      if (needConfirm()) draftDate.set(now);
+                      if (needConfirm()) {
+                        draftDate.set(now);
+                      } else {
+                        commitDate(now, true);
+                      }
                     }}
                     style={{ cursor: "pointer" }}
                   >
@@ -913,10 +939,21 @@ export function DateRangePicker(props: DateRangePickerProps): JSX.Element {
   const mergedSize = () => normalizeSize(props.size ?? config.componentSize());
   const mergedVariant = () => resolveControlVariant(props.variant, props.bordered, config.variant());
   const mergedStatus = (): ValidateStatus => resolveControlStatus(props.status, formCtx.status());
-  const isDisabled = () =>
+  const startDisabled = () =>
     Array.isArray(props.disabled)
-      ? Boolean(props.disabled[0] && props.disabled[1])
+      ? Boolean(props.disabled[0])
       : Boolean(props.disabled ?? config.componentDisabled());
+  const endDisabled = () =>
+    Array.isArray(props.disabled)
+      ? Boolean(props.disabled[1])
+      : Boolean(props.disabled ?? config.componentDisabled());
+  const isDisabled = () => startDisabled() && endDisabled();
+  const offsetPanelView = (base: Date, dir: 1 | -1): Date => {
+    const m = pickerMode();
+    if (m === "year") return new Date(base.getFullYear() + dir * 10, base.getMonth(), 1);
+    if (m === "month" || m === "quarter") return new Date(base.getFullYear() + dir, base.getMonth(), 1);
+    return new Date(base.getFullYear(), base.getMonth() + dir, 1);
+  };
 
   const isFormBound = () => formCtx.isFormItemInput() && Boolean(formCtx.name?.());
   const [mergedValue, setMergedValue] = useMergedState<RangeValue>(null, {
@@ -947,6 +984,7 @@ export function DateRangePicker(props: DateRangePickerProps): JSX.Element {
   const leftMode = signal<InternalPanelMode>(pickerMode());
   const rightMode = signal<InternalPanelMode>(pickerMode());
   const hovered = signal(false);
+  let suppressNextPress = false;
   let triggerRef: ViewRef | null = null;
 
   const [open, setOpenState] = useMergedState<boolean>(false, {
@@ -965,7 +1003,7 @@ export function DateRangePicker(props: DateRangePickerProps): JSX.Element {
       hoverDate.set(null);
       const base = s ?? new Date();
       leftView.set(new Date(base.getFullYear(), base.getMonth(), 1));
-      rightView.set(new Date(base.getFullYear(), base.getMonth() + 1, 1));
+      rightView.set(offsetPanelView(base, 1));
       leftMode.set(pickerMode());
       rightMode.set(pickerMode());
     } else {
@@ -1026,7 +1064,13 @@ export function DateRangePicker(props: DateRangePickerProps): JSX.Element {
       class={cx(props.rootClass, props.class)}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
-      onPress={() => setOpen(!open())}
+      onPress={() => {
+        if (suppressNextPress) {
+          suppressNextPress = false;
+          return;
+        }
+        setOpen(!open());
+      }}
       style={mergeStyles(
         {
           flexDirection: "row",
@@ -1063,7 +1107,7 @@ export function DateRangePicker(props: DateRangePickerProps): JSX.Element {
       <View style={{ flexShrink: 0 }}>
         {props.separator !== undefined
           ? renderNode(props.separator, { color: token().colorTextQuaternary })
-          : <SwapRightIcon size={14} color={token().colorTextQuaternary} />}
+          : <SwapRight size={14} color={token().colorTextQuaternary} />}
       </View>
 
       <Text
@@ -1078,15 +1122,19 @@ export function DateRangePicker(props: DateRangePickerProps): JSX.Element {
       </Text>
 
       <If
-        when={canClear() && hovered()}
+        when={canClear() && (hovered() || open()) && !startDisabled() && !endDisabled()}
         else={
           <View style={{ flexShrink: 0 }}>
-            {props.suffix ?? props.suffixIcon ?? <CalendarIcon size={14} color={token().colorTextQuaternary} />}
+            {props.suffix ?? props.suffixIcon ?? <Calendar size={14} color={token().colorTextQuaternary} />}
           </View>
         }
       >
         <View
           onPress={() => {
+            suppressNextPress = true;
+            queueMicrotask(() => {
+              suppressNextPress = false;
+            });
             setMergedValue(null);
             props.onChange?.(null, ["", ""]);
             formCtx.onFieldChange?.(null);
@@ -1095,7 +1143,7 @@ export function DateRangePicker(props: DateRangePickerProps): JSX.Element {
           style={{ flexShrink: 0, cursor: "pointer" }}
         >
           {(typeof props.allowClear === "object" && props.allowClear.clearIcon) || (
-            <CloseCircleFilledIcon size={14} color={token().colorTextQuaternary} />
+            <CloseCircleFilled size={14} color={token().colorTextQuaternary} />
           )}
         </View>
       </If>
@@ -1162,7 +1210,7 @@ export function DateRangePicker(props: DateRangePickerProps): JSX.Element {
                 hidePrevNext="next"
                 onChangeView={(d) => {
                   leftView.set(d);
-                  rightView.set(new Date(d.getFullYear(), d.getMonth() + 1, 1));
+                  rightView.set(offsetPanelView(d, 1));
                   props.onPanelChange?.([d, rightView()], [pickerMode(), pickerMode()]);
                 }}
                 onChangeMode={(m) => leftMode.set(m)}
@@ -1182,7 +1230,7 @@ export function DateRangePicker(props: DateRangePickerProps): JSX.Element {
                 hidePrevNext="prev"
                 onChangeView={(d) => {
                   rightView.set(d);
-                  leftView.set(new Date(d.getFullYear(), d.getMonth() - 1, 1));
+                  leftView.set(offsetPanelView(d, -1));
                   props.onPanelChange?.([leftView(), d], [pickerMode(), pickerMode()]);
                 }}
                 onChangeMode={(m) => rightMode.set(m)}

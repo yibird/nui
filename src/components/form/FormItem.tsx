@@ -4,7 +4,7 @@ import { renderNode } from "../_utils/render";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { normalizeSize, useConfig, useLocale } from "../config-provider";
-import { QuestionCircleIcon } from "../_icons";
+import { QuestionCircle } from "../_icons";
 import { Tooltip } from "../tooltip";
 import { FormItemInputContext, type ValidateStatus } from "./context";
 import { ErrorList } from "./ErrorList";
@@ -195,7 +195,7 @@ export function FormItem(props: FormItemProps): JSX.Element {
     if (tt && typeof tt === "object" && "icon" in tt && tt.icon !== undefined) {
       return tt.icon;
     }
-    return <QuestionCircleIcon size={14} color={token().colorTextDescription} />;
+    return <QuestionCircle size={14} color={token().colorTextDescription} />;
   };
 
   if (props.hidden) return null;

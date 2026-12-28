@@ -6,7 +6,7 @@ import { computeFloatingPosition, type AntdPlacement } from "../_utils/floating"
 import { resolveSemantic } from "../_utils/semantic";
 import { clamp, cx, mergeStyles } from "../_utils/style";
 import { useLocale } from "../config-provider";
-import { CloseIcon } from "../_icons";
+import { Close } from "../_icons";
 import { useToken } from "../../theme";
 import type { TourStepItem, TourProps } from "./types";
 
@@ -426,7 +426,7 @@ export function Tour(props: TourProps): JSX.Element {
                   >
                     <If
                       when={step().closeIcon !== undefined || props.closeIcon !== undefined}
-                      else={<CloseIcon size={14} color={isPrimary() ? token().colorTextLightSolid : token().colorIcon} />}
+                      else={<Close size={14} color={isPrimary() ? token().colorTextLightSolid : token().colorIcon} />}
                     >
                       {renderNode(step().closeIcon ?? props.closeIcon)}
                     </If>

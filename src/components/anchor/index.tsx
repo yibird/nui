@@ -1,6 +1,7 @@
 import { Animated, cleanup, computed, context, createAnimatedValue, effect, signal, View } from "nsh";
 import type { JSX } from "nsh";
-import { EASE_OUT } from "../_utils/motion";
+import { EASE_OUT } from "../_constant/motion";
+import { isObject } from "../_utils/is";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
@@ -58,14 +59,22 @@ export function AnchorLink(props: AnchorLinkProps): JSX.Element {
 
   if (ctx) {
     ctx.registerLink(props.href, props.targetOffset);
+    cleanup(() => ctx.unregisterLink(props.href));
   }
 
   const handlePress = () => {
-    const evt: AnchorClickEvent = { preventDefault: noop };
+    let prevented = false;
+    const evt: AnchorClickEvent = {
+      preventDefault: () => {
+        prevented = true;
+      },
+    };
     const info: AnchorLinkInfo = { title: props.title, href: props.href };
     props.onClick?.(evt, info);
     ctx?.onClick(evt, info);
-    ctx?.scrollTo(props.href, props.targetOffset);
+    if (!prevented) {
+      ctx?.scrollTo(props.href, props.targetOffset);
+    }
   };
 
   const indent = () => (isHorizontal() ? 0 : depth() * token().padding);
@@ -360,7 +369,7 @@ export function Anchor(props: AnchorProps): JSX.Element {
   );
 
   const shouldAffix = () => props.affix !== false;
-  const affixProps = () => (typeof props.affix === "object" && props.affix !== null ? props.affix : {});
+  const affixProps = () => (isObject(props.affix) ? props.affix : {});
 
   return (
     <View>

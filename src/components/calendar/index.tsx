@@ -7,7 +7,7 @@ import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useLocale } from "../config-provider";
-import { DownIcon } from "../_icons";
+import { Down } from "../_icons";
 import { useToken } from "../../theme";
 import type { CalendarMode, SelectInfo, CalendarProps } from "./types";
 
@@ -136,7 +136,7 @@ export function Calendar(props: CalendarProps): JSX.Element {
       <Text style={{ fontSize: fullscreen() ? token().fontSize : token().fontSizeSM, color: token().colorText }}>
         {label}
       </Text>
-      <DownIcon size={11} color={token().colorTextTertiary} />
+      <Down size={11} color={token().colorTextTertiary} />
     </View>
   );
 

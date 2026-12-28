@@ -26,7 +26,7 @@ function RadioComponent(props: RadioProps): JSX.Element {
       if (props.checked !== undefined) return props.checked;
       if (isFormBound()) {
         const fv = formCtx.value?.();
-        if (fv === undefined) return undefined;
+        if (fv === undefined) return false;
         return props.value !== undefined ? fv === props.value : Boolean(fv);
       }
       return undefined;
@@ -255,7 +255,7 @@ export function RadioButton(props: RadioButtonProps): JSX.Element {
     const first = isFirst();
     const last = isLast();
     if (first === undefined && last === undefined) {
-      return { borderRadius: 0 };
+      return { borderRadius: r };
     }
     if (isVertical()) {
       return {

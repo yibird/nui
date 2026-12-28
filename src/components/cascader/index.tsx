@@ -9,7 +9,7 @@ import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { normalizeSize, useConfig, useLocale, type VariantType } from "../config-provider";
 import { useFormItemInputContext, type ValidateStatus } from "../form/context";
-import { CloseCircleFilledIcon, CloseIcon, DownIcon, LeftIcon, LoadingIcon, RightIcon, SearchIcon, UpIcon } from "../_icons";
+import { CloseCircleFilled, Close, Down, Left, Loading, Right, Search, Up } from "../_icons";
 import type {
   CascaderBaseProps,
   CascaderCheckedStrategy,
@@ -326,7 +326,7 @@ function CascaderColumnsView(props: InternalPanelProps): JSX.Element {
     if (viaHover) return;
 
     if (multiple()) {
-      if (isLeaf && !props.loadData) {
+      if (isLeaf && (!props.loadData || opt.isLeaf === true)) {
         toggleMultiOption(opt, base);
       } else if (props.changeOnSelect) {
         toggleMultiOption(opt, base);
@@ -397,6 +397,7 @@ function CascaderColumnsView(props: InternalPanelProps): JSX.Element {
           const isLoading = () => Boolean(opt().loading || loadingKeys()[pathKey(optPath())]);
           const checkState = () => getCheckState(opt(), prefixPath());
           const isDisabled = () => Boolean(props.disabled || opt().disabled);
+          let innerPressHandled = false;
 
           return (
             <View
@@ -405,7 +406,13 @@ function CascaderColumnsView(props: InternalPanelProps): JSX.Element {
                   handleActivate(opt(), colIdx(), true);
                 }
               }}
-              onPress={() => handleActivate(opt(), colIdx(), false)}
+              onPress={() => {
+                if (innerPressHandled) {
+                  innerPressHandled = false;
+                  return;
+                }
+                handleActivate(opt(), colIdx(), false);
+              }}
               hoverStyle={isDisabled() || isSelected() || isActive() ? undefined : { backgroundColor: token().controlItemBgHover }}
               style={{
                 flexDirection: "row",
@@ -428,7 +435,13 @@ function CascaderColumnsView(props: InternalPanelProps): JSX.Element {
                   checked={checkState().checked}
                   indeterminate={checkState().indeterminate}
                   disabled={isDisabled()}
-                  onPress={() => toggleMultiOption(opt(), prefixPath())}
+                  onPress={() => {
+                    innerPressHandled = true;
+                    queueMicrotask(() => {
+                      innerPressHandled = false;
+                    });
+                    toggleMultiOption(opt(), prefixPath());
+                  }}
                 />
               </If>
               <View style={{ flex: 1, marginRight: showExpand() ? 4 : 0 }}>
@@ -447,13 +460,13 @@ function CascaderColumnsView(props: InternalPanelProps): JSX.Element {
                     })}
               </View>
               <If when={isLoading()}>
-                {props.loadingIcon ?? <LoadingIcon size={12} color={token().colorPrimary} spin />}
+                {props.loadingIcon ?? <Loading size={12} color={token().colorPrimary} spin />}
               </If>
               <If when={!isLoading() && showExpand()}>
                 {props.expandIcon ?? (
                   config.direction() === "rtl"
-                    ? <LeftIcon size={12} color={isDisabled() ? token().colorTextDisabled : token().colorTextDescription} />
-                    : <RightIcon size={12} color={isDisabled() ? token().colorTextDisabled : token().colorTextDescription} />
+                    ? <Left size={12} color={isDisabled() ? token().colorTextDisabled : token().colorTextDescription} />
+                    : <Right size={12} color={isDisabled() ? token().colorTextDisabled : token().colorTextDescription} />
                 )}
               </If>
             </View>
@@ -578,6 +591,10 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
 
   const removeMultiTag = (target: CascaderSingleValue) => {
     if (mergedDisabled()) return;
+    suppressNextPress = true;
+    queueMicrotask(() => {
+      suppressNextPress = false;
+    });
     const next = multiValues().filter((p) => !samePath(p, target));
     const opts = next.map((p) => findPathOptions(props.options ?? [], p, fn()));
     handleChange(next, opts);
@@ -688,9 +705,16 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
               when={searchResults().length > 0}
               else={
                 <View style={{ padding: 16, alignItems: "center" }}>
-                  <Text style={{ fontSize: token().fontSize, color: token().colorTextDescription }}>
-                    {locale().Empty.description}
-                  </Text>
+                  <If
+                    when={props.notFoundContent !== undefined}
+                    else={
+                      <Text style={{ fontSize: token().fontSize, color: token().colorTextDescription }}>
+                        {locale().Empty.description}
+                      </Text>
+                    }
+                  >
+                    {renderNode(props.notFoundContent, { fontSize: token().fontSize, color: token().colorTextDescription })}
+                  </If>
                 </View>
               }
             >
@@ -840,7 +864,7 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
                       onPress={() => removeMultiTag(tagPath())}
                       style={mergeStyles({ padding: 1, cursor: "pointer" }, semantic().styles.itemRemove)}
                     >
-                      <CloseIcon size={10} color={token().colorTextSecondary} />
+                      <Close size={10} color={token().colorTextSecondary} />
                     </View>
                   </If>
                 </View>
@@ -853,7 +877,7 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
                 backgroundColor: token().colorFillSecondary,
                 borderRadius: token().borderRadiusSM,
                 paddingHorizontal: 6,
-                height: mergedSize() === "small" ? 18 : 22,
+                height: tagHeight(),
                 justifyContent: "center",
               }}
             >
@@ -866,15 +890,15 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
       </View>
 
       <If
-        when={canClear() && hovered()}
+        when={canClear() && (hovered() || open())}
         else={
           <View class={semantic().classes.suffix} style={mergeStyles({ flexShrink: 0 }, semantic().styles.suffix)}>
             {props.suffix ?? props.suffixIcon ?? (
               props.showSearch && open()
-                ? <SearchIcon size={12} color={token().colorTextQuaternary} />
+                ? <Search size={12} color={token().colorTextQuaternary} />
                 : open()
-                  ? <UpIcon size={12} color={token().colorTextQuaternary} />
-                  : <DownIcon size={12} color={token().colorTextQuaternary} />
+                  ? <Up size={12} color={token().colorTextQuaternary} />
+                  : <Down size={12} color={token().colorTextQuaternary} />
             )}
           </View>
         }
@@ -894,7 +918,7 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
           style={mergeStyles({ flexShrink: 0, cursor: "pointer" }, semantic().styles.clear)}
         >
           {(typeof props.allowClear === "object" && props.allowClear.clearIcon) || (
-            <CloseCircleFilledIcon size={12} color={clearHovered() ? token().colorIcon : token().colorTextQuaternary} />
+            <CloseCircleFilled size={12} color={clearHovered() ? token().colorIcon : token().colorTextQuaternary} />
           )}
         </View>
       </If>

@@ -5,7 +5,7 @@ import { useMergedState } from "../_hooks";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
-import { CaretDownIcon, CheckIcon, FileIcon, FolderIcon, FolderOpenIcon, LoadingIcon, MinusSquareIcon, PlusSquareIcon } from "../_icons";
+import { CaretDown, Check, File, Folder, FolderOpen, Loading, MinusSquare, PlusSquare } from "../_icons";
 import { useToken } from "../../theme";
 import type { DataNode, TreeNodeState, TreeProps, UseTreeConfig, UseTreeReturn, DirectoryTreeProps } from "./types";
 
@@ -92,8 +92,20 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
   };
 
   const [expandedKeys, setExpandedKeys] = useMergedState<TreeKey[]>(initialExpanded, {
-    value: () => props.expandedKeys,
-    defaultValue: () => props.defaultExpandedKeys,
+    value: () => {
+      if (props.expandedKeys === undefined) return undefined;
+      if (props.autoExpandParent === false) return props.expandedKeys;
+      const map = treeMap();
+      const set = new Set<TreeKey>(props.expandedKeys);
+      for (const k of props.expandedKeys) {
+        let p = map.get(k)?.parentKey ?? null;
+        while (p !== null) {
+          set.add(p);
+          p = map.get(p)?.parentKey ?? null;
+        }
+      }
+      return Array.from(set);
+    },
   });
 
   const [selectedKeys, setSelectedKeys] = useMergedState<TreeKey[]>([], {
@@ -107,14 +119,17 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
   ): TreeKey[] => {
     const set = new Set(checked);
     const half = new Set<TreeKey>();
-    for (const k of set) {
-      let p = map.get(k)?.parentKey ?? null;
-      while (p !== null) {
-        if (!set.has(p)) {
-          if (half.has(p)) break;
-          half.add(p);
-        }
-        p = map.get(p)?.parentKey ?? null;
+    const entries = Array.from(map.entries()).reverse();
+    for (const [k, node] of entries) {
+      if (node.childrenKeys.length === 0) continue;
+      const enabledKids = node.childrenKeys.filter((ck) => {
+        const c = map.get(ck);
+        return c && !c.data.disabled && !c.data.disableCheckbox;
+      });
+      const all = enabledKids.length > 0 && enabledKids.every((ck) => set.has(ck));
+      const any = node.childrenKeys.some((ck) => set.has(ck) || half.has(ck));
+      if (!all && any && !set.has(k)) {
+        half.add(k);
       }
     }
     return Array.from(half);
@@ -285,6 +300,7 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
           const isHalf = () => !isChk() && halfCheckedKeySet().has(node().key);
           const isLoad = () => loadingKeySet().has(node().key);
           const isDis = () => Boolean(props.disabled || node().disabled);
+          const isCbDis = () => isDis() || Boolean(node().data.disableCheckbox);
           const showDirActive = () => Boolean(props._isDirectory && isSel());
 
           const nodeState = (): TreeNodeState => ({
@@ -396,7 +412,7 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
                     props.switcherLoadingIcon ? (
                       renderNode(props.switcherLoadingIcon)
                     ) : (
-                      <LoadingIcon size={12} color={showDirActive() ? token().colorTextLightSolid : token().colorPrimary} spin />
+                      <Loading size={12} color={showDirActive() ? token().colorTextLightSolid : token().colorPrimary} spin />
                     )
                   }
                 >
@@ -404,7 +420,7 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
                     when={!node().isLeaf}
                     else={
                       <If when={Boolean(props.showLine)}>
-                        <FileIcon size={12} color={token().colorTextTertiary} />
+                        <File size={12} color={token().colorTextTertiary} />
                       </If>
                     }
                   >
@@ -413,9 +429,9 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
                       else={
                         props.showLine
                           ? isExp()
-                            ? <MinusSquareIcon size={13} color={switcherColor()} />
-                            : <PlusSquareIcon size={13} color={switcherColor()} />
-                          : <CaretDownIcon size={10} color={switcherColor()} rotate={!isExp() ? -90 : 0} />
+                            ? <MinusSquare size={13} color={switcherColor()} />
+                            : <PlusSquare size={13} color={switcherColor()} />
+                          : <CaretDown size={10} color={switcherColor()} rotate={!isExp() ? -90 : 0} />
                       }
                     >
                       {typeof props.switcherIcon === "function"
@@ -438,12 +454,12 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
                     marginRight: 4,
                     borderRadius: token().borderRadiusSM,
                     borderWidth: 1,
-                    borderColor: isDis()
+                    borderColor: isCbDis()
                       ? token().colorBorderDisabled
                       : isChk()
                         ? token().colorPrimary
                         : token().colorBorder,
-                    backgroundColor: isDis()
+                    backgroundColor: isCbDis()
                       ? token().colorBgContainerDisabled
                       : isChk()
                         ? token().colorPrimary
@@ -451,11 +467,11 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
                     alignItems: "center",
                     justifyContent: "center",
                     flexShrink: 0,
-                    cursor: isDis() || node().data.disableCheckbox ? undefined : "pointer",
+                    cursor: isCbDis() ? "not-allowed" : "pointer",
                   }}
                 >
                   <If when={isChk()}>
-                    <CheckIcon size={11} color={isDis() ? token().colorTextDisabled : "#ffffff"} strokeWidth={2.5} />
+                    <Check size={11} color={isCbDis() ? token().colorTextDisabled : "#ffffff"} strokeWidth={2.5} />
                   </If>
                   <If when={isHalf()}>
                     <View
@@ -501,10 +517,10 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
                           : renderNode(props.icon)
                         : props._isDirectory ? (
                             node().isLeaf
-                              ? <FileIcon size={15} color={showDirActive() ? token().colorTextLightSolid : token().colorTextSecondary} />
+                              ? <File size={15} color={showDirActive() ? token().colorTextLightSolid : token().colorTextSecondary} />
                               : isExp()
-                                ? <FolderOpenIcon size={15} color={showDirActive() ? token().colorTextLightSolid : token().colorTextSecondary} />
-                                : <FolderIcon size={15} color={showDirActive() ? token().colorTextLightSolid : token().colorTextSecondary} />
+                                ? <FolderOpen size={15} color={showDirActive() ? token().colorTextLightSolid : token().colorTextSecondary} />
+                                : <Folder size={15} color={showDirActive() ? token().colorTextLightSolid : token().colorTextSecondary} />
                           ) : null}
                   </View>
                 </If>

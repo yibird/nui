@@ -6,7 +6,7 @@ import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { Button as NuiButton } from "../button";
-import { EllipsisIcon } from "../_icons";
+import { Ellipsis } from "../_icons";
 import { Menu, MenuOverrideContext } from "../menu";
 import { SpaceCompact } from "../space";
 import type { DropdownPlacement, DropdownTrigger, DropdownProps, DropdownButtonProps } from "./types";
@@ -67,18 +67,28 @@ function DropdownComponent(props: DropdownProps): JSX.Element {
             semantic().styles.menu,
             menuProps.style,
           )}
-          classes={{
-            item: semantic().classes.item,
-            itemTitle: semantic().classes.itemTitle,
-            itemIcon: semantic().classes.itemIcon,
-            itemContent: semantic().classes.itemContent,
-          }}
-          styles={{
-            item: semantic().styles.item,
-            itemTitle: semantic().styles.itemTitle,
-            itemIcon: semantic().styles.itemIcon,
-            itemContent: semantic().styles.itemContent,
-          }}
+          classes={
+            typeof menuProps.classes === "function"
+              ? menuProps.classes
+              : {
+                  ...menuProps.classes,
+                  item: cx(menuProps.classes?.item, semantic().classes.item),
+                  itemTitle: cx(menuProps.classes?.itemTitle, semantic().classes.itemTitle),
+                  itemIcon: cx(menuProps.classes?.itemIcon, semantic().classes.itemIcon),
+                  itemContent: cx(menuProps.classes?.itemContent, semantic().classes.itemContent),
+                }
+          }
+          styles={
+            typeof menuProps.styles === "function"
+              ? menuProps.styles
+              : {
+                  ...menuProps.styles,
+                  item: mergeStyles(menuProps.styles?.item, semantic().styles.item),
+                  itemTitle: mergeStyles(menuProps.styles?.itemTitle, semantic().styles.itemTitle),
+                  itemIcon: mergeStyles(menuProps.styles?.itemIcon, semantic().styles.itemIcon),
+                  itemContent: mergeStyles(menuProps.styles?.itemContent, semantic().styles.itemContent),
+                }
+          }
           onClick={(info) => {
             menuProps.onClick?.(info);
             props.onMenuClick?.(info);
@@ -172,7 +182,7 @@ export function DropdownButton(props: DropdownButtonProps): JSX.Element {
       size={props.size}
       danger={props.danger}
       disabled={props.disabled}
-      icon={props.icon !== undefined ? props.icon : <EllipsisIcon size={14} />}
+      icon={props.icon !== undefined ? props.icon : <Ellipsis size={14} />}
       style={
         props.type === "primary" && !props.disabled
           ? { borderLeftWidth: 1, borderLeftColor: "rgba(255,255,255,0.28)" }

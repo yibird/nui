@@ -6,7 +6,7 @@ import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useConfig } from "../config-provider";
-import { CloseIcon, IconColorContext } from "../_icons";
+import { Close, IconColorContext } from "../_icons";
 import { getAlphaColor, parseColorToRgb, useToken } from "../../theme";
 import type { TagVariant, TagCloseEvent, TagClosableConfig, TagProps, CheckableTagProps, CheckableTagValue, CheckableTagOption, CheckableTagGroupProps } from "./types";
 
@@ -202,9 +202,14 @@ function TagComponent(props: TagProps): JSX.Element {
 
   const isDisabled = () => Boolean(props.disabled);
   const isCloseDisabled = () => isDisabled() || Boolean(closableCfg()?.disabled);
+  let closePressHandled = false;
 
   const handleClose = () => {
     if (isCloseDisabled()) return;
+    closePressHandled = true;
+    queueMicrotask(() => {
+      closePressHandled = false;
+    });
     let prevented = false;
     const ev: TagCloseEvent = {
       get defaultPrevented() {
@@ -221,6 +226,10 @@ function TagComponent(props: TagProps): JSX.Element {
   };
 
   const handlePress = () => {
+    if (closePressHandled) {
+      closePressHandled = false;
+      return;
+    }
     if (isDisabled()) return;
     props.onClick?.();
     if (props.href) {
@@ -249,7 +258,7 @@ function TagComponent(props: TagProps): JSX.Element {
             alignItems: "center",
             width: "fit-content",
             minHeight: 22,
-            gap: 7,
+            gap: 3,
             paddingHorizontal: 7,
             paddingVertical: 0,
             borderRadius: token().borderRadiusSM,
@@ -292,7 +301,6 @@ function TagComponent(props: TagProps): JSX.Element {
             onPress={isCloseDisabled() ? undefined : handleClose}
             style={mergeStyles(
               {
-                marginLeft: 3,
                 alignItems: "center",
                 justifyContent: "center",
                 cursor: isCloseDisabled() ? "not-allowed" : "pointer",
@@ -304,7 +312,7 @@ function TagComponent(props: TagProps): JSX.Element {
           >
             <If
               when={resolvedCloseIcon() !== undefined}
-              else={<CloseIcon size={10} color={isDisabled() || isCloseDisabled() ? token().colorTextDisabled : palette().fg} />}
+              else={<Close size={10} color={isDisabled() || isCloseDisabled() ? token().colorTextDisabled : palette().fg} />}
             >
               {renderNode(resolvedCloseIcon(), textStyle())}
             </If>

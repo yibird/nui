@@ -9,7 +9,7 @@ import { clamp, cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { useConfig, useLocale } from "../config-provider";
 import { useFormItemInputContext } from "../form/context";
-import { DeleteIcon, DownloadIcon, EyeIcon, FileIcon, InboxIcon, LoadingIcon, PaperClipIcon, PlusIcon, UploadIcon } from "../_icons";
+import { Delete, Download, Eye, File as FileIcon, Inbox, Loading, PaperClip, Plus, Upload as UploadIcon } from "../_icons";
 import type { UploadListType, UploadFile, ShowUploadListInterface, UploadProps, UploadDraggerProps } from "./types";
 
 export type { UploadFileStatus, UploadListType, UploadFile, UploadChangeParam, UploadRequestOption, ShowUploadListInterface, UploadSemanticName, UploadProps, UploadDraggerProps } from "./types";
@@ -64,8 +64,16 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
   const listCfg = (): ShowUploadListInterface<T> =>
     typeof props.showUploadList === "object" ? props.showUploadList : {};
 
+  const isFormBound = () => formCtx.isFormItemInput() && Boolean(formCtx.name?.());
   const [fileList, setFileList] = useMergedState<UploadFile<T>[]>([], {
-    value: () => props.fileList,
+    value: () => {
+      if (props.fileList !== undefined) return props.fileList;
+      if (isFormBound()) {
+        const fv = formCtx.value?.();
+        return Array.isArray(fv) ? (fv as UploadFile<T>[]) : [];
+      }
+      return undefined;
+    },
     defaultValue: () => props.defaultFileList,
   });
 
@@ -158,9 +166,13 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
         const res = await props.beforeUpload(f, incoming);
         if (res === LIST_IGNORE) continue;
         if (res === false) {
-          accepted.push({ ...f, status: f.status ?? "done" });
+          accepted.push({ ...f, status: f.status === "error" ? "error" : "done" });
           continue;
         }
+      }
+      if (f.status === "error") {
+        accepted.push(f);
+        continue;
       }
       const nextItem: UploadFile<T> = { ...f, status: props.customRequest || props.action ? "uploading" : "done", percent: props.customRequest || props.action ? 0 : 100 };
       accepted.push(nextItem);
@@ -204,7 +216,6 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
           type: img.file.type || "image/jpeg",
           thumbUrl: createThumbUrl(img.file, img.file.type || "image/jpeg"),
           originFileObj: img.file,
-          status: "uploading",
           percent: 0,
         }));
         await ingestFiles(mapped);
@@ -221,7 +232,7 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
           type: pf.type,
           thumbUrl: createThumbUrl(pf.file, pf.type),
           originFileObj: pf.file,
-          status: pf.status === "tooLarge" ? "error" : "uploading",
+          status: pf.status === "tooLarge" ? "error" : undefined,
           percent: 0,
         }));
         await ingestFiles(mapped);
@@ -256,7 +267,7 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
             type: pf.type,
             thumbUrl: createThumbUrl(pf.file, pf.type),
             originFileObj: pf.file,
-            status: pf.status === "tooLarge" ? "error" : "uploading",
+            status: pf.status === "tooLarge" ? "error" : undefined,
             percent: 0,
           }))
         : e.uris.map((uri, i) => ({
@@ -264,7 +275,6 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
             name: uri.split("/").pop() ?? `file-${i + 1}`,
             url: uri,
             type: e.mimeTypes[i] ?? "",
-            status: "uploading",
             percent: 0,
           }));
     props.onDrop?.(mapped);
@@ -364,7 +374,7 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
         </If>
 
         {/* Full mask hover actions overlay */}
-        <If when={!isUploading && (canShowPreview(file) || (canShowRemove(file) && !mergedDisabled()))}>
+        <If when={(!isUploading && canShowPreview(file)) || (canShowRemove(file) && !mergedDisabled())}>
           <View
             style={{
               position: "absolute",
@@ -384,14 +394,14 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
               transitionDuration: 300,
             }}
           >
-            <If when={canShowPreview(file)}>
+            <If when={!isUploading && canShowPreview(file)}>
               <View onPress={() => actions.preview()} style={{ cursor: "pointer", padding: 2 }}>
-                <EyeIcon size={16} color={token().colorTextLightSolid} />
+                <Eye size={16} color={token().colorTextLightSolid} />
               </View>
             </If>
             <If when={canShowRemove(file) && !mergedDisabled()}>
               <View onPress={() => actions.remove()} style={{ cursor: "pointer", padding: 2 }}>
-                <DeleteIcon size={16} color={token().colorTextLightSolid} />
+                <Delete size={16} color={token().colorTextLightSolid} />
               </View>
             </If>
           </View>
@@ -447,8 +457,8 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
                 props.iconRender(file, listType())
               ) : (
                 isUploading
-                  ? <LoadingIcon size={14} spin color={isErr ? token().colorError : token().colorIcon} />
-                  : <PaperClipIcon size={14} color={isErr ? token().colorError : token().colorIcon} />
+                  ? <Loading size={14} spin color={isErr ? token().colorError : token().colorIcon} />
+                  : <PaperClip size={14} color={isErr ? token().colorError : token().colorIcon} />
               )
             }
           >
@@ -499,12 +509,12 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
           >
             <If when={canShowDownload(file)}>
               <View onPress={() => actions.download()} style={{ cursor: "pointer", padding: 2 }}>
-                <DownloadIcon size={14} color={isErr ? token().colorError : token().colorTextDescription} />
+                <Download size={14} color={isErr ? token().colorError : token().colorTextDescription} />
               </View>
             </If>
             <If when={canShowRemove(file) && !mergedDisabled()}>
               <View onPress={() => actions.remove()} style={{ cursor: "pointer", padding: 2 }}>
-                <DeleteIcon size={14} color={isErr ? token().colorError : token().colorTextDescription} />
+                <Delete size={14} color={isErr ? token().colorError : token().colorTextDescription} />
               </View>
             </If>
           </View>
@@ -579,13 +589,13 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
                   transitionDuration: 300,
                 }}
               >
-                <PlusIcon size={18} color={mergedDisabled() ? token().colorTextDisabled : token().colorTextSecondary} />
+                <Plus size={18} color={mergedDisabled() ? token().colorTextDisabled : token().colorTextSecondary} />
                 <Text style={{ fontSize: token().fontSizeSM, color: mergedDisabled() ? token().colorTextDisabled : token().colorTextSecondary }}>Upload</Text>
               </View>
             ) : (
               <Button
                 disabled={mergedDisabled()}
-                onPress={() => void openPicker()}
+                onPress={fireUploadTrigger}
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
@@ -658,7 +668,7 @@ export function UploadDragger<T = unknown>(props: UploadDraggerProps<T>): JSX.El
           {props.children ?? (
             <View style={{ alignItems: "center" }}>
               <View style={{ marginBottom: 16 }}>
-                <InboxIcon size={48} color={props.disabled ? token().colorTextDisabled : token().colorPrimary} />
+                <Inbox size={48} color={props.disabled ? token().colorTextDisabled : token().colorPrimary} />
               </View>
               <Text style={{ fontSize: token().fontSizeLG, color: props.disabled ? token().colorTextDisabled : token().colorTextHeading, marginBottom: 4 }}>
                 Click or drag file to this area to upload

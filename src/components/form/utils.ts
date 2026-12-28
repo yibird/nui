@@ -184,7 +184,7 @@ export async function runSingleRule(
       case "string": ok = typeof value === "string"; break;
       case "number": ok = typeof value === "number" && Number.isFinite(value); break;
       case "integer": ok = typeof value === "number" && Number.isInteger(value); break;
-      case "float": ok = typeof value === "number" && !Number.isInteger(value); break;
+      case "float": ok = typeof value === "number" && Number.isFinite(value) && !Number.isInteger(value); break;
       case "boolean": ok = typeof value === "boolean"; break;
       case "array": ok = Array.isArray(value); break;
       case "object": ok = typeof value === "object" && value !== null && !Array.isArray(value); break;

@@ -6,7 +6,7 @@ import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useConfig } from "../config-provider";
 import { useFormItemInputContext } from "../form/context";
-import { CheckIcon } from "../_icons";
+import { Check } from "../_icons";
 import { useToken } from "../../theme";
 import type { CheckedValueType, CheckboxOptionType, CheckboxGroupContextValue, CheckboxProps, CheckboxGroupProps } from "./types";
 
@@ -34,7 +34,7 @@ function CheckboxComponent(props: CheckboxProps): JSX.Element {
         if (props.checked !== undefined) return props.checked;
         if (isFormBound()) {
           const fv = formCtx.value?.();
-          if (fv === undefined) return undefined;
+          if (fv === undefined) return falseVal();
           if (props.checkedValue !== undefined || props.unCheckedValue !== undefined) {
             return fv as CheckedValueType;
           }
@@ -58,8 +58,8 @@ function CheckboxComponent(props: CheckboxProps): JSX.Element {
     if (isDisabled()) return;
     props.onClick?.();
     if (inGroup()) {
-      groupCtx!.toggleOption({ value: props.value, disabled: props.disabled });
       const nextChecked = !groupCtx!.value().includes(props.value);
+      groupCtx!.toggleOption({ value: props.value, disabled: props.disabled });
       props.onChange?.({
         target: { checked: nextChecked, value: props.value, name: props.name ?? groupCtx!.name() },
         checked: nextChecked,
@@ -146,7 +146,7 @@ function CheckboxComponent(props: CheckboxProps): JSX.Element {
           when={props.indeterminate}
           else={
             <If when={isChecked()}>
-              <CheckIcon size={Math.max(10, boxSize() - 4)} color={isDisabled() ? token().colorTextDisabled : token().colorTextLightSolid} strokeWidth={2.6} />
+              <Check size={Math.max(10, boxSize() - 4)} color={isDisabled() ? token().colorTextDisabled : token().colorTextLightSolid} strokeWidth={2.6} />
             </If>
           }
         >
@@ -240,7 +240,7 @@ export function CheckboxGroup(props: CheckboxGroupProps): JSX.Element {
             flexDirection: "row",
             flexWrap: "wrap",
             alignItems: "center",
-            gap: 12,
+            gap: 8,
           },
           props.style,
           sem().styles.root,

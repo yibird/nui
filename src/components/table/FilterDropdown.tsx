@@ -3,7 +3,7 @@ import type { JSX, ViewRef } from "nsh";
 import { Input as BaseInput } from "nsh/base";
 import { PopupOverlay } from "../_internal";
 import { renderNode } from "../_utils/render";
-import { DownIcon, FilterIcon, RightIcon } from "../_icons";
+import { Down, Filter, Right } from "../_icons";
 import { useToken } from "../../theme";
 import type { Locale } from "../../locale";
 import { TableCheckbox, TableRadio } from "./controls";
@@ -66,7 +66,14 @@ export function TableFilterTrigger<T>(props: TableFilterTriggerProps<T>): JSX.El
   const closeDropdown = (viaOutsideOrEscape: boolean) => {
     if (viaOutsideOrEscape && props.col.filterOnClose !== false) {
       const vals = draftKeys();
-      props.onCommit(vals.length > 0 ? vals : null, true);
+      const prev = props.activeValue ?? [];
+      const unchanged =
+        vals.length === prev.length && vals.every((k, i) => String(k) === String(prev[i]));
+      if (unchanged) {
+        props.onOpenChange(false);
+      } else {
+        props.onCommit(vals.length > 0 ? vals : null, true);
+      }
       props.col.filterDropdownProps?.onOpenChange?.(false);
       return;
     }
@@ -152,11 +159,18 @@ export function TableFilterTrigger<T>(props: TableFilterTriggerProps<T>): JSX.El
       }
     };
 
+    let chevronPressHandled = false;
     return (
       <View>
         <View
           role="menuitem"
-          onPress={toggleNode}
+          onPress={() => {
+            if (chevronPressHandled) {
+              chevronPressHandled = false;
+              return;
+            }
+            toggleNode();
+          }}
           hoverStyle={{ backgroundColor: token().controlItemBgHover }}
           style={{
             flexDirection: "row",
@@ -175,7 +189,13 @@ export function TableFilterTrigger<T>(props: TableFilterTriggerProps<T>): JSX.El
           >
             <View
               role="button"
-              onPress={() => toggleTreeExpand(key)}
+              onPress={() => {
+                chevronPressHandled = true;
+                queueMicrotask(() => {
+                  chevronPressHandled = false;
+                });
+                toggleTreeExpand(key);
+              }}
               style={{
                 width: 14,
                 height: 14,
@@ -185,8 +205,8 @@ export function TableFilterTrigger<T>(props: TableFilterTriggerProps<T>): JSX.El
               }}
             >
               {isExpanded()
-                ? <DownIcon size={9} color={token().colorTextTertiary} />
-                : <RightIcon size={9} color={token().colorTextTertiary} />}
+                ? <Down size={9} color={token().colorTextTertiary} />
+                : <Right size={9} color={token().colorTextTertiary} />}
             </View>
           </If>
 
@@ -226,7 +246,7 @@ export function TableFilterTrigger<T>(props: TableFilterTriggerProps<T>): JSX.El
       return renderNode(fi);
     }
     return (
-      <FilterIcon size={12} color={isFiltered() ? token().colorPrimary : props.tableTokens.headerIconColor} />
+      <Filter size={12} color={isFiltered() ? token().colorPrimary : props.tableTokens.headerIconColor} />
     );
   };
 

@@ -5,7 +5,7 @@ import { genUid, isEmptyNode, renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles, parseSize } from "../_utils/style";
 import { useToken } from "../../theme";
-import { BarsIcon, LeftIcon, RightIcon } from "../_icons";
+import { Bars, Left, Right } from "../_icons";
 import type { SiderBreakpoint, SiderTheme, LayoutContextValue, LayoutSiderContextValue, BasicLayoutProps, LayoutProps, LayoutSiderProps } from "./types";
 
 export type { SiderBreakpoint, CollapseType, SiderTheme, SiderSemanticName, LayoutContextValue, LayoutSiderContextValue, BasicLayoutProps, LayoutProps, LayoutSiderSemanticClassNames, LayoutSiderSemanticStyles, LayoutSiderClassNamesType, LayoutSiderStylesType, LayoutSiderProps } from "./types";
@@ -174,10 +174,17 @@ export function LayoutSider(props: LayoutSiderProps): JSX.Element {
     const minW = SIDER_BREAKPOINT_MAP[bp];
     const isBelow = windowSize().width < minW;
     if (prevBelow === undefined || isBelow !== prevBelow) {
+      const isInitial = prevBelow === undefined;
       prevBelow = isBelow;
       broken.set(isBelow);
       props.onBreakpoint?.(isBelow);
-      if (untracked(collapsed) !== isBelow) {
+      if (isInitial) {
+        if (isBelow && !untracked(collapsed)) {
+          scheduleLayoutAnim();
+          setCollapsed(true);
+          props.onCollapse?.(true, "responsive");
+        }
+      } else if (untracked(collapsed) !== isBelow) {
         scheduleLayoutAnim();
         setCollapsed(isBelow);
         props.onCollapse?.(isBelow, "responsive");
@@ -232,8 +239,8 @@ export function LayoutSider(props: LayoutSiderProps): JSX.Element {
   const renderDefaultTriggerIcon = () => {
     const isLeft = collapsed() ? Boolean(props.reverseArrow) : !props.reverseArrow;
     return isLeft
-      ? <LeftIcon size={14} color={fgColor()} />
-      : <RightIcon size={14} color={fgColor()} />;
+      ? <Left size={14} color={fgColor()} />
+      : <Right size={14} color={fgColor()} />;
   };
 
   const ctxValue: LayoutSiderContextValue = {
@@ -334,7 +341,7 @@ export function LayoutSider(props: LayoutSiderProps): JSX.Element {
           >
             {!isEmptyNode(props.trigger)
               ? renderNode(props.trigger, { color: fgColor() })
-              : <BarsIcon size={18} color={fgColor()} />}
+              : <Bars size={18} color={fgColor()} />}
           </View>
         </If>
       </View>

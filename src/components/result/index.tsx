@@ -5,7 +5,7 @@ import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import type { IconName } from "../icon";
-import { CheckCircleFilledIcon, CloseCircleFilledIcon, ExclamationCircleFilledIcon, InfoCircleFilledIcon } from "../_icons";
+import { CheckCircleFilled, CloseCircleFilled, ExclamationCircleFilled, InfoCircleFilled } from "../_icons";
 import type { ExceptionStatusType, ResultStatusType, ResultSemanticClassNames, ResultSemanticStyles, ResultProps } from "./types";
 
 export type { ExceptionStatusType, ResultStatusType, ResultSemanticClassNames, ResultSemanticStyles, ResultClassNamesType, ResultStylesType, ResultProps } from "./types";
@@ -122,10 +122,10 @@ function ResultComponent(props: ResultProps): JSX.Element {
     }
     const name = IconMap[s] ?? "info-circle-filled";
     switch (name) {
-      case "check-circle-filled": return <CheckCircleFilledIcon size={72} color={statusColor()} />;
-      case "close-circle-filled": return <CloseCircleFilledIcon size={72} color={statusColor()} />;
-      case "exclamation-circle-filled": return <ExclamationCircleFilledIcon size={72} color={statusColor()} />;
-      default: return <InfoCircleFilledIcon size={72} color={statusColor()} />;
+      case "check-circle-filled": return <CheckCircleFilled size={72} color={statusColor()} />;
+      case "close-circle-filled": return <CloseCircleFilled size={72} color={statusColor()} />;
+      case "exclamation-circle-filled": return <ExclamationCircleFilled size={72} color={statusColor()} />;
+      default: return <InfoCircleFilled size={72} color={statusColor()} />;
     }
   };
 

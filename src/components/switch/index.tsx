@@ -1,13 +1,13 @@
 import { Animated, cleanup, computed, createAnimatedValue, effect, signal, View } from "nsh";
 import type { JSX } from "nsh";
 import { useMergedState } from "../_hooks";
-import { EASE_MATERIAL } from "../_utils/motion";
+import { EASE_MATERIAL } from "../_constant/motion";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useConfig } from "../config-provider";
 import { useFormItemInputContext } from "../form/context";
-import { LoadingIcon } from "../_icons";
+import { Loading } from "../_icons";
 import { useToken } from "../../theme";
 import type { SwitchCheckedValueType, SwitchProps } from "./types";
 
@@ -32,7 +32,7 @@ export function Switch(props: SwitchProps): JSX.Element {
         if (props.value !== undefined) return props.value;
         if (isFormBound()) {
           const fv = formCtx.value?.();
-          if (fv === undefined) return undefined;
+          if (fv === undefined) return props.unCheckedValue !== undefined ? props.unCheckedValue : false;
           if (props.checkedValue !== undefined || props.unCheckedValue !== undefined) {
             return fv as SwitchCheckedValueType;
           }
@@ -194,7 +194,7 @@ export function Switch(props: SwitchProps): JSX.Element {
         )}
       >
         <If when={props.loading}>
-          <LoadingIcon spin size={isSmall() ? 9 : 14} color={isChecked() ? token().colorPrimary : token().colorTextSecondary} />
+          <Loading spin size={isSmall() ? 9 : 14} color={isChecked() ? token().colorPrimary : token().colorTextSecondary} />
         </If>
       </View>
     </View>

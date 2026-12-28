@@ -1,18 +1,19 @@
 import { Animated, cleanup, computed, createAnimatedValue, effect, signal, untracked, View } from "nsh";
 import type { JSX, ViewStyle } from "nsh";
 import { Button } from "nsh/base";
-import { EASE_OUT } from "../_utils/motion";
+import { EASE_OUT } from "../_constant/motion";
+import { isArray, isFiniteNumber, isFunc, isNullish, isObject } from "../_utils/is";
 import { clamp, cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { useLocale } from "../config-provider";
-import { DownIcon, LeftIcon, RightIcon, UpIcon } from "../_icons";
+import { Down, Left, Right, Up } from "../_icons";
 import type { CarouselEffect, DotPlacement, CarouselRef, CarouselProps } from "./types";
 
 export type { CarouselEffect, DotPlacement, CarouselRef, CarouselProps } from "./types";
 
 function flattenSlides(node: JSX.Element): JSX.Element[] {
-  if (node === null || node === undefined || node === false || node === true) return [];
-  if (Array.isArray(node)) {
+  if (isNullish(node) || node === false || node === true) return [];
+  if (isArray(node)) {
     const out: JSX.Element[] = [];
     for (const item of node) {
       out.push(...flattenSlides(item));
@@ -66,13 +67,13 @@ export function Carousel(props: CarouselProps): JSX.Element {
   const autoplaySpeed = () => props.autoplaySpeed ?? 3000;
   const isAutoplay = () => Boolean(props.autoplay);
   const showDotDuration = () =>
-    typeof props.autoplay === "object" && props.autoplay !== null && Boolean(props.autoplay.dotDuration);
+    isObject(props.autoplay) && Boolean(props.autoplay.dotDuration);
 
   const placement = computed(() => normalizeDotPlacement(props.dotPlacement, props.dotPosition));
   const isVerticalDots = computed(() => placement() === "start" || placement() === "end");
   const showDots = () => props.dots !== false && slideCount() > 0;
   const dotsCustomClass = () =>
-    typeof props.dots === "object" && props.dots !== null ? props.dots.class : undefined;
+    isObject(props.dots) ? props.dots.class : undefined;
 
   let dotAnimHandle: { stop: () => void } | null = null;
 
@@ -180,8 +181,8 @@ export function Carousel(props: CarouselProps): JSX.Element {
   // React to controlled slickGoTo prop
   effect(() => {
     const target = props.slickGoTo;
-    if (typeof target === "number" && Number.isFinite(target)) {
-      goTo(target);
+    if (isFiniteNumber(target)) {
+      untracked(() => goTo(target));
     }
   });
 
@@ -192,9 +193,9 @@ export function Carousel(props: CarouselProps): JSX.Element {
     prev,
     autoPlay: () => restartDotProgress(),
   };
-  if (typeof props.ref === "function") {
+  if (isFunc(props.ref)) {
     props.ref(api);
-  } else if (props.ref && typeof props.ref === "object") {
+  } else if (isObject(props.ref)) {
     Object.assign(props.ref, api);
   }
 
@@ -404,8 +405,8 @@ export function Carousel(props: CarouselProps): JSX.Element {
         >
           {() =>
             props.prevArrow ?? (isVerticalDots()
-              ? <UpIcon size={16} color="#ffffff" strokeWidth={2} />
-              : <LeftIcon size={16} color="#ffffff" strokeWidth={2} />)
+              ? <Up size={16} color="#ffffff" strokeWidth={2} />
+              : <Left size={16} color="#ffffff" strokeWidth={2} />)
           }
         </Button>
         <Button
@@ -420,8 +421,8 @@ export function Carousel(props: CarouselProps): JSX.Element {
         >
           {() =>
             props.nextArrow ?? (isVerticalDots()
-              ? <DownIcon size={16} color="#ffffff" strokeWidth={2} />
-              : <RightIcon size={16} color="#ffffff" strokeWidth={2} />)
+              ? <Down size={16} color="#ffffff" strokeWidth={2} />
+              : <Right size={16} color="#ffffff" strokeWidth={2} />)
           }
         </Button>
       </If>
@@ -461,7 +462,8 @@ export function Carousel(props: CarouselProps): JSX.Element {
                         left: 0,
                         right: 0,
                         bottom: 0,
-                        backgroundColor: token().colorWhite,
+                        backgroundColor: token().colorPrimary,
+                        transformOrigin: isVerticalDots() ? "top" : "left",
                         transform: isVerticalDots()
                           ? [{ scaleY: dotProgress }]
                           : [{ scaleX: dotProgress }],

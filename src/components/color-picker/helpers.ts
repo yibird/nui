@@ -11,6 +11,7 @@ export function toAggregationColor(val: ColorValueType | undefined): Aggregation
   if (val instanceof AggregationColor) return val;
   if (Array.isArray(val)) return new AggregationColor(val);
   if (typeof val === "string" && val.trim()) return new AggregationColor(val);
+  if (val === null) return new AggregationColor("rgba(0,0,0,0)");
   return new AggregationColor("#1677ff");
 }
 

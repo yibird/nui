@@ -1,6 +1,6 @@
 import { View } from "nsh";
 import type { ViewStyle } from "nsh";
-import { CheckIcon } from "../_icons";
+import { Check } from "../_icons";
 import { useToken } from "../../theme";
 
 export function TableCheckbox(props: {
@@ -45,7 +45,7 @@ export function TableCheckbox(props: {
       }}
     >
       <If when={props.checked}>
-        <CheckIcon size={11} color={props.disabled ? token().colorTextDisabled : "#ffffff"} strokeWidth={2.5} />
+        <Check size={11} color={props.disabled ? token().colorTextDisabled : "#ffffff"} strokeWidth={2.5} />
       </If>
       <If when={!props.checked && Boolean(props.indeterminate)}>
         <View

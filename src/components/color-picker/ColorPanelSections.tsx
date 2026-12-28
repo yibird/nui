@@ -6,7 +6,7 @@ import { renderNode } from "../_utils/render";
 import { clamp } from "../_utils/style";
 import { useToken } from "../../theme";
 import type { RGB } from "../../theme/palette";
-import { CloseIcon, DownIcon, PlusIcon } from "../_icons";
+import { Close, Down, Plus } from "../_icons";
 import { BOARD_W, drawCheckerboard, toAggregationColor } from "./helpers";
 import type { ColorFormatType, ColorPresetItem } from "./types";
 
@@ -58,7 +58,7 @@ export function GradientStopsBar(props: {
             cursor: "pointer",
           }}
         >
-          <PlusIcon size={12} color={token().colorTextSecondary} />
+          <Plus size={12} color={token().colorTextSecondary} />
         </View>
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
@@ -83,7 +83,7 @@ export function GradientStopsBar(props: {
               <Text style={{ fontSize: 11, color: token().colorText }}>{`${Math.round(st().percent)}%`}</Text>
               <If when={props.stops().length > 2}>
                 <View onPress={() => props.onRemoveStop(idx())} style={{ cursor: "pointer" }}>
-                  <CloseIcon size={9} color={token().colorTextSecondary} />
+                  <Close size={9} color={token().colorTextSecondary} />
                 </View>
               </If>
             </View>
@@ -147,7 +147,7 @@ export function ColorValueInputs(props: {
           {props.format().toUpperCase()}
         </Text>
         <If when={!props.disabledFormat}>
-          <DownIcon size={10} color={token().colorTextSecondary} />
+          <Down size={10} color={token().colorTextSecondary} />
         </If>
       </View>
 
@@ -248,7 +248,7 @@ export function ColorPresets(props: {
                 onPress={() => props.onToggle(pKey(), preset().defaultOpen ?? true)}
                 style={{ flexDirection: "row", alignItems: "center", gap: 4, cursor: "pointer" }}
               >
-                <DownIcon size={10} color={token().colorTextSecondary} rotate={expanded() ? 0 : -90} />
+                <Down size={10} color={token().colorTextSecondary} rotate={expanded() ? 0 : -90} />
                 {renderNode(preset().label, { fontSize: token().fontSizeSM, color: token().colorTextSecondary })}
               </View>
               <If when={expanded()}>

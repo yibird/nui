@@ -5,7 +5,7 @@ import { genUid, isEmptyNode, renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { clamp, cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
-import { DownIcon, LeftIcon, RightIcon, UpIcon } from "../_icons";
+import { Down, Left, Right, Up } from "../_icons";
 import type { SplitterOrientation, SplitterPanelProps, SplitterProps, SplitterContextValue } from "./types";
 
 export type { SplitterOrientation, SplitterSemanticName, SplitterCollapsibleConfig, SplitterPanelProps, PanelProps, SplitterProps, SplitterContextValue } from "./types";
@@ -560,8 +560,8 @@ function SplitBar(props: SplitBarProps): JSX.Element {
           {!isEmptyNode(ctx.collapsibleIcon()?.start)
             ? renderNode(ctx.collapsibleIcon()?.start)
             : isVert()
-              ? (prevCollapsed() ? <DownIcon size={10} color={token().colorText} /> : <UpIcon size={10} color={token().colorText} />)
-              : (prevCollapsed() ? <RightIcon size={10} color={token().colorText} /> : <LeftIcon size={10} color={token().colorText} />)}
+              ? (prevCollapsed() ? <Down size={10} color={token().colorText} /> : <Up size={10} color={token().colorText} />)
+              : (prevCollapsed() ? <Right size={10} color={token().colorText} /> : <Left size={10} color={token().colorText} />)}
         </View>
       </If>
 
@@ -594,8 +594,8 @@ function SplitBar(props: SplitBarProps): JSX.Element {
           {!isEmptyNode(ctx.collapsibleIcon()?.end)
             ? renderNode(ctx.collapsibleIcon()?.end)
             : isVert()
-              ? (nextCollapsed() ? <UpIcon size={10} color={token().colorText} /> : <DownIcon size={10} color={token().colorText} />)
-              : (nextCollapsed() ? <LeftIcon size={10} color={token().colorText} /> : <RightIcon size={10} color={token().colorText} />)}
+              ? (nextCollapsed() ? <Up size={10} color={token().colorText} /> : <Down size={10} color={token().colorText} />)
+              : (nextCollapsed() ? <Left size={10} color={token().colorText} /> : <Right size={10} color={token().colorText} />)}
         </View>
       </If>
     </View>

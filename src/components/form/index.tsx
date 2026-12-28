@@ -115,41 +115,36 @@ function FormComponent<Values = Record<string, unknown>>(props: FormProps<Values
     resetFields: () => formInstance.resetFields(),
   };
 
-  const inner = (
-    <FormActionsContext.Provider value={actionsCtxValue}>
-      <FormContext.Provider value={ctxValue}>
-        <View
-          class={cx(props.rootClass, props.class, semantic().classes.root)}
-          style={mergeStyles(
-            {
-              flexDirection: props.layout === "inline" ? "row" : "column",
-              flexWrap: props.layout === "inline" ? "wrap" : "nowrap",
-              columnGap: props.layout === "inline" ? 16 : 0,
-              rowGap: props.layout === "inline" ? 12 : 0,
-              alignItems: props.layout === "inline" ? "flex-start" : "stretch",
-            },
-            props.style,
-            semantic().styles.root as StyleProp<ViewStyle>,
-          )}
-        >
-          {props.children}
-        </View>
-      </FormContext.Provider>
-    </FormActionsContext.Provider>
-  );
+  const layoutStyle = (): ViewStyle => ({
+    flexDirection: props.layout === "inline" ? "row" : "column",
+    flexWrap: props.layout === "inline" ? "wrap" : "nowrap",
+    columnGap: props.layout === "inline" ? 16 : 0,
+    rowGap: props.layout === "inline" ? 12 : 0,
+    alignItems: props.layout === "inline" ? "flex-start" : "stretch",
+  });
 
-  if (props.disabled !== undefined || props.size !== undefined || props.variant !== undefined) {
-    return (
-      <ConfigProvider
-        componentDisabled={props.disabled}
-        componentSize={props.size}
-        variant={props.variant}
-      >
-        {inner}
-      </ConfigProvider>
-    );
-  }
-  return inner;
+  return (
+    <ConfigProvider
+      componentDisabled={props.disabled}
+      componentSize={props.size}
+      variant={props.variant}
+    >
+      <FormActionsContext.Provider value={actionsCtxValue}>
+        <FormContext.Provider value={ctxValue}>
+          <View
+            class={cx(props.rootClass, props.class, semantic().classes.root)}
+            style={mergeStyles(
+              layoutStyle(),
+              props.style,
+              semantic().styles.root as StyleProp<ViewStyle>,
+            )}
+          >
+            {props.children}
+          </View>
+        </FormContext.Provider>
+      </FormActionsContext.Provider>
+    </ConfigProvider>
+  );
 }
 
 export const Form = Object.assign(FormComponent, {

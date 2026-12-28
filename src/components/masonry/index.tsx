@@ -2,7 +2,8 @@ import { Animated, cleanup, computed, createAnimatedValue, effect, Scroll, signa
 import type { JSX, ViewRef, ViewStyle } from "nsh";
 import { computeVirtualMasonryLayout } from "../_components";
 import { useBreakpoint, useThrottle } from "../_hooks";
-import { EASE_OUT } from "../_utils/motion";
+import { EASE_OUT } from "../_constant/motion";
+import { isArray, isFiniteNumber, isNumber } from "../_utils/is";
 import { renderNode } from "../_utils/render";
 import { resolveResponsiveValue } from "../_utils/responsive";
 import { resolveSemantic } from "../_utils/semantic";
@@ -81,7 +82,7 @@ export function Masonry<T = unknown>(props: MasonryProps<T>): JSX.Element {
     const g = props.gutter;
     const s = screens();
     if (!g) return [0, 0];
-    if (Array.isArray(g)) {
+    if (isArray(g)) {
       return [
         resolveResponsiveValue(g[0], s, 0) ?? 0,
         resolveResponsiveValue(g[1], s, 0) ?? 0,
@@ -92,7 +93,7 @@ export function Masonry<T = unknown>(props: MasonryProps<T>): JSX.Element {
   });
 
   const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
-  const useVirtual = () => Boolean(props.virtual && typeof props.height === "number");
+  const useVirtual = () => Boolean(props.virtual && isNumber(props.height));
 
   const flatLayout = computed<{
     placements: Array<FlatPlacedItem<T>>;
@@ -114,7 +115,7 @@ export function Masonry<T = unknown>(props: MasonryProps<T>): JSX.Element {
 
     list.forEach((item, index) => {
       let targetCol = 0;
-      if (item.column !== undefined && Number.isFinite(item.column)) {
+      if (isFiniteNumber(item.column)) {
         targetCol = clamp(Math.floor(item.column), 0, count - 1);
       } else {
         let minHeight = colHeights[0]!;
@@ -172,7 +173,7 @@ export function Masonry<T = unknown>(props: MasonryProps<T>): JSX.Element {
     const layout = flatLayout();
     const cW = containerWidth();
     const sig = `${layout.totalHeight}|` + layout.placements
-      .map((p) => `${p.item.key}:${p.column}:${Math.round(typeof p.left === "number" ? p.left : 0)}:${Math.round(p.top)}:${Math.round(typeof p.width === "number" ? p.width : 0)}`)
+      .map((p) => `${p.item.key}:${p.column}:${Math.round(isNumber(p.left) ? p.left : 0)}:${Math.round(p.top)}:${Math.round(isNumber(p.width) ? p.width : 0)}`)
       .join(",");
 
     if (prevLayoutSig && sig !== prevLayoutSig && hadContainerWidth && cW > 0 && token().motion !== false) {

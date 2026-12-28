@@ -1,7 +1,8 @@
 import { Animated, cleanup, computed, createAnimatedValue, PanResponder, signal, Text, View } from "nsh";
 import type { JSX, KeyEvent, ViewRef, ViewStyle } from "nsh";
 import { useMergedState, useThrottle } from "../_hooks";
-import { EASE_OUT } from "../_utils/motion";
+import { EASE_OUT } from "../_constant/motion";
+import { isArray, isNumber, isObject, isPlainObject } from "../_utils/is";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { alphaColor, clamp, cx, mergeStyles } from "../_utils/style";
@@ -187,7 +188,7 @@ export function Slider(props: SliderProps): JSX.Element {
   const isReverse = () => Boolean(props.reverse);
   const isRange = () => Boolean(props.range);
   const rangeConfig = (): SliderRangeConfig =>
-    props.range && typeof props.range === "object" ? props.range : {};
+    isObject(props.range) ? props.range : {};
   const isDraggableTrack = () => isRange() && Boolean(rangeConfig().draggableTrack);
   const isEditable = () => isRange() && Boolean(rangeConfig().editable);
   const minCount = () => rangeConfig().minCount ?? 1;
@@ -197,12 +198,12 @@ export function Slider(props: SliderProps): JSX.Element {
   const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
 
   const isAllDisabled = () => {
-    if (Array.isArray(props.disabled)) return props.disabled.every(Boolean);
+    if (isArray(props.disabled)) return props.disabled.every(Boolean);
     return Boolean(props.disabled ?? cfg.componentDisabled());
   };
 
   const isHandleDisabled = (idx: number) => {
-    if (Array.isArray(props.disabled)) return Boolean(props.disabled[idx]);
+    if (isArray(props.disabled)) return Boolean(props.disabled[idx]);
     return Boolean(props.disabled ?? cfg.componentDisabled());
   };
 
@@ -226,12 +227,12 @@ export function Slider(props: SliderProps): JSX.Element {
   const values = computed<number[]>(() => {
     const cur = rawVal();
     if (isRange()) {
-      if (Array.isArray(cur) && cur.length > 0) {
+      if (isArray(cur) && cur.length > 0) {
         return cur.map((v) => clamp(v, min(), max()));
       }
-      return [min(), clamp(typeof cur === "number" ? cur : min(), min(), max())];
+      return [min(), clamp(isNumber(cur) ? cur : min(), min(), max())];
     }
-    const n = Array.isArray(cur) ? (cur[0] ?? min()) : (cur ?? min());
+    const n = isArray(cur) ? (cur[0] ?? min()) : (cur ?? min());
     return [clamp(n, min(), max())];
   });
 
@@ -295,10 +296,15 @@ export function Slider(props: SliderProps): JSX.Element {
   };
 
   const commitValue = (nextArr: number[], complete = false) => {
+    const prevArr = values();
+    const unchanged =
+      prevArr.length === nextArr.length && prevArr.every((v, i) => v === nextArr[i]);
     const out: SliderValue = isRange() ? [...nextArr] : nextArr[0]!;
-    setRawVal(out);
-    props.onChange?.(out);
-    formCtx.onFieldChange?.(out);
+    if (!unchanged) {
+      setRawVal(out);
+      props.onChange?.(out);
+      formCtx.onFieldChange?.(out);
+    }
     if (complete) props.onChangeComplete?.(out);
   };
 
@@ -332,7 +338,7 @@ export function Slider(props: SliderProps): JSX.Element {
     const arr = [...values()];
     if (isRange()) {
       // Do not allow dragging past a disabled handle when per-handle disabled flags are set.
-      if (Array.isArray(props.disabled)) {
+      if (isArray(props.disabled)) {
         let loBound = min();
         let hiBound = max();
         for (let i = 0; i < idx; i += 1) {
@@ -397,7 +403,7 @@ export function Slider(props: SliderProps): JSX.Element {
     const rawValAtPtr = min() + (isReverse() ? 1 - clamp(ratio, 0, 1) : clamp(ratio, 0, 1)) * span;
 
     // Pressing directly on a disabled handle must be ignored (never grab a neighbor handle).
-    if (Array.isArray(props.disabled)) {
+    if (isArray(props.disabled)) {
       for (let i = 0; i < arr.length; i += 1) {
         if (isHandleDisabled(i) && Math.abs(arr[i]! - rawValAtPtr) / span <= 0.04) {
           return;
@@ -564,14 +570,26 @@ export function Slider(props: SliderProps): JSX.Element {
     if (props.step === null) {
       const keys = markKeys();
       if (keys.length === 0) return;
-      const curIdx = keys.findIndex((k) => k >= cur);
+      const exactIdx = keys.findIndex((k) => k === cur);
       if (key === "ArrowRight" || key === "ArrowUp" || key === "PageUp") {
         const move = stepDir(1);
-        const ni = clamp((curIdx === -1 ? keys.length - 1 : curIdx) + move, 0, keys.length - 1);
+        const baseIdx =
+          exactIdx >= 0
+            ? exactIdx + move
+            : move > 0
+              ? keys.findIndex((k) => k > cur)
+              : keys.findLastIndex((k) => k < cur);
+        const ni = clamp(baseIdx === -1 ? (move > 0 ? keys.length - 1 : 0) : baseIdx, 0, keys.length - 1);
         nextVal = keys[ni];
       } else if (key === "ArrowLeft" || key === "ArrowDown" || key === "PageDown") {
         const move = stepDir(-1);
-        const ni = clamp((curIdx === -1 ? 0 : curIdx) + move, 0, keys.length - 1);
+        const baseIdx =
+          exactIdx >= 0
+            ? exactIdx + move
+            : move < 0
+              ? keys.findLastIndex((k) => k < cur)
+              : keys.findIndex((k) => k > cur);
+        const ni = clamp(baseIdx === -1 ? (move < 0 ? 0 : keys.length - 1) : baseIdx, 0, keys.length - 1);
         nextVal = keys[ni];
       } else if (key === "Home") {
         nextVal = keys[0];
@@ -907,7 +925,7 @@ export function Slider(props: SliderProps): JSX.Element {
               const entry = () => props.marks?.[mk()];
               const isObj = () => {
                 const e = entry();
-                return e !== null && typeof e === "object" && !Array.isArray(e) && ("label" in e || "style" in e);
+                return isPlainObject(e) && ("label" in e || "style" in e);
               };
               const label = () => (isObj() ? (entry() as SliderMarkObj).label : (entry() as JSX.Element));
               const customStyle = () => (isObj() ? (entry() as SliderMarkObj).style : undefined);

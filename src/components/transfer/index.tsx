@@ -9,7 +9,7 @@ import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { useConfig, useLocale } from "../config-provider";
 import { useFormItemInputContext, type ValidateStatus } from "../form/context";
-import { CloseCircleFilledIcon, DeleteIcon, LeftIcon, RightIcon, SearchIcon } from "../_icons";
+import { CloseCircleFilled, Delete, Left, Right, Search } from "../_icons";
 import type { TransferKey, TransferDirection, TransferItem, TransferRenderResultObject, TransferRenderResult, TransferProps } from "./types";
 
 export type { TransferKey, TransferDirection, TransferItem, TransferRenderResultObject, TransferRenderResult, TransferSearchOption, TransferPaginationType, TransferSemanticName, TransferProps } from "./types";
@@ -75,8 +75,8 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
     const targetSet = new Set(targetKeys());
     const source: RecordType[] = [];
     const target: RecordType[] = [];
-    all.forEach((item) => {
-      if (targetSet.has(getKey(item))) target.push(item);
+    all.forEach((item, idx) => {
+      if (targetSet.has(getKey(item, idx))) target.push(item);
       else source.push(item);
     });
     return { source, target };
@@ -101,12 +101,12 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
   const rightFiltered = computed(() => filterList(splitLists().target, rightSearch(), "right"));
 
   const sourceSelectedKeys = computed(() => {
-    const set = new Set(splitLists().source.map((it) => getKey(it)));
+    const set = new Set(splitLists().source.map((it, i) => getKey(it, i)));
     return selectedKeys().filter((k) => set.has(k));
   });
 
   const targetSelectedKeys = computed(() => {
-    const set = new Set(splitLists().target.map((it) => getKey(it)));
+    const set = new Set(splitLists().target.map((it, i) => getKey(it, i)));
     return selectedKeys().filter((k) => set.has(k));
   });
 
@@ -125,7 +125,7 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
   };
 
   const toggleSelectAll = (items: RecordType[], dir: TransferDirection) => {
-    const selectableKeys = items.filter((it) => !it.disabled).map((it) => getKey(it));
+    const selectableKeys = items.filter((it) => !it.disabled).map((it, i) => getKey(it, i));
     const cur = new Set(dir === "left" ? sourceSelectedKeys() : targetSelectedKeys());
     const allSelected = selectableKeys.length > 0 && selectableKeys.every((k) => cur.has(k));
     if (allSelected) {
@@ -145,7 +145,10 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
       (() => {
         const list = dir === "right" ? splitLists().source : splitLists().target;
         const byKey = new Map<TransferKey, RecordType>();
-        for (const it of list) byKey.set(getKey(it), it);
+        for (let i = 0; i < list.length; i += 1) {
+          const it = list[i]!;
+          byKey.set(getKey(it, i), it);
+        }
         return (dir === "right" ? sourceSelectedKeys() : targetSelectedKeys()).filter((k) => {
           const found = byKey.get(k);
           return found && !found.disabled;
@@ -303,7 +306,7 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
                 gap: 6,
               }}
             >
-              <SearchIcon size={12} color={token().colorTextQuaternary} />
+              <Search size={12} color={token().colorTextQuaternary} />
               <BaseInput
                 value={query()}
                 disabled={mergedDisabled()}
@@ -318,7 +321,7 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
               />
               <If when={query().length > 0 && !mergedDisabled()}>
                 <View onPress={() => setQuery("")} style={{ cursor: "pointer" }}>
-                  <CloseCircleFilledIcon size={12} color={token().colorTextQuaternary} />
+                  <CloseCircleFilled size={12} color={token().colorTextQuaternary} />
                 </View>
               </If>
             </View>
@@ -349,11 +352,16 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
                 const isOneWayRight = () => Boolean(props.oneWay && !isLeft);
                 const rmHover = signal(false);
                 const rendered = () => renderItemContent(item());
+                let checkboxPressHandled = false;
 
                 return (
                   <View
                     class={semantic().classes.item}
                     onPress={() => {
+                      if (checkboxPressHandled) {
+                        checkboxPressHandled = false;
+                        return;
+                      }
                       if (isRowDisabled()) return;
                       if (showCheckbox()) toggleItem(key(), dir);
                     }}
@@ -386,7 +394,13 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
                       <MiniCheckbox
                         checked={checked()}
                         disabled={isRowDisabled()}
-                        onPress={() => toggleItem(key(), dir)}
+                        onPress={() => {
+                          checkboxPressHandled = true;
+                          queueMicrotask(() => {
+                            checkboxPressHandled = false;
+                          });
+                          if (!isRowDisabled()) toggleItem(key(), dir);
+                        }}
                       />
                     </If>
                     <View class={semantic().classes.itemContent} style={mergeStyles({ flex: 1 }, semantic().styles.itemContent)}>
@@ -402,7 +416,7 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
                         onPress={() => moveKeys("left", [key()])}
                         style={{ padding: 0, cursor: "pointer", transitionProperty: "all", transitionDuration: 300 }}
                       >
-                        <DeleteIcon size={13} color={rmHover() ? token().colorTextSecondary : token().colorBorder} />
+                        <Delete size={13} color={rmHover() ? token().colorTextSecondary : token().colorBorder} />
                       </View>
                     </If>
                   </View>
@@ -438,7 +452,7 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
                 cursor: page() <= 1 ? "not-allowed" : "pointer",
               }}
             >
-              <LeftIcon size={12} color={token().colorTextSecondary} />
+              <Left size={12} color={token().colorTextSecondary} />
             </Button>
             <Text style={{ fontSize: token().fontSizeSM, color: token().colorTextSecondary }}>
               {`${Math.min(page(), totalPages())} / ${totalPages()}`}
@@ -456,7 +470,7 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
                 cursor: page() >= totalPages() ? "not-allowed" : "pointer",
               }}
             >
-              <RightIcon size={12} color={token().colorTextSecondary} />
+              <Right size={12} color={token().colorTextSecondary} />
             </Button>
           </View>
         </If>
@@ -531,7 +545,7 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
           {rightOp() !== undefined
             ? renderNode(rightOp(), { fontSize: token().fontSizeSM, color: canMoveRight() ? "#ffffff" : token().colorTextDisabled })
             : null}
-          <RightIcon size={12} color={canMoveRight() ? "#ffffff" : token().colorTextDisabled} />
+          <Right size={12} color={canMoveRight() ? "#ffffff" : token().colorTextDisabled} />
         </Button>
 
         <If when={!props.oneWay}>
@@ -554,7 +568,7 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
               cursor: canMoveLeft() ? "pointer" : "not-allowed",
             }}
           >
-            <LeftIcon size={12} color={canMoveLeft() ? "#ffffff" : token().colorTextDisabled} />
+            <Left size={12} color={canMoveLeft() ? "#ffffff" : token().colorTextDisabled} />
             {leftOp() !== undefined
               ? renderNode(leftOp(), { fontSize: token().fontSizeSM, color: canMoveLeft() ? "#ffffff" : token().colorTextDisabled })
               : null}

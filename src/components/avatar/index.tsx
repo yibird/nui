@@ -137,7 +137,7 @@ function AvatarBase(props: AvatarProps): JSX.Element {
           width: pxSize(),
           height: pxSize(),
           borderRadius: radius(),
-          borderWidth: 1,
+          borderWidth: groupCtx.inGroup() ? 1 : 0,
           borderColor: groupCtx.inGroup() ? token().colorBgContainer : "transparent",
           backgroundColor: hasAnyMedia() ? "transparent" : token().colorTextPlaceholder,
           alignItems: "center",

@@ -182,7 +182,7 @@ export function MenuItem(props: MenuItemProps): JSX.Element {
               minHeight: isDropdown ? token().controlHeight : token().controlHeightLG,
               height: isDropdown ? undefined : token().controlHeightLG,
               marginHorizontal: isDropdown ? 0 : 4,
-              marginVertical: isDropdown ? 0 : 4,
+              marginBottom: isDropdown ? 0 : 4,
               paddingLeft: paddingLeft(),
               paddingRight: isCollapsedTop() ? 0 : isDropdown ? 12 : token().padding,
               paddingVertical: isDropdown ? 5 : 0,
@@ -266,13 +266,16 @@ export function MenuItem(props: MenuItemProps): JSX.Element {
     </View>
   );
 
-  if (isCollapsedTop() && props.tooltip !== false) {
-    const ttProps = typeof props.tooltip === "object" && props.tooltip ? props.tooltip : {};
-    return (
-      <Tooltip placement="right" title={labelContent()} {...ttProps}>
-        {rowEl}
-      </Tooltip>
-    );
-  }
-  return rowEl;
+  return (
+    <If when={isCollapsedTop() && props.tooltip !== false} else={rowEl}>
+      {() => {
+        const ttProps = typeof props.tooltip === "object" && props.tooltip ? props.tooltip : {};
+        return (
+          <Tooltip placement="right" title={labelContent()} {...ttProps}>
+            {rowEl}
+          </Tooltip>
+        );
+      }}
+    </If>
+  );
 }

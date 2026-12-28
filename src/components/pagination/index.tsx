@@ -9,7 +9,7 @@ import { cx, mergeStyles } from "../_utils/style";
 import type { PaginationLocale as BasePaginationLocale } from "../../locale/interface";
 import { useToken } from "../../theme";
 import { normalizeSize, useConfig, useLocale } from "../config-provider";
-import { DoubleLeftIcon, DoubleRightIcon, LeftIcon, RightIcon } from "../_icons";
+import { DoubleLeft, DoubleRight, Left, Right } from "../_icons";
 import { Select } from "../select";
 import type { PaginationOnChangeInfo, PaginationProps } from "./types";
 
@@ -204,7 +204,7 @@ export function Pagination(props: PaginationProps): JSX.Element {
     const iconEl =
       props.prevIcon !== undefined
         ? renderNode(props.prevIcon)
-        : <LeftIcon size={12} color={prevDisabled() ? token().colorTextDisabled : token().colorText} />;
+        : <Left size={12} color={prevDisabled() ? token().colorTextDisabled : token().colorText} />;
     return (
       <Button
         disabled={prevDisabled()}
@@ -224,7 +224,7 @@ export function Pagination(props: PaginationProps): JSX.Element {
     const iconEl =
       props.nextIcon !== undefined
         ? renderNode(props.nextIcon)
-        : <RightIcon size={12} color={nextDisabled() ? token().colorTextDisabled : token().colorText} />;
+        : <Right size={12} color={nextDisabled() ? token().colorTextDisabled : token().colorText} />;
     return (
       <Button
         disabled={nextDisabled()}
@@ -366,7 +366,7 @@ export function Pagination(props: PaginationProps): JSX.Element {
                           props.jumpPrevIcon !== undefined
                             ? renderNode(props.jumpPrevIcon)
                             : jumpPrevHover() && !props.disabled
-                              ? <DoubleLeftIcon size={12} color={token().colorPrimary} />
+                              ? <DoubleLeft size={12} color={token().colorPrimary} />
                               : <Text style={{ color: token().colorTextQuaternary, fontSize: fontSize(), letterSpacing: 2, transitionProperty: "all", transitionDuration: 200 }}>•••</Text>;
                         return wrapItemRender(target, "jump-prev", iconEl);
                       }}
@@ -394,7 +394,7 @@ export function Pagination(props: PaginationProps): JSX.Element {
                           props.jumpNextIcon !== undefined
                             ? renderNode(props.jumpNextIcon)
                             : jumpNextHover() && !props.disabled
-                              ? <DoubleRightIcon size={12} color={token().colorPrimary} />
+                              ? <DoubleRight size={12} color={token().colorPrimary} />
                               : <Text style={{ color: token().colorTextQuaternary, fontSize: fontSize(), letterSpacing: 2, transitionProperty: "all", transitionDuration: 200 }}>•••</Text>;
                         return wrapItemRender(target, "jump-next", iconEl);
                       }}

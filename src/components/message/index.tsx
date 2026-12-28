@@ -1,12 +1,13 @@
 import { Animated, cleanup, createAnimatedValue, effect, Overlay, signal, View } from "nsh";
 import type { JSX, Signal, StyleProp, TextStyle } from "nsh";
-import { EASE_IN_OUT } from "../_utils/motion";
+import { EASE_IN_OUT } from "../_constant/motion";
+import { isFunc, isNumber, isPlainObject } from "../_utils/is";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles, toNumber } from "../_utils/style";
 import { useToken } from "../../theme";
 import { appOverlayHooks } from "../app";
-import { CheckCircleFilledIcon, CloseCircleFilledIcon, ExclamationCircleFilledIcon, InfoCircleFilledIcon, LoadingIcon } from "../_icons";
+import { CheckCircleFilled, CloseCircleFilled, ExclamationCircleFilled, InfoCircleFilled, Loading } from "../_icons";
 import type { NoticeType, MessageSemanticClassNames, MessageSemanticStyles, ConfigOptions, ArgsProps, JointContent, MessageType, TypeOpen, MessageInstance } from "./types";
 
 export type { NoticeType, MessageSemanticClassNames, MessageSemanticStyles, ArgsClassNamesType, ArgsStylesType, ConfigOptions, ArgsProps, JointContent, MessageType, TypeOpen, MessageInstance } from "./types";
@@ -46,10 +47,8 @@ function normalizeArgs(
   onClose?: () => void,
 ): ArgsProps {
   const isArgsObj =
-    content !== null &&
-    typeof content === "object" &&
-    !Array.isArray(content) &&
-    "content" in (content as unknown as Record<string, unknown>);
+    isPlainObject(content) &&
+    "content" in content;
 
   let args: ArgsProps;
   if (isArgsObj) {
@@ -62,9 +61,9 @@ function normalizeArgs(
     };
   }
 
-  if (typeof duration === "function") {
+  if (isFunc(duration)) {
     args.onClose = args.onClose ?? duration;
-  } else if (typeof duration === "number") {
+  } else if (isNumber(duration)) {
     args.duration = duration;
   }
   if (onClose) {
@@ -74,10 +73,11 @@ function normalizeArgs(
 }
 
 function createMessageController(store: MessageStore): MessageInstance {
-  const removeItemImmediate = (key: string) => {
+  const removeItemImmediate = (key: string, expectedVersion?: number) => {
     const list = store.items();
     const target = list.find((it) => it._key === key);
     if (!target) return;
+    if (expectedVersion !== undefined && (target._version !== expectedVersion || !target._closing)) return;
     store.items.set(list.filter((it) => it._key !== key));
     target.onClose?.();
     target._resolve?.(true);
@@ -87,8 +87,9 @@ function createMessageController(store: MessageStore): MessageInstance {
     const list = store.items();
     const target = list.find((it) => it._key === key);
     if (!target || target._closing) return;
+    const version = target._version;
     store.items.set(list.map((it) => (it._key === key ? { ...it, _closing: true } : it)));
-    setTimeout(() => removeItemImmediate(key), 180);
+    setTimeout(() => removeItemImmediate(key, version), 200);
   };
 
   const open = (args: ArgsProps): MessageType => {
@@ -276,9 +277,9 @@ function MessageToastItem(props: {
     const it = props.item();
     const gCfg = props.storeConfig();
     const gClasses = resolveSemantic(it, gCfg.classes).classes;
-    const gStyles = typeof gCfg.styles === "function" ? gCfg.styles({ props: it }) : (gCfg.styles ?? {});
+    const gStyles = isFunc(gCfg.styles) ? gCfg.styles({ props: it }) : (gCfg.styles ?? {});
     const lClasses = resolveSemantic(it, it.classes).classes;
-    const lStyles = typeof it.styles === "function" ? it.styles({ props: it }) : (it.styles ?? {});
+    const lStyles = isFunc(it.styles) ? it.styles({ props: it }) : (it.styles ?? {});
     return {
       classes: { ...gClasses, ...lClasses },
       styles: { ...gStyles, ...lStyles },
@@ -308,7 +309,7 @@ function MessageToastItem(props: {
         {
           opacity,
           transform: [{ translateY }],
-          pointerEvents: "auto",
+          pointerEvents: props.item()._closing ? "none" : "auto",
           backgroundColor: token().colorBgElevated,
           borderRadius: token().borderRadiusLG,
           paddingVertical: 9,
@@ -338,11 +339,11 @@ function MessageToastItem(props: {
               const m = iconMeta();
               const sz = token().fontSizeLG;
               switch (m.name) {
-                case "check-circle-filled": return <CheckCircleFilledIcon size={sz} color={m.color} />;
-                case "exclamation-circle-filled": return <ExclamationCircleFilledIcon size={sz} color={m.color} />;
-                case "close-circle-filled": return <CloseCircleFilledIcon size={sz} color={m.color} />;
-                case "loading": return <LoadingIcon size={sz} color={m.color} spin={m.spin} />;
-                default: return <InfoCircleFilledIcon size={sz} color={m.color} />;
+                case "check-circle-filled": return <CheckCircleFilled size={sz} color={m.color} />;
+                case "exclamation-circle-filled": return <ExclamationCircleFilled size={sz} color={m.color} />;
+                case "close-circle-filled": return <CloseCircleFilled size={sz} color={m.color} />;
+                case "loading": return <Loading size={sz} color={m.color} spin={m.spin} />;
+                default: return <InfoCircleFilled size={sz} color={m.color} />;
               }
             })()
           )}
@@ -370,19 +371,27 @@ function MessageToastItem(props: {
 }
 
 function ScopedMessageContainer(props: { store: MessageStore }): JSX.Element {
+  const { token } = useToken();
   const closeByKey = (key: string) => {
     const list = props.store.items();
     const target = list.find((it) => it._key === key);
     if (!target || target._closing) return;
+    const version = target._version;
+    if (token().motion === false) {
+      props.store.items.set(list.filter((it) => it._key !== key));
+      target.onClose?.();
+      target._resolve?.(true);
+      return;
+    }
     props.store.items.set(list.map((it) => (it._key === key ? { ...it, _closing: true } : it)));
     setTimeout(() => {
       const cur = props.store.items();
       const found = cur.find((it) => it._key === key);
-      if (!found) return;
+      if (!found || found._version !== version || !found._closing) return;
       props.store.items.set(cur.filter((it) => it._key !== key));
       found.onClose?.();
       found._resolve?.(true);
-    }, 180);
+    }, 200);
   };
 
   const topOffset = () => toNumber(props.store.config().top, 8);
@@ -395,7 +404,7 @@ function ScopedMessageContainer(props: { store: MessageStore }): JSX.Element {
           left: 0,
           right: 0,
           bottom: 0,
-          zIndex: 2010,
+          zIndex: token().zIndexPopupBase + 1010,
           pointerEvents: "box-none",
         }}
       >
@@ -406,7 +415,7 @@ function ScopedMessageContainer(props: { store: MessageStore }): JSX.Element {
             alignItems: "center",
             paddingTop: topOffset(),
             paddingHorizontal: 16,
-            gap: 16,
+            gap: token().marginXS,
             pointerEvents: "box-none",
           }}
         >

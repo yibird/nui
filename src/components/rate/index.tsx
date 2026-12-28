@@ -5,7 +5,7 @@ import { renderNode } from "../_utils/render";
 import { clamp, mergeStyles } from "../_utils/style";
 import { normalizeSize, useConfig } from "../config-provider";
 import { useFormItemInputContext } from "../form/context";
-import { StarFilledIcon } from "../_icons";
+import { StarFilled } from "../_icons";
 import { useToken } from "../../theme";
 import type { RateProps } from "./types";
 
@@ -80,7 +80,7 @@ export function Rate(props: RateProps): JSX.Element {
           : props.character;
       return renderNode(node, { fontSize: sz, lineHeight: sz, color });
     }
-    return <StarFilledIcon size={sz} color={color} />;
+    return <StarFilled size={sz} color={color} />;
   };
 
   const getTooltipText = (idx: number): string | null => {

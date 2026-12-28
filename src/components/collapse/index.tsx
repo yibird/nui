@@ -2,13 +2,14 @@ import { Animated, cleanup, computed, context, createAnimatedValue, effect, sign
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import { useMergedState } from "../_hooks";
-import { EASE_IN_OUT } from "../_utils/motion";
+import { EASE_IN_OUT } from "../_constant/motion";
+import { isArray, isNullish } from "../_utils/is";
 import { genUid, renderNode } from "../_utils/render";
 import { resolveSemantic, type SemanticClassNames, type SemanticStyles } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { normalizeSize, useConfig } from "../config-provider";
-import { RightIcon } from "../_icons";
+import { Right } from "../_icons";
 import type { CollapsibleType, ExpandIconPlacement, CollapseSemanticName, CollapsePanelInfo, CollapseProps, CollapsePanelProps } from "./types";
 
 export type { CollapsibleType, ExpandIconPlacement, CollapseSemanticName, CollapsePanelInfo, CollapseItemType, CollapseProps, CollapsePanelProps } from "./types";
@@ -44,8 +45,8 @@ const CollapseContext = context<CollapseContextValue>({
 });
 
 function toActiveKeyArray(val: Array<string | number> | string | number | undefined): string[] {
-  if (val === undefined || val === null) return [];
-  if (Array.isArray(val)) return val.map(String);
+  if (isNullish(val)) return [];
+  if (isArray(val)) return val.map(String);
   return [String(val)];
 }
 
@@ -207,7 +208,7 @@ function CollapseItemView(props: {
           transform: [{ rotate: rotateAnim.interpolate({ inputRange: [0, 90], outputRange: ["0deg", "90deg"] }) }],
         }}
       >
-        <RightIcon size={12} color={isDisabled() ? token().colorTextDisabled : token().colorTextSecondary} />
+        <Right size={12} color={isDisabled() ? token().colorTextDisabled : token().colorTextSecondary} />
       </View>
     );
 
@@ -453,7 +454,7 @@ function CollapseBase(props: CollapseProps): JSX.Element {
         )}
       >
         <If when={Boolean(props.items && props.items.length > 0)}>
-          <Each of={props.items ?? []}>
+          <Each of={props.items ?? []} key={(item, idx) => String(item.key ?? idx)}>
             {(item, idx) => (
               <CollapseItemView
                 panelKey={String(item().key ?? idx())}

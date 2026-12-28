@@ -125,6 +125,7 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
 
   // Interactive UI states
   const innerSorts = signal<Array<{ colKey: string; order: "ascend" | "descend" }>>([]);
+  const hasUserSorted = signal(false);
   const innerFilters = signal<Record<string, FilterValue | null>>({});
   const openFilterCol = signal<string | null>(null);
   const selectionMenuOpen = signal(false);
@@ -267,7 +268,7 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
           });
         }
       }
-    } else if (innerSorts().length > 0) {
+    } else if (hasUserSorted() || innerSorts().length > 0) {
       for (const s of innerSorts()) {
         const leaf = dataLeaves.find((l) => l.colKey === s.colKey);
         if (leaf) {
@@ -482,6 +483,7 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
       nextList = nextOrder ? [{ colKey, order: nextOrder }] : [];
     }
 
+    hasUserSorted.set(true);
     innerSorts.set(nextList);
     scrollToTopIfNeeded();
 
@@ -525,11 +527,23 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
     toggledRecord?: RecordType,
     toggledSelected?: boolean,
   ) => {
+    const prevSet = new Set(selectedRowKeys());
     const dedup = Array.from(new Set(nextKeys));
     setSelectedRowKeys(dedup);
     const selectedRows = resolveRowsForKeys(dedup);
     if (toggledRecord !== undefined && toggledSelected !== undefined) {
       props.rowSelection?.onSelect?.(toggledRecord, toggledSelected, selectedRows);
+    }
+    if (infoType === "all") {
+      const curPageKeys = selectableCurrentKeys();
+      const added = resolveRowsForKeys(curPageKeys.filter((k) => !prevSet.has(k)));
+      props.rowSelection?.onSelectAll?.(true, selectedRows, added);
+    } else if (infoType === "none") {
+      const removed = resolveRowsForKeys(Array.from(prevSet));
+      props.rowSelection?.onSelectAll?.(false, selectedRows, removed);
+      props.rowSelection?.onSelectNone?.();
+    } else if (infoType === "invert") {
+      props.rowSelection?.onSelectInvert?.(dedup);
     }
     props.rowSelection?.onChange?.(dedup, selectedRows, { type: infoType });
   };

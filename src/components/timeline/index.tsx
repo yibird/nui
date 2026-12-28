@@ -3,7 +3,7 @@ import type { JSX, TextStyle } from "nsh";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
-import { LoadingIcon } from "../_icons";
+import { Loading } from "../_icons";
 import { useToken } from "../../theme";
 import type { ItemPlacement, ItemPosition, TimelineMode, TimelineVariant, TimelineItemType, TimelineItemProps, TimelineProps } from "./types";
 
@@ -48,7 +48,7 @@ function renderDotNode(
     return renderNode(custom, { fontSize: 14, color: dotColor });
   }
   if (item.loading) {
-    return <LoadingIcon size={14} color={dotColor} spin />;
+    return <Loading size={14} color={dotColor} spin />;
   }
   return (
     <View
@@ -230,7 +230,7 @@ function TimelineComponent(props: TimelineProps): JSX.Element {
                           item().styles?.itemTitle,
                         )}
                       >
-                        {side() === "end" && mode() === "alternate"
+                        {side() === "end"
                           ? renderContent(item(), index(), "flex-end")
                           : renderLabel(item(), index(), "flex-end")}
                       </View>

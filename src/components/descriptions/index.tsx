@@ -283,7 +283,7 @@ function DescriptionsBase(props: DescriptionsProps): JSX.Element {
                                         flexDirection: "row",
                                         alignItems: "center",
                                         flexShrink: 0,
-                                        marginRight: layout() === "horizontal" ? 8 : 0,
+                                        marginRight: layout() === "horizontal" && !showColon() ? 8 : 0,
                                       },
                                       props.labelStyle,
                                       sem().styles.label,

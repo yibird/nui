@@ -7,7 +7,7 @@ import { resolveSemantic, type SemanticClassNames, type SemanticStyles } from ".
 import { clamp, cx, mergeStyles, parseSize } from "../_utils/style";
 import { useToken } from "../../theme";
 import { useLocale } from "../config-provider";
-import { CloseIcon, EyeIcon, LeftIcon, ReloadIcon, RightIcon, RotateLeftIcon, RotateRightIcon, SwapHorizontalIcon, SwapVerticalIcon, ZoomInIcon, ZoomOutIcon } from "../_icons";
+import { Close, Eye, Left, Reload, Right, RotateLeft, RotateRight, SwapHorizontal, SwapVertical, ZoomIn, ZoomOut } from "../_icons";
 import type { ImagePopupSemanticName, PreviewConfig, GroupPreviewConfig, ImageProps, ImagePreviewGroupProps } from "./types";
 
 export type { ImageSemanticName, ImagePopupSemanticName, PreviewToolbarInfo, PreviewConfig, GroupPreviewConfig, ImageProps, PreviewGroupItem, ImagePreviewGroupProps } from "./types";
@@ -157,25 +157,25 @@ function LightboxOverlay(props: LightboxProps): JSX.Element {
               )}
             >
               <Button accessibilityLabel="Flip vertical" hoverStyle={{ backgroundColor: "rgba(255,255,255,0.12)" }} onPress={toggleFlipY} style={toolBtnStyle}>
-                <SwapVerticalIcon size={18} color="rgba(255,255,255,0.65)" />
+                <SwapVertical size={18} color="rgba(255,255,255,0.65)" />
               </Button>
               <Button accessibilityLabel="Flip horizontal" hoverStyle={{ backgroundColor: "rgba(255,255,255,0.12)" }} onPress={toggleFlipX} style={toolBtnStyle}>
-                <SwapHorizontalIcon size={18} color="rgba(255,255,255,0.65)" />
+                <SwapHorizontal size={18} color="rgba(255,255,255,0.65)" />
               </Button>
               <Button accessibilityLabel="Rotate left" hoverStyle={{ backgroundColor: "rgba(255,255,255,0.12)" }} onPress={rotateLeft} style={toolBtnStyle}>
-                <RotateLeftIcon size={18} color="rgba(255,255,255,0.65)" />
+                <RotateLeft size={18} color="rgba(255,255,255,0.65)" />
               </Button>
               <Button accessibilityLabel="Rotate right" hoverStyle={{ backgroundColor: "rgba(255,255,255,0.12)" }} onPress={rotateRight} style={toolBtnStyle}>
-                <RotateRightIcon size={18} color="rgba(255,255,255,0.65)" />
+                <RotateRight size={18} color="rgba(255,255,255,0.65)" />
               </Button>
               <Button accessibilityLabel="Zoom out" disabled={scale() <= minS()} hoverStyle={scale() <= minS() ? undefined : { backgroundColor: "rgba(255,255,255,0.12)" }} onPress={zoomOut} style={toolBtnStyle}>
-                <ZoomOutIcon size={18} color={scale() <= minS() ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.65)"} />
+                <ZoomOut size={18} color={scale() <= minS() ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.65)"} />
               </Button>
               <Button accessibilityLabel="Zoom in" disabled={scale() >= maxS()} hoverStyle={scale() >= maxS() ? undefined : { backgroundColor: "rgba(255,255,255,0.12)" }} onPress={zoomIn} style={toolBtnStyle}>
-                <ZoomInIcon size={18} color={scale() >= maxS() ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.65)"} />
+                <ZoomIn size={18} color={scale() >= maxS() ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.65)"} />
               </Button>
               <Button accessibilityLabel="Reset" hoverStyle={{ backgroundColor: "rgba(255,255,255,0.12)" }} onPress={resetTransform} style={toolBtnStyle}>
-                <ReloadIcon size={18} color="rgba(255,255,255,0.65)" />
+                <Reload size={18} color="rgba(255,255,255,0.65)" />
               </Button>
             </View>
           );
@@ -302,7 +302,7 @@ function LightboxOverlay(props: LightboxProps): JSX.Element {
                   props.popupStyles?.close,
                 )}
               >
-                <CloseIcon size={18} color="#ffffff" />
+                <Close size={18} color="#ffffff" />
               </Button>
 
               {/* Center image stage */}
@@ -314,7 +314,7 @@ function LightboxOverlay(props: LightboxProps): JSX.Element {
                     height: "100%",
                     alignItems: "center",
                     justifyContent: "center",
-                    pointerEvents: "none",
+                    pointerEvents: "box-none",
                   },
                   props.popupStyles?.body,
                 )}
@@ -330,7 +330,7 @@ function LightboxOverlay(props: LightboxProps): JSX.Element {
                   hoverStyle={{ backgroundColor: "rgba(0,0,0,0.2)" }}
                   style={navBtnStyle("left")}
                 >
-                  <LeftIcon size={18} color="#ffffff" />
+                  <Left size={18} color="#ffffff" />
                 </Button>
                 <Button
                   accessibilityLabel="Next image"
@@ -338,7 +338,7 @@ function LightboxOverlay(props: LightboxProps): JSX.Element {
                   hoverStyle={{ backgroundColor: "rgba(0,0,0,0.2)" }}
                   style={navBtnStyle("right")}
                 >
-                  <RightIcon size={18} color="#ffffff" />
+                  <Right size={18} color="#ffffff" />
                 </Button>
               </If>
 
@@ -494,10 +494,28 @@ function ImageBase(props: ImageProps): JSX.Element {
     },
   });
 
-  if (groupCtx.inGroup && props.src !== undefined) {
-    groupCtx.register({ id: uid, src: props.src, alt: props.alt });
-    cleanup(() => groupCtx.unregister(uid));
-  }
+  let registeredInGroup = false;
+  effect(() => {
+    const src = previewCfg().src ?? props.src;
+    if (!groupCtx.inGroup) return;
+    if (src !== undefined) {
+      if (!registeredInGroup) {
+        registeredInGroup = true;
+        groupCtx.register({ id: uid, src, alt: props.alt });
+      } else {
+        groupCtx.update({ id: uid, src, alt: props.alt });
+      }
+    } else if (registeredInGroup) {
+      registeredInGroup = false;
+      groupCtx.unregister(uid);
+    }
+  });
+  cleanup(() => {
+    if (registeredInGroup && groupCtx.inGroup) {
+      groupCtx.unregister(uid);
+      registeredInGroup = false;
+    }
+  });
 
   const effectiveSrc = computed(() => {
     if (failed() && props.fallback) return props.fallback;
@@ -608,7 +626,7 @@ function ImageBase(props: ImageProps): JSX.Element {
             }
             return (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <EyeIcon size={16} color="#ffffff" />
+                <Eye size={16} color="#ffffff" />
                 <Text style={{ fontSize: 14, color: "#ffffff" }}>
                   {locale().Image.preview}
                 </Text>

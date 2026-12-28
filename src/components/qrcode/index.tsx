@@ -5,7 +5,7 @@ import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useLocale } from "../config-provider";
-import { CheckCircleFilledIcon, LoadingIcon, ReloadIcon } from "../_icons";
+import { CheckCircleFilled, Loading, Reload } from "../_icons";
 import { useToken } from "../../theme";
 import type { QRStatus, QRCodeProps } from "./types";
 
@@ -82,12 +82,12 @@ export function QRCode(props: QRCodeProps): JSX.Element {
       );
     }
     if (st === "loading") {
-      return <LoadingIcon size={28} color={token().colorPrimary} spin />;
+      return <Loading size={28} color={token().colorPrimary} spin />;
     }
     if (st === "scanned") {
       return (
         <View style={{ alignItems: "center", gap: 6 }}>
-          <CheckCircleFilledIcon size={22} color={token().colorSuccess} />
+          <CheckCircleFilled size={22} color={token().colorSuccess} />
           <Text style={{ fontSize: token().fontSizeSM, color: token().colorText, fontWeight: "500" }}>
             {locale().QRCode.scanned}
           </Text>
@@ -121,7 +121,7 @@ export function QRCode(props: QRCodeProps): JSX.Element {
               cursor: "pointer",
             }}
           >
-            <ReloadIcon size={14} color={token().colorPrimary} />
+            <Reload size={14} color={token().colorPrimary} />
             <Text style={{ fontSize: token().fontSize, color: token().colorPrimary }}>
               {locale().QRCode.refresh}
             </Text>

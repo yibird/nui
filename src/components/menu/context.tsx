@@ -1,6 +1,7 @@
 import { Animated, cleanup, context, createAnimatedValue, View } from "nsh";
 import type { JSX, StyleProp, ViewStyle } from "nsh";
-import { EASE_IN_OUT } from "../_utils/motion";
+import { EASE_IN_OUT } from "../_constant/motion";
+import { isArray, isFunc, isNumber, isPlainObject, isString } from "../_utils/is";
 import { renderNode } from "../_utils/render";
 import { mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
@@ -30,13 +31,13 @@ export function useMenuContext(): MenuContextProps | undefined {
 export function getPopupClassName(classes: MenuClassNamesSchema): string | undefined {
   const p = classes.popup;
   if (!p) return undefined;
-  return typeof p === "string" ? p : p.root;
+  return isString(p) ? p : p.root;
 }
 
 export function getPopupStyle(styles: MenuStylesSchema): StyleProp<ViewStyle> | undefined {
   const p = styles.popup;
   if (!p) return undefined;
-  if (typeof p === "object" && !Array.isArray(p) && "root" in p) {
+  if (isPlainObject(p) && "root" in p) {
     return (p as MenuPopupSemanticStyles).root;
   }
   return p as StyleProp<ViewStyle>;
@@ -47,9 +48,9 @@ export function collectDescendantKeys(items?: ItemType[]): string[] {
   if (!items) return out;
   for (const item of items) {
     if (!item) continue;
-    if ("children" in item && Array.isArray(item.children)) {
+    if ("children" in item && isArray(item.children)) {
       if (item.key !== undefined) out.push(String(item.key));
-      out.push(...collectDescendantKeys(item.children));
+      out.push(...collectDescendantKeys(item.children as ItemType[]));
     } else if (item.key !== undefined && item.type !== "divider") {
       out.push(String(item.key));
     }
@@ -144,14 +145,14 @@ export function renderMenuIcon(
   getSize: () => number,
 ): JSX.Element {
   let resolved: unknown = iconNode;
-  for (let i = 0; i < 8 && typeof resolved === "function"; i++) {
+  for (let i = 0; i < 8 && isFunc(resolved); i++) {
     resolved = (resolved as () => unknown)();
   }
-  if (typeof resolved === "string" || typeof resolved === "number") {
+  if (isString(resolved) || isNumber(resolved)) {
     return renderNode(resolved, { color: getColor(), fontSize: getSize() });
   }
   bindIconColor(resolved, getColor);
-  if (Array.isArray(resolved)) {
+  if (isArray(resolved)) {
     return renderNode(resolved as JSX.Element, { color: getColor(), fontSize: getSize() });
   }
   return renderNode(resolved as JSX.Element);

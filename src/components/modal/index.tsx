@@ -1,14 +1,15 @@
 import { Animated, cleanup, computed, createAnimatedValue, effect, Overlay, Scroll, signal, View } from "nsh";
 import type { JSX, Signal, StyleProp, TextStyle, ViewStyle } from "nsh";
 import { Button } from "nsh/base";
-import { EASE_IN_OUT_CIRC, EASE_OUT_CIRC } from "../_utils/motion";
+import { EASE_IN_OUT_CIRC, EASE_OUT_CIRC } from "../_constant/motion";
+import { isFunc, isNumber, isObject, isPromiseLike, isString } from "../_utils/is";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles, parseSize } from "../_utils/style";
 import { useToken } from "../../theme";
 import { appOverlayHooks } from "../app";
 import { useConfig, useLocale } from "../config-provider";
-import { CheckCircleFilledIcon, CloseCircleFilledIcon, CloseIcon, ExclamationCircleFilledIcon, InfoCircleFilledIcon, LoadingIcon } from "../_icons";
+import { CheckCircleFilled, CloseCircleFilled, Close, ExclamationCircleFilled, InfoCircleFilled, Loading } from "../_icons";
 import type { ModalButtonType, ModalSemanticClassNames, ModalSemanticStyles, ModalProps, ModalFuncProps, ModalFuncHandle, ModalHookAPI } from "./types";
 
 export type { ModalButtonType, ModalActionButtonProps, ModalSemanticClassNames, ModalSemanticStyles, ModalClassNamesType, ModalStylesType, ModalClosableType, ModalMaskType, ModalFooterExtra, ModalFooterType, ModalProps, ModalFuncProps, ModalFuncHandle, ModalHookAPI } from "./types";
@@ -25,42 +26,40 @@ function ModalButton(props: {
 }): JSX.Element {
   const { token } = useToken();
 
-  const resolved = () => (props.danger ? "danger" : props.variant);
+  const isDanger = () => Boolean(props.danger);
+  const v = () => props.variant;
 
   const bg = () => {
     const t = token();
-    const v = resolved();
-    if (v === "danger") return t.colorError;
-    if (v === "primary") return t.colorPrimary;
-    if (v === "link" || v === "text") return "transparent";
+    if (props.disabled) return v() === "link" || v() === "text" ? "transparent" : t.colorBgContainerDisabled;
+    if (v() === "primary") return isDanger() ? t.colorError : t.colorPrimary;
+    if (v() === "link" || v() === "text") return "transparent";
     return t.colorBgContainer;
   };
 
   const hoverBg = () => {
     const t = token();
-    const v = resolved();
-    if (v === "danger") return t.colorErrorHover;
-    if (v === "primary") return t.colorPrimaryHover;
-    if (v === "text") return t.colorBgTextHover;
-    if (v === "link") return "transparent";
+    if (v() === "primary") return isDanger() ? t.colorErrorHover : t.colorPrimaryHover;
+    if (v() === "text") return isDanger() ? t.colorErrorBg : t.colorBgTextHover;
+    if (v() === "link") return "transparent";
     return t.colorBgContainer;
   };
 
   const borderColor = () => {
     const t = token();
-    const v = resolved();
-    if (v === "danger") return t.colorError;
-    if (v === "primary") return t.colorPrimary;
-    if (v === "link" || v === "text") return "transparent";
+    if (props.disabled) return v() === "link" || v() === "text" ? "transparent" : t.colorBorderDisabled;
+    if (v() === "link" || v() === "text") return "transparent";
+    if (isDanger()) return t.colorError;
+    if (v() === "primary") return t.colorPrimary;
     return t.colorBorder;
   };
 
   const textColor = () => {
     const t = token();
-    const v = resolved();
     if (props.disabled) return t.colorTextDisabled;
-    if (v === "primary" || v === "danger") return t.colorWhite;
-    if (v === "link") return t.colorLink;
+    if (v() === "primary") return t.colorWhite;
+    if (isDanger()) return t.colorError;
+    if (v() === "link") return t.colorLink;
     return t.colorText;
   };
 
@@ -72,7 +71,7 @@ function ModalButton(props: {
       class={props.class}
       hoverStyle={{
         backgroundColor: hoverBg(),
-        borderColor: resolved() === "default" || resolved() === "dashed" ? token().colorPrimaryHover : borderColor(),
+        borderColor: v() === "default" || v() === "dashed" ? (isDanger() ? token().colorErrorBorderHover : token().colorPrimaryHover) : borderColor(),
       }}
       activeStyle={{ opacity: 0.85 }}
       disabledStyle={{ cursor: "not-allowed" }}
@@ -81,8 +80,8 @@ function ModalButton(props: {
           height: token().controlHeight,
           paddingHorizontal: token().paddingSM + 3,
           borderRadius: token().borderRadius,
-          borderWidth: resolved() === "link" || resolved() === "text" ? 0 : token().lineWidth,
-          borderStyle: resolved() === "dashed" ? "dashed" : "solid",
+          borderWidth: v() === "link" || v() === "text" ? 0 : token().lineWidth,
+          borderStyle: v() === "dashed" ? "dashed" : "solid",
           borderColor: borderColor(),
           backgroundColor: bg(),
           flexDirection: "row",
@@ -95,7 +94,7 @@ function ModalButton(props: {
       )}
     >
       <If when={props.loading}>
-        <LoadingIcon size={14} color={textColor()} spin />
+        <Loading size={14} color={textColor()} spin />
       </If>
       {renderNode(props.children, {
         fontSize: token().fontSize,
@@ -128,8 +127,8 @@ function ModalSkeleton(): JSX.Element {
 
 function resolveModalWidth(width: ModalProps["width"], fallback = 520): number | `${number}%` {
   if (width === undefined) return fallback;
-  if (typeof width === "number" || typeof width === "string") return parseSize(width, fallback) ?? fallback;
-  if (typeof width === "object") {
+  if (isNumber(width) || isString(width)) return parseSize(width, fallback) ?? fallback;
+  if (isObject(width)) {
     const order = ["xxl", "xl", "lg", "md", "sm", "xs"];
     for (const k of order) {
       if (width[k] !== undefined) return parseSize(width[k], fallback) ?? fallback;
@@ -143,7 +142,7 @@ export function ModalComponent(props: ModalProps): JSX.Element {
   const locale = useLocale();
   const sem = computed((): { classes: ModalSemanticClassNames; styles: ModalSemanticStyles } => ({
     classes: resolveSemantic(props, props.classes).classes,
-    styles: typeof props.styles === "function" ? props.styles({ props }) : (props.styles ?? {}),
+    styles: isFunc(props.styles) ? props.styles({ props }) : (props.styles ?? {}),
   }));
 
   const mounted = signal(Boolean(props.open));
@@ -253,12 +252,12 @@ export function ModalComponent(props: ModalProps): JSX.Element {
 
   const maskEnabled = () => {
     if (props.mask === false) return false;
-    if (props.mask && typeof props.mask === "object") return props.mask.enabled !== false;
+    if (isObject(props.mask)) return props.mask.enabled !== false;
     return true;
   };
 
   const maskClosable = () => {
-    if (props.mask && typeof props.mask === "object" && props.mask.closable !== undefined) {
+    if (isObject(props.mask) && props.mask.closable !== undefined) {
       return props.mask.closable;
     }
     return props.maskClosable !== false;
@@ -272,7 +271,7 @@ export function ModalComponent(props: ModalProps): JSX.Element {
   const isClosable = () => resolvedClosable() !== false && props.closeIcon !== false;
   const closableCfg = () => {
     const c = resolvedClosable();
-    return c && typeof c === "object" ? c : undefined;
+    return isObject(c) ? c : undefined;
   };
 
   const handleClose = () => {
@@ -316,7 +315,7 @@ export function ModalComponent(props: ModalProps): JSX.Element {
         <OkBtn />
       </>
     );
-    if (typeof props.footer === "function") {
+    if (isFunc(props.footer)) {
       return props.footer({ originNode: defaultFooter, extra: { OkBtn, CancelBtn } });
     }
     if (props.footer !== undefined) {
@@ -376,7 +375,7 @@ export function ModalComponent(props: ModalProps): JSX.Element {
             ) : closableCfg()?.closeIcon !== undefined ? (
               renderNode(closableCfg()?.closeIcon, { color: token().colorIcon, fontSize: token().fontSizeLG })
             ) : (
-              <CloseIcon size={token().fontSizeIcon + 2} color={token().colorIcon} />
+              <Close size={token().fontSizeIcon + 2} color={token().colorIcon} />
             )}
           </Button>
         </If>
@@ -457,6 +456,7 @@ export function ModalComponent(props: ModalProps): JSX.Element {
           right: 0,
           bottom: 0,
           zIndex: props.zIndex ?? token().zIndexPopupBase,
+          pointerEvents: props.open ? undefined : "none",
         }}
         onCancel={() => {
           if (props.open && props.keyboard !== false) props.onCancel?.();
@@ -479,7 +479,7 @@ export function ModalComponent(props: ModalProps): JSX.Element {
             <View
               class={sem().classes.mask}
               onPress={() => {
-                if (maskClosable()) props.onCancel?.();
+                if (props.open && maskClosable()) props.onCancel?.();
               }}
               style={mergeStyles(
                 {
@@ -524,7 +524,7 @@ export function ModalComponent(props: ModalProps): JSX.Element {
                   maxWidth: "100%",
                   opacity: dialogOpacity,
                   transform: [{ scale: dialogScale }],
-                  pointerEvents: "auto",
+                  pointerEvents: props.open ? "auto" : "none",
                 },
                 props.style,
               )}
@@ -595,7 +595,7 @@ function ConfirmDialogItem(props: {
 
   const handleOk = () => {
     const res = cfg().onOk?.();
-    if (res && typeof (res as PromiseLike<unknown>).then === "function") {
+    if (isPromiseLike(res)) {
       props.onUpdate(props.item().id, { confirmLoading: true });
       Promise.resolve(res)
         .then(() => {
@@ -623,6 +623,7 @@ function ConfirmDialogItem(props: {
           danger={cfg().cancelButtonProps?.danger}
           disabled={cfg().cancelButtonProps?.disabled || props.item().confirmLoading}
           loading={cfg().cancelButtonProps?.loading}
+          class={cfg().cancelButtonProps?.class}
           style={cfg().cancelButtonProps?.style}
           onPress={handleCancel}
         >
@@ -634,6 +635,7 @@ function ConfirmDialogItem(props: {
         danger={cfg().okButtonProps?.danger || cfg().okType === "danger"}
         disabled={cfg().okButtonProps?.disabled}
         loading={cfg().okButtonProps?.loading || props.item().confirmLoading}
+        class={cfg().okButtonProps?.class}
         style={cfg().okButtonProps?.style}
         onPress={handleOk}
       >
@@ -652,6 +654,16 @@ function ConfirmDialogItem(props: {
       mask={cfg().mask}
       maskClosable={cfg().maskClosable ?? false}
       keyboard={cfg().keyboard}
+      onOk={handleOk}
+      okText={cfg().okText ?? (okCancel() ? locale().Modal.okText : locale().Modal.justOkText)}
+      cancelText={cfg().cancelText ?? locale().Modal.cancelText}
+      okType={cfg().okType ?? "primary"}
+      okButtonProps={cfg().okButtonProps}
+      cancelButtonProps={{
+        ...cfg().cancelButtonProps,
+        disabled: cfg().cancelButtonProps?.disabled || props.item().confirmLoading,
+      }}
+      confirmLoading={props.item().confirmLoading}
       zIndex={cfg().zIndex ?? token().zIndexPopupBase + 10}
       class={cfg().class}
       rootClass={cfg().rootClass}
@@ -677,10 +689,10 @@ function ConfirmDialogItem(props: {
               (() => {
                 const m = iconMeta();
                 switch (m.name) {
-                  case "check-circle-filled": return <CheckCircleFilledIcon size={22} color={m.color} />;
-                  case "close-circle-filled": return <CloseCircleFilledIcon size={22} color={m.color} />;
-                  case "info-circle-filled": return <InfoCircleFilledIcon size={22} color={m.color} />;
-                  default: return <ExclamationCircleFilledIcon size={22} color={m.color} />;
+                  case "check-circle-filled": return <CheckCircleFilled size={22} color={m.color} />;
+                  case "close-circle-filled": return <CloseCircleFilled size={22} color={m.color} />;
+                  case "info-circle-filled": return <InfoCircleFilled size={22} color={m.color} />;
+                  default: return <ExclamationCircleFilled size={22} color={m.color} />;
                 }
               })()
             )}
@@ -752,7 +764,7 @@ function createConfirmController(store: ConfirmStore): ModalHookAPI & { destroyA
         store.items.update((list) =>
           list.map((it) => {
             if (it.id !== id) return it;
-            const resolved = typeof next === "function" ? next(it.config) : { ...it.config, ...next };
+            const resolved = isFunc(next) ? next(it.config) : { ...it.config, ...next };
             return {
               ...it,
               config: resolved,

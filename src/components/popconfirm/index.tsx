@@ -8,17 +8,14 @@ import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { Button as NuiButton } from "../button";
 import { useLocale } from "../config-provider";
-import { ExclamationCircleFilledIcon } from "../_icons";
+import { ExclamationCircleFilled, IconColorContext } from "../_icons";
 import type { PopconfirmButtonType, PopconfirmTrigger, PopconfirmSemanticClassNames, PopconfirmSemanticStyles, PopconfirmProps } from "./types";
 
 export type { PopconfirmButtonType, PopconfirmTrigger, PopconfirmActionButtonProps, PopconfirmSemanticClassNames, PopconfirmSemanticStyles, PopconfirmClassNamesType, PopconfirmStylesType, PopconfirmProps } from "./types";
 
-function mapPopconfirmButton(variant: PopconfirmButtonType): {
-  type?: "primary" | "default" | "dashed" | "link" | "text";
-  danger?: boolean;
-} {
-  if (variant === "danger") return { type: "primary", danger: true };
-  return { type: variant };
+function mapPopconfirmButtonType(variant: PopconfirmButtonType): "primary" | "default" | "dashed" | "link" | "text" {
+  if (variant === "danger") return "primary";
+  return variant;
 }
 
 export function Popconfirm(props: PopconfirmProps): JSX.Element {
@@ -73,10 +70,9 @@ export function Popconfirm(props: PopconfirmProps): JSX.Element {
     }
   };
 
-  const okVariant = () => {
-    if (props.okButtonProps?.danger || props.okType === "danger") return "danger";
-    return props.okType ?? "primary";
-  };
+  const okType = (): "primary" | "default" | "dashed" | "link" | "text" =>
+    mapPopconfirmButtonType(props.okType ?? "primary");
+  const okDanger = () => Boolean(props.okButtonProps?.danger || props.okType === "danger");
 
   const hasDescription = () =>
     props.description !== undefined && props.description !== null && props.description !== false && props.description !== "";
@@ -104,9 +100,7 @@ export function Popconfirm(props: PopconfirmProps): JSX.Element {
         arrowColor={token().colorBgElevated}
         offset={props.arrow !== false ? 10 : 6}
         zIndex={props.zIndex ?? token().zIndexPopupBase + 60}
-        onPressOutside={() => {
-          if (!confirmLoading()) floating.setOpen(false, "outside");
-        }}
+        onPressOutside={floating.floatingHandlers.onPressOutside}
         onCancel={floating.floatingHandlers.onCancel}
         onMouseEnter={floating.floatingHandlers.onMouseEnter}
         onMouseLeave={floating.floatingHandlers.onMouseLeave}
@@ -142,11 +136,13 @@ export function Popconfirm(props: PopconfirmProps): JSX.Element {
                   sem().styles.icon,
                 )}
               >
-                {props.icon !== undefined ? (
-                  renderNode(props.icon, { fontSize: token().fontSize, color: token().colorWarning })
-                ) : (
-                  <ExclamationCircleFilledIcon size={token().fontSize} color={token().colorWarning} />
-                )}
+                <IconColorContext.Provider value={() => token().colorWarning}>
+                  {props.icon !== undefined ? (
+                    renderNode(props.icon, { fontSize: token().fontSize, color: token().colorWarning })
+                  ) : (
+                    <ExclamationCircleFilled size={token().fontSize} color={token().colorWarning} />
+                  )}
+                </IconColorContext.Provider>
               </View>
             </If>
 
@@ -209,8 +205,8 @@ export function Popconfirm(props: PopconfirmProps): JSX.Element {
 
             <NuiButton
               size="small"
-              {...mapPopconfirmButton(okVariant())}
-              danger={props.okButtonProps?.danger || okVariant() === "danger"}
+              type={okType()}
+              danger={okDanger()}
               disabled={props.okButtonProps?.disabled}
               loading={props.okButtonProps?.loading || confirmLoading()}
               class={props.okButtonProps?.class}

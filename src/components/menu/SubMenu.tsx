@@ -1,11 +1,12 @@
 import { Animated, cleanup, createAnimatedValue, effect, signal, View } from "nsh";
 import type { JSX, ViewRef } from "nsh";
 import { PopupOverlay, type AntdPlacement } from "../_internal";
-import { EASE_IN_OUT } from "../_utils/motion";
+import { EASE_IN_OUT } from "../_constant/motion";
+import { isFunc } from "../_utils/is";
 import { renderNode } from "../_utils/render";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
-import { DownIcon, IconColorContext, RightIcon } from "../_icons";
+import { Down, IconColorContext, Right } from "../_icons";
 import { getPopupClassName, getPopupStyle, makeAutoKey, MenuContext, MenuInlineMotion, renderMenuIcon, resolveMenuColors } from "./context";
 import type { MenuContextProps, SubMenuProps } from "./types";
 
@@ -158,7 +159,7 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
     if (isCollapsedTop() || isHorizontalTop()) return null;
     const custom = ctx?.expandIcon();
     if (custom !== undefined) {
-      return typeof custom === "function"
+      return isFunc(custom)
         ? custom({ isOpen: isOpen(), isSubMenu: true, disabled: props.disabled })
         : custom;
     }
@@ -172,11 +173,11 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
             transform: [{ rotate: arrowAngle.interpolate({ inputRange: [0, 180], outputRange: ["0deg", "180deg"] }) }],
           }}
         >
-          <DownIcon size={11} color={titleColor()} />
+          <Down size={11} color={titleColor()} />
         </View>
       );
     }
-    return <RightIcon size={11} color={isDropdown ? token().colorIcon : titleColor()} />;
+    return <Right size={11} color={isDropdown ? token().colorIcon : titleColor()} />;
   };
 
   const childCtx: MenuContextProps | undefined = ctx
@@ -260,7 +261,7 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
                 minHeight: isDropdown ? token().controlHeight : token().controlHeightLG,
                 height: isDropdown ? undefined : token().controlHeightLG,
                 marginHorizontal: isDropdown ? 0 : 4,
-                marginVertical: isDropdown ? 0 : 4,
+                marginBottom: isDropdown ? 0 : 4,
                 paddingLeft: paddingLeft(),
                 paddingRight: isCollapsedTop() ? 0 : isDropdown ? 8 : token().padding,
                 paddingVertical: isDropdown ? 5 : 0,
@@ -357,7 +358,7 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
           placement={placement()}
           motion="zoom"
           duration={200}
-          offset={props.popupOffset ? props.popupOffset[0] : 8}
+          offset={props.popupOffset ? props.popupOffset[0] : 4}
           onPressOutside={closePopup}
           onCancel={closePopup}
           onMouseEnter={() => {

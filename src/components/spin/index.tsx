@@ -4,6 +4,7 @@ import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { clamp, cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
+import { IconColorContext } from "../_icons";
 import { normalizeSize } from "../config-provider";
 import type { SpinSemanticClassNames, SpinSemanticStyles, SpinProps } from "./types";
 
@@ -213,7 +214,11 @@ function SpinComponent(props: SpinProps): JSX.Element {
   const renderIndicator = (color: string, trackColor: string): JSX.Element => {
     const custom = props.indicator ?? defaultIndicatorSignal();
     if (custom !== undefined && custom !== null) {
-      return renderNode(custom, { fontSize: dotSize(), color });
+      return (
+        <IconColorContext.Provider value={() => color}>
+          {renderNode(custom, { fontSize: dotSize(), color })}
+        </IconColorContext.Provider>
+      );
     }
     const pct = resolvedPercent();
     if (pct !== undefined && typeof pct === "number") {
@@ -283,7 +288,7 @@ function SpinComponent(props: SpinProps): JSX.Element {
               left: 0,
               right: 0,
               bottom: 0,
-              zIndex: 1000,
+              zIndex: token().zIndexPopupBase + 100,
             }}
           >
             <View
