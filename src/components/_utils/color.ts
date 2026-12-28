@@ -122,13 +122,17 @@ export class AggregationColor {
   }
 }
 
+const GRADIENT_SPLIT_RE = /,(?![^(]*\))/;
+const GRADIENT_DEG_RE = /^\d+deg$/i;
+const GRADIENT_STOP_RE = /^(.*)\s+([\d.]+)%$/;
+
 function parseLinearGradientStops(css: string): GradientColorStop[] {
   const inner = css.slice(css.indexOf("(") + 1, css.lastIndexOf(")"));
-  const parts = inner.split(/,(?![^(]*\))/).map((p) => p.trim());
+  const parts = inner.split(GRADIENT_SPLIT_RE).map((p) => p.trim());
   const stops: GradientColorStop[] = [];
   for (const part of parts) {
-    if (/^\d+deg$/i.test(part) || part.startsWith("to ")) continue;
-    const m = part.match(/^(.*)\s+([\d.]+)%$/);
+    if (GRADIENT_DEG_RE.test(part) || part.startsWith("to ")) continue;
+    const m = part.match(GRADIENT_STOP_RE);
     if (m) {
       stops.push({ color: m[1].trim(), percent: parseFloat(m[2]) });
     } else if (part) {

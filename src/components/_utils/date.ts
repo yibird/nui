@@ -4,6 +4,9 @@ export function pad2(n: number): string {
   return String(Math.floor(Math.abs(n))).padStart(2, "0");
 }
 
+const ISO_DATE_RE = /^(\d{4})[-/](\d{1,2})(?:[-/](\d{1,2}))?(?:[T\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/;
+const TIME_ONLY_RE = /^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/;
+
 export function parseDate(input: DateInput): Date | null {
   if (input === null || input === undefined || input === "") return null;
   if (input instanceof Date) {
@@ -14,7 +17,7 @@ export function parseDate(input: DateInput): Date | null {
     return Number.isNaN(d.getTime()) ? null : d;
   }
   const s = input.trim();
-  const iso = s.match(/^(\d{4})[-/](\d{1,2})(?:[-/](\d{1,2}))?(?:[T\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+  const iso = s.match(ISO_DATE_RE);
   if (iso) {
     const d = new Date(
       Number(iso[1]),
@@ -26,7 +29,7 @@ export function parseDate(input: DateInput): Date | null {
     );
     return Number.isNaN(d.getTime()) ? null : d;
   }
-  const timeOnly = s.match(/^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/);
+  const timeOnly = s.match(TIME_ONLY_RE);
   if (timeOnly) {
     const d = new Date();
     d.setHours(Number(timeOnly[1]), Number(timeOnly[2]), Number(timeOnly[3] ?? 0), 0);

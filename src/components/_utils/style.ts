@@ -1,24 +1,48 @@
 import type { StyleProp, ViewStyle } from "nsh";
 import { getAlphaColor } from "../../theme/palette";
 
+const REGEXP_ESCAPE_RE = /[.*+?^${}()|[\]\\]/g;
+
+export function escapeRegExp(value: string): string {
+  return value.replace(REGEXP_ESCAPE_RE, "\\$&");
+}
+
 export function cx(...parts: Array<string | false | null | undefined>): string {
-  const out: string[] = [];
-  for (const p of parts) {
-    if (p && p.trim()) out.push(p.trim());
+  let first: string | undefined;
+  let out: string[] | undefined;
+  for (let i = 0; i < parts.length; i++) {
+    const raw = parts[i];
+    if (!raw) continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    if (first === undefined) {
+      first = trimmed;
+    } else if (!out) {
+      out = [first, trimmed];
+    } else {
+      out.push(trimmed);
+    }
   }
-  return out.join(" ");
+  if (out) return out.join(" ");
+  return first ?? "";
 }
 
 export function mergeStyles<T>(...styles: Array<StyleProp<T> | undefined | false | null>): StyleProp<T> {
-  const list: Array<StyleProp<T>> = [];
-  for (const s of styles) {
-    if (s !== undefined && s !== null && s !== false) {
+  let first: StyleProp<T> | undefined;
+  let list: Array<StyleProp<T>> | undefined;
+  for (let i = 0; i < styles.length; i++) {
+    const s = styles[i];
+    if (s === undefined || s === null || s === false) continue;
+    if (first === undefined) {
+      first = s;
+    } else if (!list) {
+      list = [first, s];
+    } else {
       list.push(s);
     }
   }
-  if (list.length === 0) return undefined;
-  if (list.length === 1) return list[0];
-  return list as StyleProp<T>;
+  if (list) return list as StyleProp<T>;
+  return first;
 }
 
 export function toNumber(val: number | string | undefined, fallback = 0): number {
