@@ -2,7 +2,7 @@ import { View } from "nsh";
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import { mergeStyles } from "../_utils/style";
-import { CheckIcon } from "../_icons";
+import { Check } from "../_icons";
 import { useToken } from "../../theme";
 
 export interface MiniCheckboxProps {
@@ -15,16 +15,21 @@ export interface MiniCheckboxProps {
 
 export function MiniCheckbox(props: MiniCheckboxProps): JSX.Element {
   const { token } = useToken();
+  const boxSize = () => token().controlInteractiveSize;
+  const indetSize = () => Math.round(boxSize() * 0.5);
   return (
-    <Button
+    <View
+      role="checkbox"
+      accessibilityState={{ checked: props.checked, disabled: props.disabled }}
       disabled={props.disabled}
-      onPress={() => props.onPress?.()}
+      onPress={props.disabled ? undefined : () => props.onPress?.()}
+      hoverStyle={props.disabled ? undefined : { borderColor: token().colorPrimary }}
       style={mergeStyles(
         {
-          width: 16,
-          height: 16,
+          width: boxSize(),
+          height: boxSize(),
           borderRadius: token().borderRadiusSM,
-          borderWidth: 1,
+          borderWidth: token().lineWidth,
           borderStyle: "solid",
           borderColor: props.disabled
             ? token().colorBorderDisabled
@@ -39,23 +44,28 @@ export function MiniCheckbox(props: MiniCheckboxProps): JSX.Element {
           alignItems: "center",
           justifyContent: "center",
           flexShrink: 0,
+          cursor: props.disabled ? "not-allowed" : "pointer",
         },
         props.style,
       )}
     >
       <If when={props.checked}>
-        <CheckIcon size={11} strokeWidth={2.5} color={props.disabled ? token().colorTextDisabled : "#ffffff"} />
+        <Check
+          size={Math.round(boxSize() * 0.68)}
+          strokeWidth={2.5}
+          color={props.disabled ? token().colorTextDisabled : token().colorTextLightSolid}
+        />
       </If>
       <If when={!props.checked && props.indeterminate}>
         <View
           style={{
-            width: 8,
-            height: 2,
+            width: indetSize(),
+            height: indetSize(),
             borderRadius: 1,
             backgroundColor: props.disabled ? token().colorTextDisabled : token().colorPrimary,
           }}
         />
       </If>
-    </Button>
+    </View>
   );
 }

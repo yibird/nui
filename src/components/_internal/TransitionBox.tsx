@@ -1,7 +1,7 @@
 import { Animated, cleanup, createAnimatedValue, View } from "nsh";
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { useToken } from "../../theme";
-import { EASE_OUT } from "../_utils/motion";
+import { EASE_OUT } from "../_constant/motion";
 
 export interface TransitionBoxProps {
   mode?: "fade" | "pop" | "slide-up" | "slide-down" | "slide-left" | "slide-right";

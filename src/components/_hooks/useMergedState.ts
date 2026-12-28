@@ -1,4 +1,5 @@
 import { signal } from "nsh";
+import { isFunc } from "../_utils/is";
 
 /**
  * Controlled / uncontrolled state helper for NSH run-once components.
@@ -18,7 +19,7 @@ export function useMergedState<T>(
     if (controlled !== undefined) return controlled;
     const def = options?.defaultValue?.();
     if (def !== undefined) return def;
-    return typeof defaultStateValue === "function"
+    return isFunc(defaultStateValue)
       ? (defaultStateValue as () => T)()
       : defaultStateValue;
   })();
@@ -34,7 +35,7 @@ export function useMergedState<T>(
   const setter = (next: T | ((prev: T) => T)): void => {
     const prev = getter();
     const resolved =
-      typeof next === "function" ? (next as (prev: T) => T)(prev) : next;
+      isFunc(next) ? (next as (prev: T) => T)(prev) : next;
     if (options?.value?.() === undefined) {
       inner.set(resolved);
     }

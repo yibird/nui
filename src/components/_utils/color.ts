@@ -1,4 +1,5 @@
 import { hsvToRgb, parseColorToRgb, rgbToHex, rgbToHsv, rgbToRgbaString, type HSV, type RGB } from "../../theme/palette";
+import { isArray, isString } from "./is";
 
 export interface GradientColorStop {
   color: string;
@@ -17,10 +18,10 @@ export class AggregationColor {
     if (input instanceof AggregationColor) {
       this.rgb = { ...input.rgb };
       this.gradientStops = input.gradientStops ? input.gradientStops.map((s) => ({ ...s })) : null;
-    } else if (Array.isArray(input)) {
+    } else if (isArray(input)) {
       this.gradientStops = input.map((s) => ({ color: s.color, percent: s.percent }));
       this.rgb = parseColorToRgb(input[0]?.color ?? "#1677ff");
-    } else if (typeof input === "string") {
+    } else if (isString(input)) {
       const trimmed = input.trim();
       if (trimmed.startsWith("linear-gradient(")) {
         this.gradientStops = parseLinearGradientStops(trimmed);

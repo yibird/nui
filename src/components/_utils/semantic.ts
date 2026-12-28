@@ -1,4 +1,5 @@
 import type { StyleProp, ViewStyle } from "nsh";
+import { isFunc } from "./is";
 
 export type SemanticClassNames<K extends string> = Partial<Record<K, string>>;
 export type SemanticStyles<K extends string, S = ViewStyle> = Partial<Record<K, StyleProp<S>>>;
@@ -25,7 +26,7 @@ export function resolveSemantic<P, K extends string, S = ViewStyle>(
   classes: SemanticClassNames<K>;
   styles: SemanticStyles<K, S>;
 } {
-  const c = typeof classes === "function" ? classes({ props }) : (classes ?? {});
-  const s = typeof styles === "function" ? styles({ props }) : (styles ?? {});
+  const c = isFunc(classes) ? classes({ props }) : (classes ?? {});
+  const s = isFunc(styles) ? styles({ props }) : (styles ?? {});
   return { classes: c, styles: s };
 }

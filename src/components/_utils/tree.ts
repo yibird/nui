@@ -1,3 +1,5 @@
+import { isArray } from "./is";
+
 export type TreeKey = string | number;
 
 export interface TreeFieldNames {
@@ -40,7 +42,7 @@ export function getTreeNodeKey(node: TreeNodeBase, fieldNames?: TreeFieldNames):
 export function getTreeNodeChildren<T extends TreeNodeBase>(node: T, fieldNames?: TreeFieldNames): T[] {
   const c = fieldNames?.children ?? "children";
   const kids = node[c];
-  return Array.isArray(kids) ? (kids as T[]) : [];
+  return isArray(kids) ? (kids as T[]) : [];
 }
 
 export function collectAllTreeKeys<T extends TreeNodeBase>(
@@ -159,13 +161,26 @@ export function computeCascadeCheck<T extends TreeNodeBase>(
     curParent = p.parentKey;
   }
 
-  // Recompute halfChecked across entire tree for accuracy
-  for (const [k, node] of map.entries()) {
+  // Recompute halfChecked bottom-up across entire tree for accuracy
+  const entries = Array.from(map.entries()).reverse();
+  for (const [k, node] of entries) {
     if (node.childrenKeys.length > 0) {
-      const all = node.childrenKeys.every((ck) => next.has(ck));
+      const enabledKids = node.childrenKeys.filter((ck) => {
+        const c = map.get(ck);
+        return c && !c.data.disabled && !c.data.disableCheckbox;
+      });
+      const all = enabledKids.length > 0 && enabledKids.every((ck) => next.has(ck));
       const any = node.childrenKeys.some((ck) => next.has(ck) || half.has(ck));
-      if (!all && any && !next.has(k)) half.add(k);
-      else if (all) half.delete(k);
+      if (all && !next.has(k) && !node.data.disabled && !node.data.disableCheckbox) {
+        next.add(k);
+        half.delete(k);
+      } else if (!all && any && !next.has(k)) {
+        half.add(k);
+      } else if (all) {
+        half.delete(k);
+      } else if (!any) {
+        half.delete(k);
+      }
     }
   }
 

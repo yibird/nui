@@ -1,19 +1,20 @@
 import { Text } from "nsh";
 import type { JSX, StyleProp, TextStyle } from "nsh";
+import { isArray, isFunc, isNullish, isNumber, isString } from "./is";
 
 export type NuiNode = JSX.Element;
 
 export function isNil(value: unknown): value is null | undefined {
-  return value === null || value === undefined;
+  return isNullish(value);
 }
 
 export function isEmptyNode(node: unknown): boolean {
-  return node === null || node === undefined || node === false || node === "";
+  return isNullish(node) || node === false || node === "";
 }
 
 export function toArray<T>(value: T | T[] | undefined | null): T[] {
-  if (value === undefined || value === null) return [];
-  return Array.isArray(value) ? value : [value];
+  if (isNullish(value)) return [];
+  return isArray(value) ? (value as T[]) : [value];
 }
 
 /**
@@ -25,20 +26,20 @@ export function renderNode(
   textStyle?: StyleProp<TextStyle>,
   textClass?: string,
 ): JSX.Element {
-  if (node === null || node === undefined || node === false || node === true) {
+  if (isNullish(node) || node === false || node === true) {
     return null;
   }
-  if (typeof node === "string" || typeof node === "number") {
+  if (isString(node) || isNumber(node)) {
     return (
       <Text class={textClass} style={textStyle}>
         {String(node)}
       </Text>
     );
   }
-  if (typeof node === "function") {
+  if (isFunc(node)) {
     return () => renderNode((node as () => JSX.Element)(), textStyle, textClass);
   }
-  if (Array.isArray(node)) {
+  if (isArray(node)) {
     return node.map((child) => renderNode(child, textStyle, textClass));
   }
   return node;
@@ -46,7 +47,7 @@ export function renderNode(
 
 /** Extract plain text string if node is primitive, else empty string. */
 export function nodeToText(node: unknown): string {
-  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (isString(node) || isNumber(node)) return String(node);
   return "";
 }
 

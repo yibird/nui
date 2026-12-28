@@ -58,7 +58,7 @@ export function getControlFrameStyle(
   if (variant === "borderless") {
     return {
       borderRadius: 0,
-      backgroundColor: disabled ? t.colorBgContainerDisabled : "transparent",
+      backgroundColor: "transparent",
       borderWidth: 0,
       borderColor: "transparent",
     };
@@ -67,6 +67,12 @@ export function getControlFrameStyle(
   let borderColor: string;
   if (disabled) {
     borderColor = variant === "filled" ? "transparent" : t.colorBorderDisabled;
+  } else if (variant === "filled") {
+    if (active) {
+      borderColor = status === "error" ? t.colorError : status === "warning" ? t.colorWarning : t.colorPrimary;
+    } else {
+      borderColor = "transparent";
+    }
   } else if (status === "error") {
     borderColor = hovered && !active ? t.colorErrorBorderHover : t.colorError;
   } else if (status === "warning") {
@@ -75,18 +81,16 @@ export function getControlFrameStyle(
     borderColor = t.colorPrimary;
   } else if (hovered) {
     borderColor = t.colorPrimaryHover;
-  } else if (variant === "filled") {
-    borderColor = "transparent";
   } else {
     borderColor = t.colorBorder;
   }
 
   let backgroundColor: string;
   if (disabled) {
-    backgroundColor = t.colorBgContainerDisabled;
+    backgroundColor = variant === "underlined" ? "transparent" : t.colorBgContainerDisabled;
   } else if (variant === "filled") {
     if (active) backgroundColor = t.colorBgContainer;
-    else if (status === "error") backgroundColor = hovered ? t.colorErrorBgHover : t.colorErrorBg;
+    else if (status === "error") backgroundColor = hovered ? t.colorErrorBgFilledHover : t.colorErrorBg;
     else if (status === "warning") backgroundColor = hovered ? t.colorWarningBgHover : t.colorWarningBg;
     else backgroundColor = hovered ? t.colorFillSecondary : t.colorFillTertiary;
   } else if (variant === "underlined") {
@@ -96,7 +100,7 @@ export function getControlFrameStyle(
   }
 
   let boxShadow: string | undefined;
-  if (active && !disabled && t.focusOutline && variant !== "underlined") {
+  if (active && !disabled && t.focusOutline && variant === "outlined") {
     const w = t.controlOutlineWidth;
     if (status === "error") boxShadow = `0 0 0 ${w}px ${t.colorErrorOutline}`;
     else if (status === "warning") boxShadow = `0 0 0 ${w}px ${t.colorWarningOutline}`;
@@ -106,8 +110,8 @@ export function getControlFrameStyle(
   return {
     borderRadius,
     backgroundColor,
-    borderWidth: variant === "underlined" ? 0 : 1,
-    borderBottomWidth: 1,
+    borderWidth: variant === "underlined" ? 0 : t.lineWidth,
+    borderBottomWidth: t.lineWidth,
     borderStyle: "solid",
     borderColor,
     boxShadow,
@@ -127,11 +131,9 @@ export function getFieldBoxStyle(
   t: Token,
   opts?: { simple?: boolean; primaryOutline?: string },
 ): ViewStyle {
-  const simple = opts?.simple === true;
   const statusBorder = status === "error" ? t.colorError : status === "warning" ? t.colorWarning : undefined;
-  const statusHoverBorder = simple
-    ? statusBorder
-    : status === "error"
+  const statusHoverBorder =
+    status === "error"
       ? t.colorErrorBorderHover
       : status === "warning"
         ? t.colorWarningBorderHover
@@ -150,7 +152,7 @@ export function getFieldBoxStyle(
 
   if (variant === "underlined") {
     return {
-      backgroundColor: disabled ? (simple ? t.colorBgContainerDisabled : "transparent") : t.colorBgContainer,
+      backgroundColor: "transparent",
       borderWidth: 0,
       borderBottomWidth: t.lineWidth,
       borderBottomColor: disabled
@@ -165,9 +167,8 @@ export function getFieldBoxStyle(
   }
 
   if (variant === "filled") {
-    const hoverBg = simple
-      ? t.colorFillSecondary
-      : status === "error"
+    const hoverBg =
+      status === "error"
         ? t.colorErrorBgFilledHover
         : status === "warning"
           ? t.colorWarningBgHover
@@ -181,7 +182,7 @@ export function getFieldBoxStyle(
             ? hoverBg
             : (statusBg ?? t.colorFillTertiary),
       borderWidth: t.lineWidth,
-      borderColor: active ? (statusBorder ?? t.colorPrimary) : disabled && !simple ? t.colorBorderDisabled : "transparent",
+      borderColor: active ? (statusBorder ?? t.colorPrimary) : "transparent",
       borderRadius: radius,
     };
   }

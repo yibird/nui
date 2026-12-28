@@ -1,6 +1,6 @@
 export * from "./render";
 export * from "./style";
-export * from "./motion";
+export * from "./is";
 export * from "./semantic";
 export * from "./color";
 export * from "./date";

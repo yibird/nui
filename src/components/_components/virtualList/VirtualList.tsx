@@ -1,6 +1,7 @@
 import { computed, List, Scroll, signal, View } from "nsh";
 import type { JSX, ListRef, ScrollRef, StyleProp, ViewStyle } from "nsh";
 import { useThrottle } from "../../_hooks";
+import { isFunc, isObject } from "../../_utils/is";
 import { computeFixedVirtualRange, computeVariableVirtualRange } from "./math";
 
 export type VirtualListMode = "window" | "native";
@@ -172,9 +173,9 @@ export function VirtualList<T>(props: VirtualListProps<T>): JSX.Element {
     },
   };
 
-  if (typeof props.ref === "function") {
+  if (isFunc(props.ref)) {
     props.ref(api);
-  } else if (props.ref && typeof props.ref === "object") {
+  } else if (isObject(props.ref)) {
     Object.assign(props.ref, api);
   }
 

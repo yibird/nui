@@ -1,7 +1,7 @@
 import { Animated, Canvas, cleanup, createAnimatedValue, signal } from "nsh";
 import type { CanvasNumber, JSX } from "nsh";
 import { useToken } from "../../theme";
-import { EASE_OUT_CIRC } from "../_utils/motion";
+import { EASE_OUT_CIRC } from "../_constant/motion";
 import { useConfig } from "../config-provider";
 
 const WAVE_SPREAD = 6;

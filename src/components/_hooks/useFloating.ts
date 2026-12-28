@@ -9,6 +9,7 @@ import {
   type FloatingRect,
   type FloatingSize,
 } from "../_utils/floating";
+import { isArray, isUndefined } from "../_utils/is";
 import { useMergedState } from "./useMergedState";
 
 export type FloatingTriggerType = "hover" | "click" | "focus" | "contextMenu" | "contextmenu";
@@ -77,7 +78,7 @@ function matchTrigger(
   trigger: FloatingTriggerType | FloatingTriggerType[] | undefined,
   target: FloatingTriggerType,
 ): boolean {
-  const list = trigger === undefined ? ["hover"] : Array.isArray(trigger) ? trigger : [trigger];
+  const list = isUndefined(trigger) ? ["hover"] : isArray(trigger) ? trigger : [trigger];
   if (target === "contextMenu" || target === "contextmenu") {
     return list.includes("contextMenu") || list.includes("contextmenu");
   }
@@ -135,7 +136,7 @@ export function useFloating(options: UseFloatingOptions = {}): UseFloatingReturn
     }
     const prev = open();
     setMergedOpen(next);
-    if (next !== prev || source === "api") {
+    if (next !== prev) {
       options.onOpenChange?.(next, source);
       options.afterOpenChange?.(next);
     }
@@ -237,11 +238,21 @@ export function useFloating(options: UseFloatingOptions = {}): UseFloatingReturn
     hasTrigger,
     clearTimers,
     referenceHandlers: {
-      onMouseEnter: hasTrigger("hover") ? scheduleEnter : undefined,
-      onMouseLeave: hasTrigger("hover") ? scheduleLeave : undefined,
-      onPress: hasTrigger("click") ? fireClickTrigger : undefined,
-      onFocusIn: hasTrigger("focus") ? () => setOpen(true, "trigger") : undefined,
-      onFocusOut: hasTrigger("focus") ? () => setOpen(false, "trigger") : undefined,
+      onMouseEnter: () => {
+        if (hasTrigger("hover")) scheduleEnter();
+      },
+      onMouseLeave: () => {
+        if (hasTrigger("hover")) scheduleLeave();
+      },
+      onPress: () => {
+        if (hasTrigger("click")) fireClickTrigger();
+      },
+      onFocusIn: () => {
+        if (hasTrigger("focus")) setOpen(true, "trigger");
+      },
+      onFocusOut: () => {
+        if (hasTrigger("focus") && !options.preventDismiss?.()) setOpen(false, "trigger");
+      },
       onContextMenu: hasTrigger("contextMenu")
         ? (e) => {
             if (options.disabled?.()) return;
@@ -252,8 +263,12 @@ export function useFloating(options: UseFloatingOptions = {}): UseFloatingReturn
     },
     forwardTriggerPress,
     floatingHandlers: {
-      onMouseEnter: hasTrigger("hover") ? clearTimers : undefined,
-      onMouseLeave: hasTrigger("hover") ? scheduleLeave : undefined,
+      onMouseEnter: () => {
+        if (hasTrigger("hover")) clearTimers();
+      },
+      onMouseLeave: () => {
+        if (hasTrigger("hover")) scheduleLeave();
+      },
       onPressOutside: () => {
         if (options.preventDismiss?.()) return;
         if (hasTrigger("click") || hasTrigger("contextMenu")) {

@@ -7,7 +7,7 @@ import {
   resolveFloatingSurfaceColors,
   type AntdPlacement,
 } from "../_utils/floating";
-import { EASE_OUT, EASE_OUT_CIRC, EASE_OUT_QUINT } from "../_utils/motion";
+import { EASE_OUT, EASE_OUT_CIRC, EASE_OUT_QUINT } from "../_constant/motion";
 
 export {
   mapAntdPlacement,

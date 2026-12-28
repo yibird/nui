@@ -1,3 +1,5 @@
+import { isNullish, isPlainObject } from "./is";
+
 export type Breakpoint = "xxl" | "xl" | "lg" | "md" | "sm" | "xs";
 export type ScreenMap = Partial<Record<Breakpoint, boolean>>;
 export type ResponsiveValue<T> = T | Partial<Record<Breakpoint, T>>;
@@ -29,8 +31,8 @@ export function resolveResponsiveValue<T>(
   screens: ScreenMap,
   fallback?: T,
 ): T | undefined {
-  if (value === undefined || value === null) return fallback;
-  if (typeof value === "object" && !Array.isArray(value)) {
+  if (isNullish(value)) return fallback;
+  if (isPlainObject(value)) {
     const map = value as Partial<Record<Breakpoint, T>>;
     for (const bp of RESPONSIVE_ARRAY) {
       if (screens[bp] && map[bp] !== undefined) return map[bp];

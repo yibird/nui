@@ -1,3 +1,5 @@
+import { isDate, isNullish, isNumber, isValidDate } from "./is";
+
 export type DateInput = Date | string | number | null | undefined;
 
 export function pad2(n: number): string {
@@ -8,13 +10,13 @@ const ISO_DATE_RE = /^(\d{4})[-/](\d{1,2})(?:[-/](\d{1,2}))?(?:[T\s]+(\d{1,2}):(
 const TIME_ONLY_RE = /^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/;
 
 export function parseDate(input: DateInput): Date | null {
-  if (input === null || input === undefined || input === "") return null;
-  if (input instanceof Date) {
-    return Number.isNaN(input.getTime()) ? null : new Date(input.getTime());
+  if (isNullish(input) || input === "") return null;
+  if (isDate(input)) {
+    return isValidDate(input) ? new Date(input.getTime()) : null;
   }
-  if (typeof input === "number") {
+  if (isNumber(input)) {
     const d = new Date(input);
-    return Number.isNaN(d.getTime()) ? null : d;
+    return isValidDate(d) ? d : null;
   }
   const s = input.trim();
   const iso = s.match(ISO_DATE_RE);
@@ -27,7 +29,7 @@ export function parseDate(input: DateInput): Date | null {
       Number(iso[5] ?? 0),
       Number(iso[6] ?? 0),
     );
-    return Number.isNaN(d.getTime()) ? null : d;
+    return isValidDate(d) ? d : null;
   }
   const timeOnly = s.match(TIME_ONLY_RE);
   if (timeOnly) {
@@ -36,7 +38,7 @@ export function parseDate(input: DateInput): Date | null {
     return d;
   }
   const fallback = new Date(s);
-  return Number.isNaN(fallback.getTime()) ? null : fallback;
+  return isValidDate(fallback) ? fallback : null;
 }
 
 export function getWeekOfYear(date: Date): number {
@@ -60,23 +62,30 @@ export function formatDate(input: DateInput, format = "YYYY-MM-DD"): string {
   const week = getWeekOfYear(d);
   const quarter = getQuarter(d);
 
-  return format
-    .replace(/YYYY/g, String(d.getFullYear()))
-    .replace(/MM/g, pad2(d.getMonth() + 1))
-    .replace(/M(?![a-zA-Z])/g, String(d.getMonth() + 1))
-    .replace(/DD/g, pad2(d.getDate()))
-    .replace(/D(?![a-zA-Z])/g, String(d.getDate()))
-    .replace(/HH/g, pad2(hours24))
-    .replace(/H(?![a-zA-Z])/g, String(hours24))
-    .replace(/hh/g, pad2(hours12))
-    .replace(/h(?![a-zA-Z])/g, String(hours12))
-    .replace(/mm/g, pad2(d.getMinutes()))
-    .replace(/ss/g, pad2(d.getSeconds()))
-    .replace(/Wo/g, `${week}`)
-    .replace(/ww/g, pad2(week))
-    .replace(/Q/g, String(quarter))
-    .replace(/A/g, ampm)
-    .replace(/a/g, ampm.toLowerCase());
+  const tokenRe = /\[([^\]]*)\]|YYYY|MM|M(?![a-zA-Z])|DD|D(?![a-zA-Z])|HH|H(?![a-zA-Z])|hh|h(?![a-zA-Z])|mm|ss|Wo|wo|ww|Q|A|a/g;
+  return format.replace(tokenRe, (match, escaped: string | undefined) => {
+    if (escaped !== undefined) return escaped;
+    switch (match) {
+      case "YYYY": return String(d.getFullYear());
+      case "MM": return pad2(d.getMonth() + 1);
+      case "M": return String(d.getMonth() + 1);
+      case "DD": return pad2(d.getDate());
+      case "D": return String(d.getDate());
+      case "HH": return pad2(hours24);
+      case "H": return String(hours24);
+      case "hh": return pad2(hours12);
+      case "h": return String(hours12);
+      case "mm": return pad2(d.getMinutes());
+      case "ss": return pad2(d.getSeconds());
+      case "Wo":
+      case "wo": return `${week}`;
+      case "ww": return pad2(week);
+      case "Q": return String(quarter);
+      case "A": return ampm;
+      case "a": return ampm.toLowerCase();
+      default: return match;
+    }
+  });
 }
 
 export function formatTime(input: DateInput, format = "HH:mm:ss"): string {

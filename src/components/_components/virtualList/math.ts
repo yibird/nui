@@ -1,3 +1,5 @@
+import { isFiniteNumber } from "../../_utils/is";
+
 export interface VirtualRangeResult {
   startIndex: number;
   endIndex: number;
@@ -148,7 +150,7 @@ export function computeVirtualMasonryLayout<T extends VirtualMasonryItemInput>(
   for (let i = 0; i < items.length; i += 1) {
     const item = items[i];
     let targetCol = 0;
-    if (item.column !== undefined && Number.isFinite(item.column)) {
+    if (isFiniteNumber(item.column)) {
       targetCol = Math.max(0, Math.min(count - 1, Math.floor(item.column)));
     } else {
       let minH = colHeights[0];

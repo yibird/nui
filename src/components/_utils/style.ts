@@ -1,5 +1,6 @@
 import type { StyleProp, ViewStyle } from "nsh";
 import { getAlphaColor } from "../../theme/palette";
+import { isFiniteNumber, isNullish, isNumber, isString } from "./is";
 
 const REGEXP_ESCAPE_RE = /[.*+?^${}()|[\]\\]/g;
 
@@ -32,7 +33,7 @@ export function mergeStyles<T>(...styles: Array<StyleProp<T> | undefined | false
   let list: Array<StyleProp<T>> | undefined;
   for (let i = 0; i < styles.length; i++) {
     const s = styles[i];
-    if (s === undefined || s === null || s === false) continue;
+    if (isNullish(s) || s === false) continue;
     if (first === undefined) {
       first = s;
     } else if (!list) {
@@ -46,8 +47,8 @@ export function mergeStyles<T>(...styles: Array<StyleProp<T> | undefined | false
 }
 
 export function toNumber(val: number | string | undefined, fallback = 0): number {
-  if (typeof val === "number" && Number.isFinite(val)) return val;
-  if (typeof val === "string") {
+  if (isFiniteNumber(val)) return val;
+  if (isString(val)) {
     const n = parseFloat(val);
     if (Number.isFinite(n)) return n;
   }
@@ -56,7 +57,7 @@ export function toNumber(val: number | string | undefined, fallback = 0): number
 
 export function parseSize(val: number | string | undefined, fallback?: number | `${number}%`): number | `${number}%` | undefined {
   if (val === undefined) return fallback;
-  if (typeof val === "number") return val;
+  if (isNumber(val)) return val;
   const trimmed = val.trim();
   if (trimmed.endsWith("%")) return trimmed as `${number}%`;
   const n = parseFloat(trimmed);
@@ -76,7 +77,7 @@ export function alphaColor(color: string, alpha: number): string {
  * into numeric NSH ViewStyle padding fields.
  */
 export function parsePaddingShorthand(value: string | number): Partial<ViewStyle> {
-  if (typeof value === "number") return { padding: value };
+  if (isNumber(value)) return { padding: value };
   const parts = value
     .trim()
     .split(/\s+/)
