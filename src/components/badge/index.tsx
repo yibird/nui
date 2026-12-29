@@ -1,8 +1,9 @@
-import { Animated, cleanup, computed, createAnimatedValue, Easing, effect, Image, signal, Text, untracked, View } from "nsh";
+import { Animated, batch, cleanup, computed, createAnimatedValue, Easing, effect, Image, signal, Text, untracked, View } from "nsh";
 import type { JSX } from "nsh";
 import { EASE_OUT_BACK } from "../_constant/motion";
 import { ANTD_PRESET_COLOR_HEX, type AntdPresetColorKey } from "../_utils/color";
 import { renderNode } from "../_utils/render";
+import { cachedSvgUri, createSvgUriCache } from "../_utils/svg";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles, toNumber } from "../_utils/style";
 import { darkenHex, useToken } from "../../theme";
@@ -250,16 +251,20 @@ function BadgeBase(props: BadgeProps): JSX.Element {
     const seq = zoomSeq;
 
     if (token().motion === false) {
-      renderedVisible.set(!hidden);
-      zoomScale.set(hidden ? 0 : 1);
-      zoomOpacity.set(hidden ? 0 : 1);
+      batch(() => {
+        renderedVisible.set(!hidden);
+        zoomScale.set(hidden ? 0 : 1);
+        zoomOpacity.set(hidden ? 0 : 1);
+      });
       return;
     }
 
     if (!hidden) {
-      renderedVisible.set(true);
-      zoomScale.set(0);
-      zoomOpacity.set(0);
+      batch(() => {
+        renderedVisible.set(true);
+        zoomScale.set(0);
+        zoomOpacity.set(0);
+      });
       Animated.parallel([
         Animated.timing(zoomScale, { toValue: 1, duration: BADGE_ZOOM_DURATION, easing: EASE_OUT_BACK }),
         Animated.timing(zoomOpacity, { toValue: 1, duration: 200, easing: Easing.out(Easing.quad) }),
@@ -514,22 +519,13 @@ function BadgeBase(props: BadgeProps): JSX.Element {
   );
 }
 
-const CORNER_SVG_CACHE = new Map<string, string>();
-const CORNER_SVG_CACHE_MAX = 32;
+const CORNER_SVG_CACHE = createSvgUriCache(32);
 
 function buildCornerSvg(color: string, isStart: boolean): string {
-  const key = `${color}|${isStart ? 1 : 0}`;
-  const cached = CORNER_SVG_CACHE.get(key);
-  if (cached) return cached;
-  const pts = isStart ? "0,0 8,0 8,8" : "0,0 8,0 0,8";
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><polygon points="${pts}" fill="${color}"/></svg>`;
-  const uri = `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
-  if (CORNER_SVG_CACHE.size >= CORNER_SVG_CACHE_MAX) {
-    const oldest = CORNER_SVG_CACHE.keys().next().value;
-    if (oldest !== undefined) CORNER_SVG_CACHE.delete(oldest);
-  }
-  CORNER_SVG_CACHE.set(key, uri);
-  return uri;
+  return cachedSvgUri(CORNER_SVG_CACHE, `${color}|${isStart ? 1 : 0}`, () => {
+    const pts = isStart ? "0,0 8,0 8,8" : "0,0 8,0 0,8";
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><polygon points="${pts}" fill="${color}"/></svg>`;
+  });
 }
 
 export function BadgeRibbon(props: BadgeRibbonProps): JSX.Element {

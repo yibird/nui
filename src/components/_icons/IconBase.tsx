@@ -1,6 +1,7 @@
-import { context, Image, signal, View } from "nsh";
+import { computed, context, Image, signal, View } from "nsh";
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { mergeStyles } from "../_utils/style";
+import { encodeSvgUri } from "../_utils/svg";
 import { useToken } from "../../theme";
 
 /**
@@ -51,20 +52,7 @@ export interface SvgIconProps extends InternalIconProps {
   buildSvg: (color: string, strokeWidth: number, bgColor: string) => string;
 }
 
-const SVG_URI_CACHE = new Map<string, string>();
-const SVG_URI_CACHE_MAX = 256;
-
-export function encodeSvgUri(svg: string): string {
-  const cached = SVG_URI_CACHE.get(svg);
-  if (cached) return cached;
-  const uri = `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
-  if (SVG_URI_CACHE.size >= SVG_URI_CACHE_MAX) {
-    const oldest = SVG_URI_CACHE.keys().next().value;
-    if (oldest !== undefined) SVG_URI_CACHE.delete(oldest);
-  }
-  SVG_URI_CACHE.set(svg, uri);
-  return uri;
-}
+export { encodeSvgUri };
 
 export function strokeSvg(body: string, color: string, strokeWidth = 1.8): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
@@ -86,7 +74,9 @@ export function SvgIcon(props: SvgIconProps): JSX.Element {
   const overrideBox = signal<{ get: () => string | undefined } | null>(null);
   const size = () => props.size ?? 16;
   const color = () => props.color ?? overrideBox()?.get() ?? inheritedColor?.() ?? token().colorText;
-  const src = () => encodeSvgUri(props.buildSvg(color(), props.strokeWidth ?? 1.8, token().colorBgContainer));
+  const src = computed(() =>
+    encodeSvgUri(props.buildSvg(color(), props.strokeWidth ?? 1.8, token().colorBgContainer)),
+  );
   const clickable = () => Boolean(props.onClick || props.onPress);
 
   const img = (

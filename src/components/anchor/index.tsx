@@ -1,4 +1,4 @@
-import { Animated, cleanup, computed, context, createAnimatedValue, effect, signal, View } from "nsh";
+import { Animated, batch, cleanup, computed, context, createAnimatedValue, effect, signal, View } from "nsh";
 import type { JSX } from "nsh";
 import { EASE_OUT } from "../_constant/motion";
 import { isObject } from "../_utils/is";
@@ -177,6 +177,8 @@ export function Anchor(props: AnchorProps): JSX.Element {
   cleanup(() => {
     activeIndicatorAnim?.stop();
     activeIndicatorAnim = null;
+    registeredLinks.clear();
+    linkRects.clear();
   });
 
   const prefixCls = () => getPrefixCls("anchor", props.prefixCls);
@@ -209,9 +211,11 @@ export function Anchor(props: AnchorProps): JSX.Element {
     if (!hasIndicatorShown || token().motion === false) {
       hasIndicatorShown = true;
       lastTargetPos = targetPos;
-      indicatorPos.set(targetPos);
-      indicatorSize.set(targetSize);
-      indicatorVisible.set(true);
+      batch(() => {
+        indicatorPos.set(targetPos);
+        indicatorSize.set(targetSize);
+        indicatorVisible.set(true);
+      });
       return;
     }
     indicatorSize.set(targetSize);

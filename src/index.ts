@@ -40,9 +40,13 @@ export {
   useFloating,
   useThrottle,
   useDebounce,
+  useMeasurePan,
   type FloatingTriggerType,
   type UseFloatingOptions,
   type UseFloatingReturn,
+  type MeasuredPanPoint,
+  type UseMeasurePanOptions,
+  type UseMeasurePanReturn,
 } from "./components/_hooks";
 export {
   renderNode,
@@ -86,6 +90,12 @@ export {
   resolveFloatingSurfaceColors,
   throttle,
   debounce,
+  createLruCache,
+  memoize,
+  shallowEqual,
+  encodeSvgUri,
+  createSvgUriCache,
+  cachedSvgUri,
   type SemanticClassNames,
   type SemanticStyles,
   type SemanticClassNamesType,
@@ -112,6 +122,9 @@ export {
   type ThrottledFunction,
   type DebounceOptions,
   type DebouncedFunction,
+  type LruCache,
+  type MemoizeOptions,
+  type MemoizedFunction,
 } from "./components/_utils";
 
 // Foundation Components

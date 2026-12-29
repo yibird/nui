@@ -8,3 +8,9 @@ export {
 } from "./useFloating";
 export { useThrottle } from "./useThrottle";
 export { useDebounce } from "./useDebounce";
+export {
+  useMeasurePan,
+  type MeasuredPanPoint,
+  type UseMeasurePanOptions,
+  type UseMeasurePanReturn,
+} from "./useMeasurePan";

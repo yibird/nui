@@ -208,7 +208,7 @@ export function Progress(props: ProgressProps): JSX.Element {
     const successCount = () => roundFn()((count() * successPercent()) / 100);
     const h = () => resolvedLineSize().height;
     const solidColor = () => getSolidStrokeColor(props.strokeColor, status(), token());
-    const indices = () => Array.from({ length: count() }, (_, i) => i);
+    const indices = computed(() => Array.from({ length: count() }, (_, i) => i));
 
     const stepColor = (idx: number) => {
       if (idx < successCount()) return props.success?.strokeColor ?? token().colorSuccess;

@@ -1,4 +1,4 @@
-import { computed, Scroll, signal, View } from "nsh";
+import { cleanup, computed, Scroll, signal, untracked, View } from "nsh";
 import type { JSX, ScrollRef, TextStyle, ViewRef, ViewStyle } from "nsh";
 import { useBreakpoint, useMergedState, useThrottle } from "../_hooks";
 import { renderNode } from "../_utils/render";
@@ -75,10 +75,11 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
   const globalLocale = useLocale();
   const screens = useBreakpoint();
 
-  const tableTokens = () => resolveTableTokens(token(), themeConfig());
-  const tableLocale = (): Locale["Table"] =>
-    ({ ...globalLocale().Table, ...(props.locale ?? {}) }) as Locale["Table"];
-  const semantic = () => resolveTableSemantic(props);
+  const tableTokens = computed(() => resolveTableTokens(token(), themeConfig()));
+  const tableLocale = computed<Locale["Table"]>(
+    () => ({ ...globalLocale().Table, ...(props.locale ?? {}) }) as Locale["Table"],
+  );
+  const semantic = computed(() => resolveTableSemantic(props));
   const prefixCls = () => cfg.getPrefixCls("table");
 
   const tableSize = () => normalizeSize(props.size ?? cfg.componentSize() ?? "large");
@@ -151,25 +152,58 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
   const summaryFixed = signal<boolean | "top" | "bottom" | undefined>(undefined);
   let bodyScrollRef: ScrollRef | null = null;
 
-  // Record cache for preserveSelectedRowKeys
+  // Record cache for preserveSelectedRowKeys (cleared on unmount)
   const recordCache = new Map<Key, RecordType>();
+  cleanup(() => {
+    recordCache.clear();
+    measuredColWidths.clear();
+  });
 
   const data = () => props.dataSource ?? [];
   const rawCols = () => props.columns ?? [];
+
+  // Selected row keys (declared before allFlattened so cache pruning tracks controlled & uncontrolled selection)
+  const [selectedRowKeys, setSelectedRowKeys] = useMergedState<Key[]>([], {
+    value: () => props.rowSelection?.selectedRowKeys,
+    defaultValue: () => props.rowSelection?.defaultSelectedRowKeys,
+  });
+  const selectedKeySet = computed(() => new Set(selectedRowKeys()));
 
   const childrenColName = () => props.expandable?.childrenColumnName ?? "children";
   const allFlattened = computed(() => {
     const flat = flattenAllRecords(data(), childrenColName(), props.rowKey);
     if (!props.rowSelection?.preserveSelectedRowKeys) {
       recordCache.clear();
+    } else {
+      // Prune stale cached records that are neither on screen nor currently selected
+      const currentKeys = new Set<Key>();
+      for (const item of flat) currentKeys.add(item.key);
+      const selected = untracked(() => selectedKeySet());
+      for (const k of recordCache.keys()) {
+        if (!currentKeys.has(k) && !selected.has(k)) {
+          recordCache.delete(k);
+        }
+      }
     }
     for (const item of flat) {
       recordCache.set(item.key, item.record);
     }
     return flat;
   });
-  const hasTreeChildren = () =>
-    data().some((r) => Array.isArray(r[childrenColName()]) && (r[childrenColName()] as unknown[]).length > 0);
+  const flattenedByKey = computed(() => {
+    const flat = allFlattened();
+    const map = new Map<Key, (typeof flat)[number]>();
+    for (const item of flat) map.set(item.key, item);
+    return map;
+  });
+  const recordByKey = computed(() => {
+    const map = new Map<Key, RecordType>();
+    for (const item of allFlattened()) map.set(item.key, item.record);
+    return map;
+  });
+  const hasTreeChildren = computed(() =>
+    data().some((r) => Array.isArray(r[childrenColName()]) && (r[childrenColName()] as unknown[]).length > 0),
+  );
   const hasExplicitExpandCol = () => rawCols().some(isSpecialExpand);
   const hasExpandCol = () => {
     if (hasExplicitExpandCol()) return true;
@@ -207,13 +241,6 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
     return base;
   });
 
-  // Selected row keys
-  const [selectedRowKeys, setSelectedRowKeys] = useMergedState<Key[]>([], {
-    value: () => props.rowSelection?.selectedRowKeys,
-    defaultValue: () => props.rowSelection?.defaultSelectedRowKeys,
-  });
-  const selectedKeySet = computed(() => new Set(selectedRowKeys()));
-
   // Expanded row keys (recursive for defaultExpandAllRows)
   const [expandedRowKeys, setExpandedRowKeys] = useMergedState<Key[]>(
     () => {
@@ -249,7 +276,7 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
   });
 
   // Active sorters (supports multi-column sort AND explicit controlled sortOrder: null)
-  const activeSorters = (): ActiveSorterEntry<RecordType>[] => {
+  const activeSorters = computed<ActiveSorterEntry<RecordType>[]>(() => {
     const dataLeaves = layout().leaves.filter(
       (l): l is InternalLeaf<RecordType> & { col: ColumnType<RecordType> } =>
         l.kind === "data" && Boolean(l.col),
@@ -295,12 +322,15 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
 
     list.sort((a, b) => (b.multiple ?? 0) - (a.multiple ?? 0));
     return list;
-  };
+  });
 
-  const getSorterOrderFor = (colKey: string): SortOrder => {
-    const hit = activeSorters().find((s) => s.colKey === colKey);
-    return hit ? hit.order : null;
-  };
+  const sorterOrderMap = computed<Map<string, SortOrder>>(() => {
+    const map = new Map<string, SortOrder>();
+    for (const s of activeSorters()) map.set(s.colKey, s.order);
+    return map;
+  });
+
+  const getSorterOrderFor = (colKey: string): SortOrder => sorterOrderMap().get(colKey) ?? null;
 
   const hasMultiSorter = () =>
     layout().leaves.some(
@@ -308,7 +338,7 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
     );
 
   // Active filters (supports defaultFilteredValue + controlled filteredValue + internal state)
-  const activeFilters = (): Record<string, FilterValue | null> => {
+  const activeFilters = computed<Record<string, FilterValue | null>>(() => {
     const out: Record<string, FilterValue | null> = {};
     for (const leaf of layout().leaves) {
       if (leaf.kind !== "data" || !leaf.col) continue;
@@ -323,7 +353,7 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
       }
     }
     return out;
-  };
+  });
 
   const computeProcessedData = (
     filtersMap: Record<string, FilterValue | null>,
@@ -357,7 +387,7 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
     return list;
   };
 
-  const processedData = () => computeProcessedData(activeFilters(), activeSorters());
+  const processedData = computed(() => computeProcessedData(activeFilters(), activeSorters()));
 
   const totalCount = () => pagCfg()?.total ?? processedData().length;
   const pageSize = () => Math.max(1, innerPageSize());
@@ -509,9 +539,7 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
   };
 
   const resolveRowsForKeys = (keys: Key[]): RecordType[] => {
-    const flat = allFlattened();
-    const byKey = new Map<Key, RecordType>();
-    for (const item of flat) byKey.set(item.key, item.record);
+    const byKey = recordByKey();
     const preserve = Boolean(props.rowSelection?.preserveSelectedRowKeys);
     const out: RecordType[] = [];
     for (const k of keys) {
@@ -551,15 +579,17 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
   const isRowDisabled = (rec: RecordType) => Boolean(props.rowSelection?.getCheckboxProps?.(rec)?.disabled);
   const checkStrictly = () => props.rowSelection?.checkStrictly !== false;
 
-  const selectableCurrentKeys = () =>
+  const selectableCurrentKeys = computed(() =>
     displayEntries()
       .filter((e) => !isRowDisabled(e.record))
-      .map((e) => e.key);
+      .map((e) => e.key),
+  );
 
-  const selectableAllKeys = () =>
+  const selectableAllKeys = computed(() =>
     flattenAllRecords(processedData(), childrenColName(), props.rowKey)
       .filter((e) => !isRowDisabled(e.record))
-      .map((e) => e.key);
+      .map((e) => e.key),
+  );
 
   const toggleRowSelection = (record: RecordType, key: Key, isCurrentlySelected: boolean) => {
     if (isRowDisabled(record)) return;
@@ -572,8 +602,7 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
     const nextVal = !isCurrentlySelected;
 
     if (!checkStrictly() && hasTreeChildren()) {
-      const flat = allFlattened();
-      const map = new Map(flat.map((f) => [f.key, f]));
+      const map = flattenedByKey();
       const descKeys = collectDescendantKeys(record, childrenColName(), props.rowKey);
       const targetKeys = [key, ...descKeys];
       for (const tk of targetKeys) {
@@ -605,14 +634,31 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
     updateSelection(Array.from(prevSet), "multiple", record, nextVal);
   };
 
-  const isTreeRowIndeterminate = (record: RecordType, key: Key): boolean => {
-    if (checkStrictly() || !hasTreeChildren()) return false;
-    const desc = collectDescendantKeys(record, childrenColName(), props.rowKey);
-    if (desc.length === 0) return false;
+  // Single O(N) bottom-up pass for tree indeterminate selection state
+  const indeterminateKeySet = computed<Set<Key>>(() => {
+    const out = new Set<Key>();
+    if (checkStrictly() || !hasTreeChildren()) return out;
+    const flat = allFlattened();
     const selSet = selectedKeySet();
-    if (selSet.has(key)) return false;
-    return desc.some((dk) => selSet.has(dk));
-  };
+    const hasSelectedDesc = new Set<Key>();
+    for (let i = flat.length - 1; i >= 0; i -= 1) {
+      const entry = flat[i]!;
+      let anyChildSelected = false;
+      for (const ck of entry.childKeys) {
+        if (selSet.has(ck) || hasSelectedDesc.has(ck)) {
+          anyChildSelected = true;
+          break;
+        }
+      }
+      if (anyChildSelected) {
+        hasSelectedDesc.add(entry.key);
+        if (!selSet.has(entry.key)) out.add(entry.key);
+      }
+    }
+    return out;
+  });
+
+  const isTreeRowIndeterminate = (_record: RecordType, key: Key): boolean => indeterminateKeySet().has(key);
 
   const canExpandRecord = (record: RecordType, hasChildren: boolean): boolean => {
     if (hasChildren) return true;
@@ -620,7 +666,7 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
     return props.expandable.rowExpandable ? props.expandable.rowExpandable(record) : true;
   };
 
-  const allExpandableKeys = (): Key[] => {
+  const allExpandableKeys = computed<Key[]>(() => {
     const out: Key[] = [];
     const walk = (rows: RecordType[]) => {
       rows.forEach((r, i) => {
@@ -634,7 +680,7 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
     };
     walk(processedData());
     return out;
-  };
+  });
 
   const toggleExpandRow = (record: RecordType, key: Key) => {
     const isExp = expandedKeySet().has(key);
@@ -877,7 +923,9 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
         rowHeights={rowHeights}
         onMeasureRowHeight={(visualIdx, h) => rowHeights.update((prev) => ({ ...prev, [visualIdx]: h }))}
         selectedRowKeys={selectedRowKeys}
+        selectedKeySet={selectedKeySet}
         expandedRowKeys={expandedRowKeys}
+        expandedKeySet={expandedKeySet}
         getSorterOrderFor={getSorterOrderFor}
         leafWidthStyle={leafWidthStyle}
         spanWidthStyle={spanWidthStyle}

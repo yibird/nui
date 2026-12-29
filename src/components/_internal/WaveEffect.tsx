@@ -1,4 +1,4 @@
-import { Animated, Canvas, cleanup, createAnimatedValue, signal } from "nsh";
+import { Animated, batch, Canvas, cleanup, createAnimatedValue, signal } from "nsh";
 import type { CanvasNumber, JSX } from "nsh";
 import { useToken } from "../../theme";
 import { EASE_OUT_CIRC } from "../_constant/motion";
@@ -46,10 +46,12 @@ export function useWave(): WaveController {
     runId += 1;
     const curRun = runId;
     anim?.stop();
-    color.set(waveColor || token().colorPrimary);
-    progress.set(0);
-    opacity.set(WAVE_INITIAL_OPACITY);
-    active.set(true);
+    batch(() => {
+      color.set(waveColor || token().colorPrimary);
+      progress.set(0);
+      opacity.set(WAVE_INITIAL_OPACITY);
+      active.set(true);
+    });
     const nextAnim = Animated.parallel([
       Animated.timing(progress, {
         toValue: 1,

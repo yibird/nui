@@ -10,3 +10,7 @@ export * from "./tree";
 export * from "./floating";
 export * from "./throttle";
 export * from "./debounce";
+export * from "./lruCache";
+export * from "./memoize";
+export * from "./shallowEqual";
+export * from "./svg";

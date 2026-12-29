@@ -1,4 +1,4 @@
-import { Canvas, cleanup, Text, View, computed, effect, signal } from "nsh";
+import { batch, Canvas, cleanup, Text, View, computed, effect, signal } from "nsh";
 import type { JSX, ViewRef } from "nsh";
 import { useMergedState } from "../_hooks";
 import { PopupOverlay } from "../_internal";
@@ -96,13 +96,15 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
 
   const syncFromColor = (c: AggregationColor) => {
     const hsb = c.toHsb();
-    if (hsb.s > 0 && hsb.b > 0) {
-      hue.set(hsb.h);
-    }
-    sat.set(hsb.s);
-    bri.set(hsb.b);
-    alpha.set(hsb.a);
-    hexDraft.set(c.toHex());
+    batch(() => {
+      if (hsb.s > 0 && hsb.b > 0) {
+        hue.set(hsb.h);
+      }
+      sat.set(hsb.s);
+      bri.set(hsb.b);
+      alpha.set(hsb.a);
+      hexDraft.set(c.toHex());
+    });
   };
 
   effect(() => {
@@ -120,12 +122,18 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
   };
 
   const applyHsvChange = (h: number, s: number, v: number, a: number, complete = false) => {
-    hue.set(clamp(h, 0, 360));
-    sat.set(clamp(s, 0, 1));
-    bri.set(clamp(v, 0, 1));
-    alpha.set(clamp(a, 0, 1));
-    const solid = AggregationColor.fromHsb(hue(), sat(), bri(), props.disabledAlpha ? 1 : alpha());
-    hexDraft.set(solid.toHex());
+    const nextH = clamp(h, 0, 360);
+    const nextS = clamp(s, 0, 1);
+    const nextV = clamp(v, 0, 1);
+    const nextA = clamp(a, 0, 1);
+    const solid = AggregationColor.fromHsb(nextH, nextS, nextV, props.disabledAlpha ? 1 : nextA);
+    batch(() => {
+      hue.set(nextH);
+      sat.set(nextS);
+      bri.set(nextV);
+      alpha.set(nextA);
+      hexDraft.set(solid.toHex());
+    });
 
     if (activeMode() === "gradient") {
       const nextStops = stops().map((st, idx) =>

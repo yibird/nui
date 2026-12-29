@@ -3,6 +3,8 @@
  * No DOM or external dependencies — renders crisply on NSH `<Canvas>`.
  */
 
+import { memoize } from "./memoize";
+
 export type QRErrorLevel = "L" | "M" | "Q" | "H";
 
 // GF(256) log/exp tables with primitive polynomial 0x11d
@@ -187,7 +189,7 @@ function maskCondition(mask: number, r: number, c: number): boolean {
   }
 }
 
-export function generateQRMatrix(text: string, level: QRErrorLevel = "M"): boolean[][] {
+function generateQRMatrixRaw(text: string, level: QRErrorLevel): boolean[][] {
   const payload = encodeUtf8(text || "https://nsh.dev");
   const specs = VERSION_SPECS[level];
   let version = 1;
@@ -411,4 +413,13 @@ export function generateQRMatrix(text: string, level: QRErrorLevel = "M"): boole
 
   void bestMask;
   return bestMatrix;
+}
+
+const memoizedQRMatrix = memoize(
+  (text: string, level: QRErrorLevel) => generateQRMatrixRaw(text, level),
+  { maxSize: 32 },
+);
+
+export function generateQRMatrix(text: string, level: QRErrorLevel = "M"): boolean[][] {
+  return memoizedQRMatrix(text || "https://nsh.dev", level);
 }

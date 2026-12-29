@@ -1,4 +1,4 @@
-import { computed, signal, Text, View } from "nsh";
+import { batch, computed, signal, Text, View } from "nsh";
 import type { JSX, ViewStyle } from "nsh";
 import { Button, Input } from "nsh/base";
 import { useMergedState } from "../_hooks";
@@ -90,10 +90,10 @@ export function Pagination(props: PaginationProps): JSX.Element {
 
   const current = () => Math.min(Math.max(1, rawCurrent()), totalPages());
 
-  const mergedLocale = (): BasePaginationLocale => ({
+  const mergedLocale = computed<BasePaginationLocale>(() => ({
     ...globalLocale().Pagination,
     ...(props.locale ?? {}),
-  });
+  }));
 
   const sizeKey = () => {
     const s = props.size === "default" ? "middle" : (props.size ?? componentSize());
@@ -118,10 +118,10 @@ export function Pagination(props: PaginationProps): JSX.Element {
 
   const semantic = computed(() => resolveSemantic(props, props.classes, props.styles));
 
-  const pageSizeOptions = (): number[] => {
+  const pageSizeOptions = computed<number[]>(() => {
     const opts = props.pageSizeOptions ?? [10, 20, 50, 100];
     return opts.map((o) => Number(o)).filter((n) => Number.isFinite(n) && n > 0);
-  };
+  });
 
   const showSizeChanger = () => {
     if (props.showSizeChanger !== undefined) return Boolean(props.showSizeChanger);
@@ -141,19 +141,23 @@ export function Pagination(props: PaginationProps): JSX.Element {
     if (props.disabled || nextSize === pageSize()) return;
     const newTotalPages = Math.max(1, Math.ceil(total() / nextSize));
     const nextPage = Math.min(current(), newTotalPages);
-    setPageSize(nextSize);
-    setCurrent(nextPage);
+    batch(() => {
+      setPageSize(nextSize);
+      setCurrent(nextPage);
+    });
     props.onShowSizeChange?.(nextPage, nextSize);
     props.onChange?.(nextPage, nextSize, { type: "page-size" });
   };
 
   const commitJump = (raw: string, type: "quick-jumper" | "page") => {
     const num = parseInt(raw.trim(), 10);
-    if (Number.isFinite(num)) {
-      goTo(num, type);
-    }
-    jumpInput.set("");
-    simpleInput.set(null);
+    batch(() => {
+      if (Number.isFinite(num)) {
+        goTo(num, type);
+      }
+      jumpInput.set("");
+      simpleInput.set(null);
+    });
   };
 
   const itemBaseStyle = (active = false, disabled = false): ViewStyle => ({

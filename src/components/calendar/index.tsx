@@ -46,10 +46,10 @@ export function Calendar(props: CalendarProps): JSX.Element {
 
   const semantic = computed(() => resolveSemantic(props, props.classes, props.styles));
   const fullscreen = () => props.fullscreen !== false;
-  const calLocale = () => ({ ...globalLocale().Calendar, ...(props.locale ?? {}) });
+  const calLocale = computed(() => ({ ...globalLocale().Calendar, ...(props.locale ?? {}) }));
 
-  const minDate = () => (props.validRange?.[0] ? parseDate(props.validRange[0]) : null);
-  const maxDate = () => (props.validRange?.[1] ? parseDate(props.validRange[1]) : null);
+  const minDate = computed(() => (props.validRange?.[0] ? parseDate(props.validRange[0]) : null));
+  const maxDate = computed(() => (props.validRange?.[1] ? parseDate(props.validRange[1]) : null));
 
   const isDateDisabled = (d: Date): boolean => {
     const t = startOfDay(d);

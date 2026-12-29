@@ -227,7 +227,7 @@ function SkeletonComponent(props: SkeletonProps): JSX.Element {
     return "100%";
   };
 
-  const rowIndices = () => Array.from({ length: paragraphRows() }, (_, i) => i);
+  const rowIndices = computed(() => Array.from({ length: paragraphRows() }, (_, i) => i));
 
   return (
     <If when={isLoading()} else={props.children}>

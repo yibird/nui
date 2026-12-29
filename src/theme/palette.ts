@@ -2,6 +2,8 @@
  * Ant Design HSV 10-step palette generator (exact math matching @ant-design/colors).
  */
 
+import { createLruCache } from "../components/_utils/lruCache";
+
 export interface RGB {
   r: number;
   g: number;
@@ -58,11 +60,14 @@ function clamp(v: number, min: number, max: number): number {
 }
 
 const RGB_RE = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/;
+const RGB_CACHE = createLruCache<string, RGB>(256);
+const ALPHA_COLOR_CACHE = createLruCache<string, string>(256);
+const COMPUTE_ALPHA_CACHE = createLruCache<string, string>(128);
+const MIX_COLOR_CACHE = createLruCache<string, string>(128);
+const DARKEN_HEX_CACHE = createLruCache<string, string>(128);
+const PALETTE_CACHE = createLruCache<string, string[]>(64);
 
-export function parseColorToRgb(input: string): RGB {
-  const raw = (input || "#000000").trim().toLowerCase();
-  const s = NAMED_COLORS[raw] ?? raw;
-
+function parseColorToRgbInternal(s: string): RGB {
   if (s.startsWith("#")) {
     let hex = s.slice(1);
     if (hex.length === 3) {
@@ -103,6 +108,13 @@ export function parseColorToRgb(input: string): RGB {
   }
 
   return { r: 0, g: 0, b: 0, a: 1 };
+}
+
+export function parseColorToRgb(input: string): RGB {
+  const raw = (input || "#000000").trim().toLowerCase();
+  const s = NAMED_COLORS[raw] ?? raw;
+  const cached = RGB_CACHE.getOrSet(s, () => parseColorToRgbInternal(s));
+  return { r: cached.r, g: cached.g, b: cached.b, a: cached.a };
 }
 
 export function rgbToHex({ r, g, b }: RGB): string {
@@ -169,20 +181,26 @@ export function hsvToRgb({ h, s, v }: HSV): RGB {
 }
 
 export function mixColors(c1: string, c2: string, amountPercent: number): string {
-  const p = clamp(amountPercent / 100, 0, 1);
-  const a = parseColorToRgb(c1);
-  const b = parseColorToRgb(c2);
-  return rgbToHex({
-    r: a.r * (1 - p) + b.r * p,
-    g: a.g * (1 - p) + b.g * p,
-    b: a.b * (1 - p) + b.b * p,
-    a: 1,
+  const key = `${c1}|${c2}|${amountPercent}`;
+  return MIX_COLOR_CACHE.getOrSet(key, () => {
+    const p = clamp(amountPercent / 100, 0, 1);
+    const a = parseColorToRgb(c1);
+    const b = parseColorToRgb(c2);
+    return rgbToHex({
+      r: a.r * (1 - p) + b.r * p,
+      g: a.g * (1 - p) + b.g * p,
+      b: a.b * (1 - p) + b.b * p,
+      a: 1,
+    });
   });
 }
 
 export function getAlphaColor(baseColor: string, alpha: number): string {
-  const rgb = parseColorToRgb(baseColor);
-  return rgbToRgbaString({ ...rgb, a: alpha });
+  const key = `${baseColor}|${alpha}`;
+  return ALPHA_COLOR_CACHE.getOrSet(key, () => {
+    const rgb = parseColorToRgb(baseColor);
+    return rgbToRgbaString({ ...rgb, a: alpha });
+  });
 }
 
 /**
@@ -190,62 +208,68 @@ export function getAlphaColor(baseColor: string, alpha: number): string {
  * to match `frontColor` (exact port of antdv-next `util/getAlphaColor.ts`).
  */
 export function computeAlphaColor(frontColor: string, backgroundColor: string): string {
-  const { r: fR, g: fG, b: fB, a: originAlpha } = parseColorToRgb(frontColor);
-  if (originAlpha < 1) return frontColor;
-  const { r: bR, g: bG, b: bB } = parseColorToRgb(backgroundColor);
-  for (let fA = 0.01; fA <= 1; fA += 0.01) {
-    const r = Math.round((fR - bR * (1 - fA)) / fA);
-    const g = Math.round((fG - bG * (1 - fA)) / fA);
-    const b = Math.round((fB - bB * (1 - fA)) / fA);
-    if (r >= 0 && r <= 255 && g >= 0 && g <= 255 && b >= 0 && b <= 255) {
-      return rgbToRgbaString({ r, g, b, a: Math.round(fA * 100) / 100 });
+  const key = `${frontColor}|${backgroundColor}`;
+  return COMPUTE_ALPHA_CACHE.getOrSet(key, () => {
+    const { r: fR, g: fG, b: fB, a: originAlpha } = parseColorToRgb(frontColor);
+    if (originAlpha < 1) return frontColor;
+    const { r: bR, g: bG, b: bB } = parseColorToRgb(backgroundColor);
+    for (let fA = 0.01; fA <= 1; fA += 0.01) {
+      const r = Math.round((fR - bR * (1 - fA)) / fA);
+      const g = Math.round((fG - bG * (1 - fA)) / fA);
+      const b = Math.round((fB - bB * (1 - fA)) / fA);
+      if (r >= 0 && r <= 255 && g >= 0 && g <= 255 && b >= 0 && b <= 255) {
+        return rgbToRgbaString({ r, g, b, a: Math.round(fA * 100) / 100 });
+      }
     }
-  }
-  return rgbToRgbaString({ r: fR, g: fG, b: fB, a: 1 });
+    return rgbToRgbaString({ r: fR, g: fG, b: fB, a: 1 });
+  });
 }
 
 export function darkenHex(baseColor: string, brightnessPercent: number): string {
-  const rgb = parseColorToRgb(baseColor);
-  // Matches FastColor.darken(amount) using HSL lightness shift
-  const r = rgb.r / 255;
-  const g = rgb.g / 255;
-  const b = rgb.b / 255;
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  let h = 0;
-  let s = 0;
-  const l = (max + min) / 2;
-  if (max !== min) {
-    const d = max - min;
-    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    switch (max) {
-      case r: h = (g - b) / d + (g < b ? 6 : 0); break;
-      case g: h = (b - r) / d + 2; break;
-      case b: h = (r - g) / d + 4; break;
+  const key = `${baseColor}|${brightnessPercent}`;
+  return DARKEN_HEX_CACHE.getOrSet(key, () => {
+    const rgb = parseColorToRgb(baseColor);
+    // Matches FastColor.darken(amount) using HSL lightness shift
+    const r = rgb.r / 255;
+    const g = rgb.g / 255;
+    const b = rgb.b / 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    let h = 0;
+    let s = 0;
+    const l = (max + min) / 2;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      switch (max) {
+        case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+        case g: h = (b - r) / d + 2; break;
+        case b: h = (r - g) / d + 4; break;
+      }
+      h /= 6;
     }
-    h /= 6;
-  }
-  const nl = clamp(l - brightnessPercent / 100, 0, 1);
-  const hue2rgb = (p: number, q: number, t: number) => {
-    let tt = t;
-    if (tt < 0) tt += 1;
-    if (tt > 1) tt -= 1;
-    if (tt < 1 / 6) return p + (q - p) * 6 * tt;
-    if (tt < 1 / 2) return q;
-    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
-    return p;
-  };
-  let nr = nl;
-  let ng = nl;
-  let nb = nl;
-  if (s !== 0) {
-    const q = nl < 0.5 ? nl * (1 + s) : nl + s - nl * s;
-    const p = 2 * nl - q;
-    nr = hue2rgb(p, q, h + 1 / 3);
-    ng = hue2rgb(p, q, h);
-    nb = hue2rgb(p, q, h - 1 / 3);
-  }
-  return rgbToHex({ r: nr * 255, g: ng * 255, b: nb * 255, a: 1 });
+    const nl = clamp(l - brightnessPercent / 100, 0, 1);
+    const hue2rgb = (p: number, q: number, t: number) => {
+      let tt = t;
+      if (tt < 0) tt += 1;
+      if (tt > 1) tt -= 1;
+      if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+      if (tt < 1 / 2) return q;
+      if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+      return p;
+    };
+    let nr = nl;
+    let ng = nl;
+    let nb = nl;
+    if (s !== 0) {
+      const q = nl < 0.5 ? nl * (1 + s) : nl + s - nl * s;
+      const p = 2 * nl - q;
+      nr = hue2rgb(p, q, h + 1 / 3);
+      ng = hue2rgb(p, q, h);
+      nb = hue2rgb(p, q, h - 1 / 3);
+    }
+    return rgbToHex({ r: nr * 255, g: ng * 255, b: nb * 255, a: 1 });
+  });
 }
 
 function getHue(hsv: HSV, i: number, isLight: boolean): number {
@@ -285,31 +309,34 @@ export function generatePalette(
   color: string,
   options?: { theme?: "default" | "dark"; backgroundColor?: string },
 ): string[] {
-  const patterns: string[] = [];
-  const pColor = parseColorToRgb(color);
-  const hsv = rgbToHsv(pColor);
+  const key = `${color}|${options?.theme ?? "default"}|${options?.backgroundColor ?? ""}`;
+  return PALETTE_CACHE.getOrSet(key, () => {
+    const patterns: string[] = [];
+    const pColor = parseColorToRgb(color);
+    const hsv = rgbToHsv(pColor);
 
-  for (let i = LIGHT_COLOR_COUNT; i > 0; i -= 1) {
-    patterns.push(rgbToHex(hsvToRgb({
-      h: getHue(hsv, i, true),
-      s: getSaturation(hsv, i, true),
-      v: getValue(hsv, i, true),
-    })));
-  }
-  patterns.push(rgbToHex(pColor));
-  for (let i = 1; i <= DARK_COLOR_COUNT; i += 1) {
-    patterns.push(rgbToHex(hsvToRgb({
-      h: getHue(hsv, i, false),
-      s: getSaturation(hsv, i, false),
-      v: getValue(hsv, i, false),
-    })));
-  }
+    for (let i = LIGHT_COLOR_COUNT; i > 0; i -= 1) {
+      patterns.push(rgbToHex(hsvToRgb({
+        h: getHue(hsv, i, true),
+        s: getSaturation(hsv, i, true),
+        v: getValue(hsv, i, true),
+      })));
+    }
+    patterns.push(rgbToHex(pColor));
+    for (let i = 1; i <= DARK_COLOR_COUNT; i += 1) {
+      patterns.push(rgbToHex(hsvToRgb({
+        h: getHue(hsv, i, false),
+        s: getSaturation(hsv, i, false),
+        v: getValue(hsv, i, false),
+      })));
+    }
 
-  if (options?.theme === "dark") {
-    const bg = options.backgroundColor || "#141414";
-    return DARK_COLOR_MAP.map(({ index, amount }) => mixColors(bg, patterns[index], amount));
-  }
-  return patterns;
+    if (options?.theme === "dark") {
+      const bg = options.backgroundColor || "#141414";
+      return DARK_COLOR_MAP.map(({ index, amount }) => mixColors(bg, patterns[index], amount));
+    }
+    return patterns;
+  });
 }
 
 /** Alias kept for compatibility with external callers */

@@ -1,4 +1,4 @@
-import { cleanup, computed, Scroll, signal, View } from "nsh";
+import { batch, cleanup, computed, Scroll, signal, View } from "nsh";
 import type { JSX, TextStyle } from "nsh";
 import { buildTreeMap, collectAllTreeKeys, computeCascadeCheck, flattenVisibleTree, getTreeNodeKey, type FlattenedTreeNode, type TreeFieldNames, type TreeKey, type TreeNodeBase } from "../_utils/tree";
 import { useMergedState } from "../_hooks";
@@ -71,7 +71,7 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
   const { token } = useToken();
 
   const data = () => props.treeData ?? [];
-  const treeMap = () => buildTreeMap(data(), props.fieldNames);
+  const treeMap = computed(() => buildTreeMap(data(), props.fieldNames));
 
   const initialExpanded = (): TreeKey[] => {
     if (props.defaultExpandAll) return collectAllTreeKeys(data(), props.fieldNames);
@@ -213,19 +213,21 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
 
   const handleToggleCheck = (node: FlattenedTreeNode<T>) => {
     if (props.disabled || node.disabled || node.data.disableCheckbox || node.data.checkable === false) return;
-    const isChecked = checkedList().includes(node.key);
+    const isChecked = checkedKeySet().has(node.key);
     const nextVal = !isChecked;
     const map = treeMap();
 
     if (props.checkStrictly) {
       const nextKeys = nextVal
-        ? checkedList().includes(node.key)
+        ? checkedKeySet().has(node.key)
           ? checkedList()
           : [...checkedList(), node.key]
         : checkedList().filter((k) => k !== node.key);
       if (props.checkedKeys === undefined) {
-        innerChecked.set(nextKeys);
-        innerHalfChecked.set([]);
+        batch(() => {
+          innerChecked.set(nextKeys);
+          innerHalfChecked.set([]);
+        });
       }
       const checkedNodes = nextKeys.map((k) => map.get(k)?.data).filter(Boolean) as T[];
       props.onCheck?.(
@@ -235,8 +237,10 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
     } else {
       const res = computeCascadeCheck(data(), checkedList(), node.key, nextVal, props.fieldNames);
       if (props.checkedKeys === undefined) {
-        innerChecked.set(res.checkedKeys);
-        innerHalfChecked.set(res.halfCheckedKeys);
+        batch(() => {
+          innerChecked.set(res.checkedKeys);
+          innerHalfChecked.set(res.halfCheckedKeys);
+        });
       }
       const checkedNodes = res.checkedKeys.map((k) => map.get(k)?.data).filter(Boolean) as T[];
       props.onCheck?.(res.checkedKeys, {
@@ -270,7 +274,7 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
 
     if (!selectable() || node.data.selectable === false) return;
     const prev = selectedKeys();
-    const isSel = prev.includes(node.key);
+    const isSel = selectedKeySet().has(node.key);
     const next = props.multiple
       ? isSel
         ? prev.filter((k) => k !== node.key)

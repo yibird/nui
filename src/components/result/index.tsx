@@ -3,6 +3,7 @@ import type { JSX, StyleProp, TextStyle } from "nsh";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
+import { cachedSvgUri, createSvgUriCache } from "../_utils/svg";
 import { useToken } from "../../theme";
 import type { IconName } from "../icon";
 import { CheckCircleFilled, CloseCircleFilled, ExclamationCircleFilled, InfoCircleFilled } from "../_icons";
@@ -10,14 +11,10 @@ import type { ExceptionStatusType, ResultStatusType, ResultSemanticClassNames, R
 
 export type { ExceptionStatusType, ResultStatusType, ResultSemanticClassNames, ResultSemanticStyles, ResultClassNamesType, ResultStylesType, ResultProps } from "./types";
 
-const EXCEPTION_SVG_CACHE = new Map<string, string>();
+const EXCEPTION_SVG_CACHE = createSvgUriCache(16);
 
 function cachedSvgDataUri(cacheKey: string, svg: string): string {
-  const cached = EXCEPTION_SVG_CACHE.get(cacheKey);
-  if (cached) return cached;
-  const uri = `data:image/svg+xml;utf8,${encodeURIComponent(svg.trim())}`;
-  EXCEPTION_SVG_CACHE.set(cacheKey, uri);
-  return uri;
+  return cachedSvgUri(EXCEPTION_SVG_CACHE, cacheKey, () => svg.trim());
 }
 
 function buildSvg403(isDark = false): string {

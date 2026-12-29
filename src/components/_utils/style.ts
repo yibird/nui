@@ -1,6 +1,7 @@
 import type { StyleProp, ViewStyle } from "nsh";
 import { getAlphaColor } from "../../theme/palette";
 import { isFiniteNumber, isNullish, isNumber, isString } from "./is";
+import { createLruCache } from "./lruCache";
 
 const REGEXP_ESCAPE_RE = /[.*+?^${}()|[\]\\]/g;
 
@@ -72,25 +73,29 @@ export function alphaColor(color: string, alpha: number): string {
   return getAlphaColor(color, alpha);
 }
 
+const PADDING_CACHE = createLruCache<string, Partial<ViewStyle>>(64);
+
 /**
  * Parse simple Ant Design padding string like "8px 12px" or "12px 16px 8px 16px"
  * into numeric NSH ViewStyle padding fields.
  */
 export function parsePaddingShorthand(value: string | number): Partial<ViewStyle> {
   if (isNumber(value)) return { padding: value };
-  const parts = value
-    .trim()
-    .split(/\s+/)
-    .map((p) => parseFloat(p) || 0);
-  if (parts.length === 1) return { padding: parts[0] };
-  if (parts.length === 2) return { paddingVertical: parts[0], paddingHorizontal: parts[1] };
-  if (parts.length === 3) {
-    return { paddingTop: parts[0], paddingHorizontal: parts[1], paddingBottom: parts[2] };
-  }
-  return {
-    paddingTop: parts[0],
-    paddingRight: parts[1],
-    paddingBottom: parts[2],
-    paddingLeft: parts[3],
-  };
+  return PADDING_CACHE.getOrSet(value, () => {
+    const parts = value
+      .trim()
+      .split(/\s+/)
+      .map((p) => parseFloat(p) || 0);
+    if (parts.length === 1) return { padding: parts[0] };
+    if (parts.length === 2) return { paddingVertical: parts[0], paddingHorizontal: parts[1] };
+    if (parts.length === 3) {
+      return { paddingTop: parts[0], paddingHorizontal: parts[1], paddingBottom: parts[2] };
+    }
+    return {
+      paddingTop: parts[0],
+      paddingRight: parts[1],
+      paddingBottom: parts[2],
+      paddingLeft: parts[3],
+    };
+  });
 }

@@ -1,6 +1,6 @@
-import { Canvas, PanResponder, View } from "nsh";
+import { Canvas, View } from "nsh";
 import type { JSX, ViewRef } from "nsh";
-import { useThrottle } from "../_hooks";
+import { useMeasurePan } from "../_hooks";
 import { clamp } from "../_utils/style";
 import { useToken } from "../../theme";
 import { hsvToRgb, rgbToHex, type RGB } from "../../theme/palette";
@@ -24,155 +24,53 @@ export interface ColorBoardProps {
   onAlphaChange: (x: number, complete: boolean) => void;
 }
 
-function createSurfacePan(
-  getRef: () => ViewRef | null,
-  setDragging: (v: boolean) => void,
-  onMove: (localX: number, localY: number) => void,
-  onCommit: (localX: number, localY: number) => void,
-  cancelThrottled: () => void,
-) {
-  let pageOrigin = { x: 0, y: 0 };
-  let measuring = false;
-  let gen = 0;
-  let grantPt: { x: number; y: number } | null = null;
-  let pendingPt: { x: number; y: number } | null = null;
-  let pendingRelease = false;
-
-  const toLocal = (px: number, py: number) => ({
-    x: px - pageOrigin.x,
-    y: py - pageOrigin.y,
-  });
-
-  return PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
-    onStartShouldSetPanResponderCapture: () => true,
-    onMoveShouldSetPanResponder: () => true,
-    onPanResponderTerminationRequest: () => false,
-    onShouldBlockNativeResponder: () => true,
-    onPanResponderGrant: (e, g) => {
-      const curGen = ++gen;
-      setDragging(true);
-      grantPt = {
-        x: Number.isFinite(e.pageX) ? e.pageX : g.x0,
-        y: Number.isFinite(e.pageY) ? e.pageY : g.y0,
-      };
-      pendingPt = null;
-      pendingRelease = false;
-      measuring = true;
-      const done = (m: { pagePosition: { x: number; y: number } } | null) => {
-        if (curGen !== gen) return;
-        measuring = false;
-        if (m) pageOrigin = m.pagePosition;
-        if (grantPt) {
-          const p = toLocal(grantPt.x, grantPt.y);
-          onMove(p.x, p.y);
-        }
-        if (pendingPt) {
-          const p = toLocal(pendingPt.x, pendingPt.y);
-          pendingPt = null;
-          if (pendingRelease) {
-            pendingRelease = false;
-            cancelThrottled();
-            setDragging(false);
-            onCommit(p.x, p.y);
-          } else {
-            onMove(p.x, p.y);
-          }
-        } else if (pendingRelease) {
-          pendingRelease = false;
-          cancelThrottled();
-          setDragging(false);
-          if (grantPt) {
-            const p = toLocal(grantPt.x, grantPt.y);
-            onCommit(p.x, p.y);
-          }
-        }
-      };
-      const ref = getRef();
-      if (ref) {
-        ref.measure().then(done, () => done(null));
-      } else {
-        done(null);
-      }
-    },
-    onPanResponderMove: (e, g) => {
-      const px = Number.isFinite(e.pageX) ? e.pageX : g.moveX;
-      const py = Number.isFinite(e.pageY) ? e.pageY : g.moveY;
-      if (measuring) {
-        pendingPt = { x: px, y: py };
-        return;
-      }
-      const p = toLocal(px, py);
-      onMove(p.x, p.y);
-    },
-    onPanResponderRelease: (e, g) => {
-      const px = Number.isFinite(e.pageX) ? e.pageX : g.moveX;
-      const py = Number.isFinite(e.pageY) ? e.pageY : g.moveY;
-      if (measuring) {
-        pendingPt = { x: px, y: py };
-        pendingRelease = true;
-        return;
-      }
-      cancelThrottled();
-      setDragging(false);
-      const p = toLocal(px, py);
-      onCommit(p.x, p.y);
-    },
-    onPanResponderTerminate: () => {
-      gen += 1;
-      cancelThrottled();
-      measuring = false;
-      grantPt = null;
-      pendingPt = null;
-      pendingRelease = false;
-      setDragging(false);
-    },
-  });
-}
-
 export function ColorBoard(props: ColorBoardProps): JSX.Element {
   const { token } = useToken();
   let boardRef: ViewRef | null = null;
   let hueRef: ViewRef | null = null;
   let alphaRef: ViewRef | null = null;
 
-  const throttledBoard = useThrottle(
-    (x: number, y: number) => props.onBoardChange(x, y, false),
-    16,
-    { leading: true, trailing: true },
-  );
-  const throttledHue = useThrottle(
-    (x: number) => props.onHueChange(x, false),
-    16,
-    { leading: true, trailing: true },
-  );
-  const throttledAlpha = useThrottle(
-    (x: number) => props.onAlphaChange(x, false),
-    16,
-    { leading: true, trailing: true },
-  );
+  const boardPan = useMeasurePan({
+    getRef: () => boardRef,
+    onStart: (p) => {
+      props.setDraggingBoard(true);
+      props.onBoardChange(p.localX, p.localY, false);
+    },
+    onMove: (p) => props.onBoardChange(p.localX, p.localY, false),
+    onEnd: (p) => {
+      props.setDraggingBoard(false);
+      props.onBoardChange(p.localX, p.localY, true);
+    },
+    onTerminate: () => props.setDraggingBoard(false),
+  });
 
-  const boardPan = createSurfacePan(
-    () => boardRef,
-    props.setDraggingBoard,
-    (x, y) => throttledBoard(x, y),
-    (x, y) => props.onBoardChange(x, y, true),
-    () => throttledBoard.cancel(),
-  );
-  const huePan = createSurfacePan(
-    () => hueRef,
-    props.setDraggingHue,
-    (x) => throttledHue(x),
-    (x) => props.onHueChange(x, true),
-    () => throttledHue.cancel(),
-  );
-  const alphaPan = createSurfacePan(
-    () => alphaRef,
-    props.setDraggingAlpha,
-    (x) => throttledAlpha(x),
-    (x) => props.onAlphaChange(x, true),
-    () => throttledAlpha.cancel(),
-  );
+  const huePan = useMeasurePan({
+    getRef: () => hueRef,
+    onStart: (p) => {
+      props.setDraggingHue(true);
+      props.onHueChange(p.localX, false);
+    },
+    onMove: (p) => props.onHueChange(p.localX, false),
+    onEnd: (p) => {
+      props.setDraggingHue(false);
+      props.onHueChange(p.localX, true);
+    },
+    onTerminate: () => props.setDraggingHue(false),
+  });
+
+  const alphaPan = useMeasurePan({
+    getRef: () => alphaRef,
+    onStart: (p) => {
+      props.setDraggingAlpha(true);
+      props.onAlphaChange(p.localX, false);
+    },
+    onMove: (p) => props.onAlphaChange(p.localX, false),
+    onEnd: (p) => {
+      props.setDraggingAlpha(false);
+      props.onAlphaChange(p.localX, true);
+    },
+    onTerminate: () => props.setDraggingAlpha(false),
+  });
 
   return (
     <>

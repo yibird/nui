@@ -110,6 +110,9 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
     return selectedKeys().filter((k) => set.has(k));
   });
 
+  const sourceSelectedSet = computed(() => new Set(sourceSelectedKeys()));
+  const targetSelectedSet = computed(() => new Set(targetSelectedKeys()));
+
   const updateSelection = (nextSource: TransferKey[], nextTarget: TransferKey[]) => {
     setSelectedKeys([...nextSource, ...nextTarget]);
     props.onSelectChange?.(nextSource, nextTarget);
@@ -208,6 +211,7 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
     const isLeft = dir === "left";
     const filtered = () => (isLeft ? leftFiltered() : rightFiltered());
     const selKeys = () => (isLeft ? sourceSelectedKeys() : targetSelectedKeys());
+    const selSet = () => (isLeft ? sourceSelectedSet() : targetSelectedSet());
     const query = () => (isLeft ? leftSearch() : rightSearch());
     const setQuery = (v: string) => {
       if (isLeft) {
@@ -235,8 +239,8 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
       return filtered().slice((p - 1) * ps, p * ps);
     };
 
-    const selectableCount = () => pagedItems().filter((it) => !it.disabled).length;
-    const selectedInView = () => pagedItems().filter((it) => !it.disabled && selKeys().includes(getKey(it))).length;
+    const selectableCount = computed(() => pagedItems().filter((it) => !it.disabled).length);
+    const selectedInView = computed(() => pagedItems().filter((it) => !it.disabled && selSet().has(getKey(it))).length);
     const allChecked = () => selectableCount() > 0 && selectedInView() === selectableCount();
     const indeterminate = () => selectedInView() > 0 && selectedInView() < selectableCount();
 
@@ -347,7 +351,7 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
             <Each of={pagedItems()} key={(item, idx) => String(getKey(item, idx))}>
               {(item, idx) => {
                 const key = () => getKey(item(), idx());
-                const checked = () => selKeys().includes(key());
+                const checked = () => selSet().has(key());
                 const isRowDisabled = () => Boolean(mergedDisabled() || item().disabled);
                 const isOneWayRight = () => Boolean(props.oneWay && !isLeft);
                 const rmHover = signal(false);

@@ -7,6 +7,7 @@ import {
   resolveFloatingSurfaceColors,
   type AntdPlacement,
 } from "../_utils/floating";
+import { cachedSvgUri, createSvgUriCache } from "../_utils/svg";
 import { EASE_OUT, EASE_OUT_CIRC, EASE_OUT_QUINT } from "../_constant/motion";
 
 export {
@@ -37,37 +38,28 @@ export interface PopupOverlayProps {
   onMouseLeave?: () => void;
 }
 
-const ARROW_URI_CACHE = new Map<string, string>();
-const ARROW_URI_CACHE_MAX = 64;
+const ARROW_URI_CACHE = createSvgUriCache(64);
 
 function buildArrowSvgUri(placement: Placement, color: string): string {
-  const key = `${placement}:${color}`;
-  const cached = ARROW_URI_CACHE.get(key);
-  if (cached) return cached;
-  // Exact antdv-next rounded pointer arrow geometry (16x8 silhouette rotated per placement)
-  const path = "M 0 8 A 4 4 0 0 0 2.8284 6.8284 L 6.5858 3.0711 A 2 2 0 0 1 9.4142 3.0711 L 13.1716 6.8284 A 4 4 0 0 0 16 8 Z";
-  let w = 16;
-  let h = 8;
-  let transform = "";
-  if (placement === "top") {
-    transform = ` transform="rotate(180 8 4)"`;
-  } else if (placement === "left") {
-    w = 8;
-    h = 16;
-    transform = ` transform="translate(8 0) rotate(90)"`;
-  } else if (placement === "right") {
-    w = 8;
-    h = 16;
-    transform = ` transform="translate(0 16) rotate(-90)"`;
-  }
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><path d="${path}" fill="${color}"${transform}/></svg>`;
-  const uri = `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
-  if (ARROW_URI_CACHE.size >= ARROW_URI_CACHE_MAX) {
-    const oldest = ARROW_URI_CACHE.keys().next().value;
-    if (oldest !== undefined) ARROW_URI_CACHE.delete(oldest);
-  }
-  ARROW_URI_CACHE.set(key, uri);
-  return uri;
+  return cachedSvgUri(ARROW_URI_CACHE, `${placement}:${color}`, () => {
+    // Exact antdv-next rounded pointer arrow geometry (16x8 silhouette rotated per placement)
+    const path = "M 0 8 A 4 4 0 0 0 2.8284 6.8284 L 6.5858 3.0711 A 2 2 0 0 1 9.4142 3.0711 L 13.1716 6.8284 A 4 4 0 0 0 16 8 Z";
+    let w = 16;
+    let h = 8;
+    let transform = "";
+    if (placement === "top") {
+      transform = ` transform="rotate(180 8 4)"`;
+    } else if (placement === "left") {
+      w = 8;
+      h = 16;
+      transform = ` transform="translate(8 0) rotate(90)"`;
+    } else if (placement === "right") {
+      w = 8;
+      h = 16;
+      transform = ` transform="translate(0 16) rotate(-90)"`;
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><path d="${path}" fill="${color}"${transform}/></svg>`;
+  });
 }
 
 function getArrowStyle(placement: Placement, align: Align, arrowOffset?: number): ViewStyle {

@@ -88,29 +88,40 @@ export function VirtualList<T>(props: VirtualListProps<T>): JSX.Element {
 
   const hasVariableSizes = () => Boolean(props.getItemSize || props.dynamicSize);
 
-  const windowRange = computed(() => {
-    const list = props.items;
-    const count = list.length;
-    if (count === 0) {
-      return { startIndex: 0, endIndex: 0, topSpacer: 0, bottomSpacer: 0, totalSize: 0, offsets: [0] };
-    }
-    if (!hasVariableSizes()) {
-      const r = computeFixedVirtualRange(count, estSize(), scrollOffset(), effectiveViewport(), overscan());
-      return { ...r, offsets: [] as number[] };
-    }
-    const hMap = measuredHeights();
-    return computeVariableVirtualRange(
-      count,
-      (i) => {
-        if (props.getItemSize) return props.getItemSize(list[i], i);
-        const key = String(props.keyExtractor(list[i], i));
-        return hMap[key] ?? estSize();
-      },
-      scrollOffset(),
-      effectiveViewport(),
-      overscan(),
-    );
-  });
+  const windowRange = computed(
+    () => {
+      const list = props.items;
+      const count = list.length;
+      if (count === 0) {
+        return { startIndex: 0, endIndex: 0, topSpacer: 0, bottomSpacer: 0, totalSize: 0, offsets: [0] };
+      }
+      if (!hasVariableSizes()) {
+        const r = computeFixedVirtualRange(count, estSize(), scrollOffset(), effectiveViewport(), overscan());
+        return { ...r, offsets: [] as number[] };
+      }
+      const hMap = measuredHeights();
+      return computeVariableVirtualRange(
+        count,
+        (i) => {
+          if (props.getItemSize) return props.getItemSize(list[i], i);
+          const key = String(props.keyExtractor(list[i], i));
+          return hMap[key] ?? estSize();
+        },
+        scrollOffset(),
+        effectiveViewport(),
+        overscan(),
+      );
+    },
+    {
+      equals: (a, b) =>
+        a.startIndex === b.startIndex &&
+        a.endIndex === b.endIndex &&
+        a.topSpacer === b.topSpacer &&
+        a.bottomSpacer === b.bottomSpacer &&
+        a.totalSize === b.totalSize &&
+        (a.offsets === b.offsets || (a.offsets.length === 0 && b.offsets.length === 0)),
+    },
+  );
 
   const visibleEntries = computed(() => {
     const list = props.items;

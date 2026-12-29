@@ -267,6 +267,38 @@ function CascaderColumnsView(props: InternalPanelProps): JSX.Element {
 
   const selectedLeafKeySet = computed(() => new Set(selectedLeafPaths().map(pathKey)));
 
+  // Bottom-up O(N) leaf-check aggregation so each option row reads check state in O(1)
+  const checkStateMap = computed(() => {
+    const map = new Map<string, { checked: boolean; indeterminate: boolean }>();
+    if (!multiple()) return map;
+    const set = selectedLeafKeySet();
+    const f = fn();
+    const walk = (opt: CascaderOption, prefix: CascaderSingleValue): { total: number; hit: number } => {
+      const curPath = [...prefix, getOptVal(opt, f)];
+      const curKey = pathKey(curPath);
+      const kids = getOptChildren(opt, f);
+      if (kids.length === 0) {
+        const hit = set.has(curKey) ? 1 : 0;
+        map.set(curKey, { checked: hit === 1, indeterminate: false });
+        return { total: 1, hit };
+      }
+      let total = 0;
+      let hit = 0;
+      for (const k of kids) {
+        const res = walk(k, curPath);
+        total += res.total;
+        hit += res.hit;
+      }
+      map.set(curKey, {
+        checked: total > 0 && hit === total,
+        indeterminate: hit > 0 && hit < total,
+      });
+      return { total, hit };
+    };
+    for (const rootOpt of options()) walk(rootOpt, []);
+    return map;
+  });
+
   const toggleMultiOption = (opt: CascaderOption, prefix: CascaderSingleValue) => {
     if (props.disabled || opt.disabled) return;
     const leaves = collectLeafPaths(opt, prefix, fn());
@@ -285,17 +317,8 @@ function CascaderColumnsView(props: InternalPanelProps): JSX.Element {
   };
 
   const getCheckState = (opt: CascaderOption, prefix: CascaderSingleValue): { checked: boolean; indeterminate: boolean } => {
-    const leaves = collectLeafPaths(opt, prefix, fn());
-    if (leaves.length === 0) return { checked: false, indeterminate: false };
-    const set = selectedLeafKeySet();
-    let count = 0;
-    for (const l of leaves) {
-      if (set.has(pathKey(l))) count += 1;
-    }
-    return {
-      checked: count === leaves.length,
-      indeterminate: count > 0 && count < leaves.length,
-    };
+    const key = pathKey([...prefix, getOptVal(opt, fn())]);
+    return checkStateMap().get(key) ?? { checked: false, indeterminate: false };
   };
 
   const triggerLoadData = async (nextPath: CascaderSingleValue, opt: CascaderOption) => {

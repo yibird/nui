@@ -1,5 +1,5 @@
 import { Button } from "nsh/base";
-import { Scroll, Text, View, computed, signal } from "nsh";
+import { batch, Scroll, Text, View, computed, signal } from "nsh";
 import type { JSX, StyleProp, TextStyle, ViewRef, ViewStyle } from "nsh";
 import { useMergedState } from "../_hooks";
 import { getControlFrameStyle, PopupOverlay, resolveControlFontSize, resolveControlHeight, resolveControlRadius, resolveControlStatus, resolveControlVariant } from "../_internal";
@@ -997,18 +997,21 @@ export function DateRangePicker(props: DateRangePickerProps): JSX.Element {
     if (isDisabled() && next) return;
     if (next) {
       const [s, e] = parsedRange();
-      draftStart.set(s);
-      draftEnd.set(e);
-      selectingEnd.set(false);
-      hoverDate.set(null);
       const base = s ?? new Date();
-      leftView.set(new Date(base.getFullYear(), base.getMonth(), 1));
-      rightView.set(offsetPanelView(base, 1));
-      leftMode.set(pickerMode());
-      rightMode.set(pickerMode());
-    } else {
-      formCtx.onFieldBlur?.();
+      batch(() => {
+        draftStart.set(s);
+        draftEnd.set(e);
+        selectingEnd.set(false);
+        hoverDate.set(null);
+        leftView.set(new Date(base.getFullYear(), base.getMonth(), 1));
+        rightView.set(offsetPanelView(base, 1));
+        leftMode.set(pickerMode());
+        rightMode.set(pickerMode());
+        setOpenState(next);
+      });
+      return;
     }
+    formCtx.onFieldBlur?.();
     setOpenState(next);
   };
 
@@ -1026,16 +1029,20 @@ export function DateRangePicker(props: DateRangePickerProps): JSX.Element {
 
   const handlePickDate = (d: Date) => {
     if (!selectingEnd()) {
-      draftStart.set(d);
-      draftEnd.set(null);
-      selectingEnd.set(true);
+      batch(() => {
+        draftStart.set(d);
+        draftEnd.set(null);
+        selectingEnd.set(true);
+      });
       props.onCalendarChange?.([d, null], [formatPickerValue(d, pickerMode(), props.format), ""]);
     } else {
       const s = draftStart() ?? d;
       const [a, b] = s.getTime() <= d.getTime() ? [s, d] : [d, s];
-      draftStart.set(a);
-      draftEnd.set(b);
-      selectingEnd.set(false);
+      batch(() => {
+        draftStart.set(a);
+        draftEnd.set(b);
+        selectingEnd.set(false);
+      });
       props.onCalendarChange?.([a, b], [
         formatPickerValue(a, pickerMode(), props.format),
         formatPickerValue(b, pickerMode(), props.format),

@@ -3,6 +3,7 @@ import type { ImageStyle, JSX, StyleProp, ViewStyle } from "nsh";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
+import { cachedSvgUri, createSvgUriCache } from "../_utils/svg";
 import { parseColorToRgb, rgbToHex, useToken } from "../../theme";
 import { useLocale } from "../config-provider";
 import type { EmptyProps } from "./types";
@@ -25,18 +26,8 @@ function blendOverBg(fg: string, bg: string): string {
   });
 }
 
-const DEFAULT_EMPTY_CACHE = new Map<string, string>();
-const SIMPLE_EMPTY_CACHE = new Map<string, string>();
-const EMPTY_SVG_CACHE_MAX = 16;
-
-function setBoundedCache(cache: Map<string, string>, key: string, value: string): string {
-  if (cache.size >= EMPTY_SVG_CACHE_MAX) {
-    const oldest = cache.keys().next().value;
-    if (oldest !== undefined) cache.delete(oldest);
-  }
-  cache.set(key, value);
-  return value;
-}
+const DEFAULT_EMPTY_CACHE = createSvgUriCache(16);
+const SIMPLE_EMPTY_CACHE = createSvgUriCache(16);
 
 function buildDefaultEmptySvg(
   panelBgColor: string,
@@ -46,23 +37,24 @@ function buildDefaultEmptySvg(
   iconColor: string,
 ): string {
   const key = `${panelBgColor}|${borderColor}|${detailColor}|${shadowColor}|${iconColor}`;
-  const cached = DEFAULT_EMPTY_CACHE.get(key);
-  if (cached) return cached;
-  const svg =
-    `<svg width="184" height="152" viewBox="0 0 184 152" xmlns="http://www.w3.org/2000/svg">` +
-    `<g fill="none" fill-rule="evenodd">` +
-    `<g transform="translate(24 31.7)">` +
-    `<ellipse fill-opacity=".8" fill="${shadowColor}" cx="67.8" cy="106.9" rx="67.8" ry="12.7"/>` +
-    `<path fill="${borderColor}" d="M122 69.7 98.1 40.2a6 6 0 0 0-4.6-2.2H42.1a6 6 0 0 0-4.6 2.2l-24 29.5V85H122z"/>` +
-    `<path fill="${panelBgColor}" d="M33.8 0h68a4 4 0 0 1 4 4v93.3a4 4 0 0 1-4 4h-68a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4"/>` +
-    `<path fill="${detailColor}" d="M42.7 10h50.2a2 2 0 0 1 2 2v25a2 2 0 0 1-2 2H42.7a2 2 0 0 1-2-2V12a2 2 0 0 1 2-2m.2 39.8h49.8a2.3 2.3 0 1 1 0 4.5H42.9a2.3 2.3 0 0 1 0-4.5m0 11.7h49.8a2.3 2.3 0 1 1 0 4.6H42.9a2.3 2.3 0 0 1 0-4.6m79 43.5a7 7 0 0 1-6.8 5.4H20.5a7 7 0 0 1-6.7-5.4l-.2-1.8V69.7h26.3c2.9 0 5.2 2.4 5.2 5.4s2.4 5.4 5.3 5.4h34.8c2.9 0 5.3-2.4 5.3-5.4s2.3-5.4 5.2-5.4H122v33.5q0 1-.2 1.8"/>` +
-    `</g>` +
-    `<path fill="${detailColor}" d="m149.1 33.3-6.8 2.6a1 1 0 0 1-1.3-1.2l2-6.2q-4.1-4.5-4.2-10.4c0-10 10.1-18.1 22.6-18.1S184 8.1 184 18.1s-10.1 18-22.6 18q-6.8 0-12.3-2.8"/>` +
-    `<g fill="${iconColor}" transform="translate(149.7 15.4)">` +
-    `<circle cx="20.7" cy="3.2" r="2.8"/>` +
-    `<path d="M5.7 5.6H0L2.9.7zM9.3.7h5v5h-5z"/>` +
-    `</g></g></svg>`;
-  return setBoundedCache(DEFAULT_EMPTY_CACHE, key, `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`);
+  return cachedSvgUri(
+    DEFAULT_EMPTY_CACHE,
+    key,
+    () =>
+      `<svg width="184" height="152" viewBox="0 0 184 152" xmlns="http://www.w3.org/2000/svg">` +
+      `<g fill="none" fill-rule="evenodd">` +
+      `<g transform="translate(24 31.7)">` +
+      `<ellipse fill-opacity=".8" fill="${shadowColor}" cx="67.8" cy="106.9" rx="67.8" ry="12.7"/>` +
+      `<path fill="${borderColor}" d="M122 69.7 98.1 40.2a6 6 0 0 0-4.6-2.2H42.1a6 6 0 0 0-4.6 2.2l-24 29.5V85H122z"/>` +
+      `<path fill="${panelBgColor}" d="M33.8 0h68a4 4 0 0 1 4 4v93.3a4 4 0 0 1-4 4h-68a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4"/>` +
+      `<path fill="${detailColor}" d="M42.7 10h50.2a2 2 0 0 1 2 2v25a2 2 0 0 1-2 2H42.7a2 2 0 0 1-2-2V12a2 2 0 0 1 2-2m.2 39.8h49.8a2.3 2.3 0 1 1 0 4.5H42.9a2.3 2.3 0 0 1 0-4.5m0 11.7h49.8a2.3 2.3 0 1 1 0 4.6H42.9a2.3 2.3 0 0 1 0-4.6m79 43.5a7 7 0 0 1-6.8 5.4H20.5a7 7 0 0 1-6.7-5.4l-.2-1.8V69.7h26.3c2.9 0 5.2 2.4 5.2 5.4s2.4 5.4 5.3 5.4h34.8c2.9 0 5.3-2.4 5.3-5.4s2.3-5.4 5.2-5.4H122v33.5q0 1-.2 1.8"/>` +
+      `</g>` +
+      `<path fill="${detailColor}" d="m149.1 33.3-6.8 2.6a1 1 0 0 1-1.3-1.2l2-6.2q-4.1-4.5-4.2-10.4c0-10 10.1-18.1 22.6-18.1S184 8.1 184 18.1s-10.1 18-22.6 18q-6.8 0-12.3-2.8"/>` +
+      `<g fill="${iconColor}" transform="translate(149.7 15.4)">` +
+      `<circle cx="20.7" cy="3.2" r="2.8"/>` +
+      `<path d="M5.7 5.6H0L2.9.7zM9.3.7h5v5h-5z"/>` +
+      `</g></g></svg>`,
+  );
 }
 
 function buildSimpleEmptySvg(
@@ -71,17 +63,18 @@ function buildSimpleEmptySvg(
   contentColor: string,
 ): string {
   const key = `${borderColor}|${shadowColor}|${contentColor}`;
-  const cached = SIMPLE_EMPTY_CACHE.get(key);
-  if (cached) return cached;
-  const svg =
-    `<svg width="64" height="41" viewBox="0 0 64 41" xmlns="http://www.w3.org/2000/svg">` +
-    `<g transform="translate(0 1)" fill="none" fill-rule="evenodd">` +
-    `<ellipse fill="${shadowColor}" cx="32" cy="33" rx="32" ry="7"/>` +
-    `<g fill-rule="nonzero" stroke="${borderColor}">` +
-    `<path d="M55 12.76L44.854 1.258C44.367.474 43.656 0 42.907 0H21.093c-.749 0-1.46.474-1.947 1.257L9 12.761V22h46v-9.24z"/>` +
-    `<path d="M41.613 15.931c0-1.605.994-2.93 2.227-2.931H55v18.137C55 33.26 53.68 35 52.05 35h-40.1C10.32 35 9 33.259 9 31.137V13h11.16c1.233 0 2.227 1.323 2.227 2.928v.022c0 1.605 1.005 2.901 2.237 2.901h14.752c1.232 0 2.237-1.308 2.237-2.913v-.007z" fill="${contentColor}"/>` +
-    `</g></g></svg>`;
-  return setBoundedCache(SIMPLE_EMPTY_CACHE, key, `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`);
+  return cachedSvgUri(
+    SIMPLE_EMPTY_CACHE,
+    key,
+    () =>
+      `<svg width="64" height="41" viewBox="0 0 64 41" xmlns="http://www.w3.org/2000/svg">` +
+      `<g transform="translate(0 1)" fill="none" fill-rule="evenodd">` +
+      `<ellipse fill="${shadowColor}" cx="32" cy="33" rx="32" ry="7"/>` +
+      `<g fill-rule="nonzero" stroke="${borderColor}">` +
+      `<path d="M55 12.76L44.854 1.258C44.367.474 43.656 0 42.907 0H21.093c-.749 0-1.46.474-1.947 1.257L9 12.761V22h46v-9.24z"/>` +
+      `<path d="M41.613 15.931c0-1.605.994-2.93 2.227-2.931H55v18.137C55 33.26 53.68 35 52.05 35h-40.1C10.32 35 9 33.259 9 31.137V13h11.16c1.233 0 2.227 1.323 2.227 2.928v.022c0 1.605 1.005 2.901 2.237 2.901h14.752c1.232 0 2.237-1.308 2.237-2.913v-.007z" fill="${contentColor}"/>` +
+      `</g></g></svg>`,
+  );
 }
 
 function DefaultEmptyImage(): JSX.Element {

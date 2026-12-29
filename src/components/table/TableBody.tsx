@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { computed, Text, View } from "nsh";
 import type { JSX, TextStyle, ViewStyle } from "nsh";
 import { computeFixedVirtualRange } from "../_components";
 import { renderNode } from "../_utils/render";
@@ -54,7 +54,9 @@ export interface TableBodyProps<RecordType extends Record<string, unknown>> {
   rowHeights: () => Record<number, number>;
   onMeasureRowHeight: (visualIdx: number, h: number) => void;
   selectedRowKeys: () => Key[];
+  selectedKeySet: () => Set<Key>;
   expandedRowKeys: () => Key[];
+  expandedKeySet: () => Set<Key>;
   getSorterOrderFor: (colKey: string) => SortOrder;
   leafWidthStyle: (leaf: InternalLeaf<RecordType>) => ViewStyle;
   spanWidthStyle: (startIdx: number, spanCount: number) => ViewStyle;
@@ -74,7 +76,7 @@ export function TableBody<RecordType extends Record<string, unknown>>(
   const tProps = props.tableProps;
 
   const renderExpandButton = (record: RecordType, key: Key, hasChildren: boolean) => {
-    const isExpanded = props.expandedRowKeys().includes(key);
+    const isExpanded = props.expandedKeySet().has(key);
     const expandable = props.canExpandRecord(record, hasChildren);
     const customIcon = tProps.expandable?.expandIcon ?? tProps.components?.ExpandIcon;
     if (customIcon) {
@@ -155,8 +157,8 @@ export function TableBody<RecordType extends Record<string, unknown>>(
     enableRowSpan: boolean,
   ) => {
     const tt = props.tableTokens();
-    const isSelected = () => props.selectedRowKeys().includes(entry.key);
-    const isExpanded = () => props.expandedRowKeys().includes(entry.key);
+    const isSelected = () => props.selectedKeySet().has(entry.key);
+    const isExpanded = () => props.expandedKeySet().has(entry.key);
     const canExpand = () => props.canExpandRecord(entry.record, entry.hasChildren);
     const rowAttrs = () => tProps.onRow?.(entry.record, entry.index) ?? {};
     const extraRowClass = () =>
@@ -565,6 +567,28 @@ export function TableBody<RecordType extends Record<string, unknown>>(
     );
   };
 
+  const virtualRange = computed(
+    () => {
+      const entries = props.displayEntries();
+      const estH = props.estimatedRowHeight();
+      const viewH =
+        props.vViewportH() > 0
+          ? props.vViewportH()
+          : typeof tProps.scroll?.y === "number"
+            ? tProps.scroll.y
+            : 400;
+      return computeFixedVirtualRange(entries.length, estH, props.scrollY(), viewH, 6);
+    },
+    {
+      equals: (a, b) =>
+        a.startIndex === b.startIndex &&
+        a.endIndex === b.endIndex &&
+        a.topSpacer === b.topSpacer &&
+        a.bottomSpacer === b.bottomSpacer &&
+        a.totalSize === b.totalSize,
+    },
+  );
+
   const renderContent = () => {
     const entries = props.displayEntries();
     const enableRS = props.enableRowSpan();
@@ -574,9 +598,7 @@ export function TableBody<RecordType extends Record<string, unknown>>(
     }
 
     if (tProps.virtual && tProps.scroll?.y !== undefined) {
-      const estH = props.estimatedRowHeight();
-      const viewH = props.vViewportH() > 0 ? props.vViewportH() : typeof tProps.scroll.y === "number" ? tProps.scroll.y : 400;
-      const range = computeFixedVirtualRange(entries.length, estH, props.scrollY(), viewH, 6);
+      const range = virtualRange();
       const visibleSlice = entries.slice(range.startIndex, range.endIndex);
 
       return (

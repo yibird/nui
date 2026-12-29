@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 import type { JSX } from "nsh";
 import { useMergedState } from "../_hooks";
 import { renderNode } from "../_utils/render";
@@ -48,7 +48,7 @@ export function Rate(props: RateProps): JSX.Element {
   const activeColor = () => token().yellow6 ?? "#fadb14";
   const inactiveColor = () => (token().isDark ? "rgba(255,255,255,0.16)" : token().colorFillSecondary);
   const displayValue = () => hoverValue() ?? val();
-  const indices = () => Array.from({ length: count() }, (_, i) => i);
+  const indices = computed(() => Array.from({ length: count() }, (_, i) => i));
 
   const setHover = (v: number | null) => {
     if (isDisabled()) return;

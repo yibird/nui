@@ -1,4 +1,4 @@
-import { Animated, cleanup, computed, context, createAnimatedValue, effect, Overlay, PanResponder, Scroll, signal, View, windowSize } from "nsh";
+import { Animated, batch, cleanup, computed, context, createAnimatedValue, effect, Overlay, PanResponder, Scroll, signal, View, windowSize } from "nsh";
 import type { JSX, StyleProp, TextStyle, ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import { useThrottle } from "../_hooks";
@@ -323,18 +323,22 @@ function DrawerComponent(props: DrawerProps): JSX.Element {
 
     if (isOpen) {
       if (!useMotion) {
-        maskOpacity.set(1);
-        slideOffset.set(0);
-        if (!mounted()) mounted.set(true);
+        batch(() => {
+          maskOpacity.set(1);
+          slideOffset.set(0);
+          if (!mounted()) mounted.set(true);
+        });
         pushParentOnce();
         activeDrawerAnim = null;
         props.afterOpenChange?.(true);
         return;
       }
       if (!mounted()) {
-        maskOpacity.set(0);
-        slideOffset.set(1);
-        mounted.set(true);
+        batch(() => {
+          maskOpacity.set(0);
+          slideOffset.set(1);
+          mounted.set(true);
+        });
       }
       pushParentOnce();
       const anim = Animated.parallel([

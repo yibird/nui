@@ -93,16 +93,16 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
     return { height: t.controlHeight, paddingH: 11, fontSize: t.fontSize, radius: t.borderRadius };
   };
 
-  const normalizedOptions = (): AutoCompleteOptionItem[] => {
+  const normalizedOptions = computed<AutoCompleteOptionItem[]>(() => {
     if (props.options !== undefined) {
       return props.options.map((opt) =>
         typeof opt === "string" ? { value: opt, label: opt } : { ...opt, label: opt.label ?? opt.value },
       );
     }
     return childOptions();
-  };
+  });
 
-  const filteredOptions = (): AutoCompleteOptionItem[] => {
+  const filteredOptions = computed<AutoCompleteOptionItem[]>(() => {
     const q = val();
     const all = normalizedOptions();
     if (!q || props.filterOption === false) return all;
@@ -115,7 +115,7 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
       const lStr = typeof opt.label === "string" || typeof opt.label === "number" ? String(opt.label).toLowerCase() : "";
       return vStr.includes(lowerQ) || lStr.includes(lowerQ);
     });
-  };
+  });
 
   const selectOption = (opt: AutoCompleteOptionItem) => {
     if (isDisabled() || opt.disabled) return;

@@ -1,3 +1,4 @@
+import { createLruCache } from "../components/_utils/lruCache";
 import { defaultAlgorithm } from "./algorithms";
 import type { AliasToken, GlobalToken, MapToken, MappingAlgorithm, ThemeConfig } from "./interface";
 import { computeAlphaColor } from "./palette";
@@ -118,7 +119,45 @@ function formatAliasTokens(map: MapToken): AliasToken {
 
 const SEED_KEYS = Object.keys(seedToken);
 
-export function getDesignToken(config?: ThemeConfig): GlobalToken {
+let defaultGlobalToken: GlobalToken | null = null;
+const configRefCache = new WeakMap<ThemeConfig, GlobalToken>();
+const tokenValueCache = createLruCache<string, GlobalToken>(24);
+const algoIds = new WeakMap<MappingAlgorithm, number>();
+let nextAlgoId = 1;
+
+function getAlgoId(algo: MappingAlgorithm): number {
+  let id = algoIds.get(algo);
+  if (id === undefined) {
+    id = nextAlgoId++;
+    algoIds.set(algo, id);
+  }
+  return id;
+}
+
+function buildThemeCacheKey(config: ThemeConfig): string | null {
+  const algos: MappingAlgorithm[] = !config.algorithm
+    ? [defaultAlgorithm]
+    : Array.isArray(config.algorithm)
+      ? config.algorithm
+      : [config.algorithm];
+  let key = algos.map(getAlgoId).join(",");
+  key += `|h:${config.hashed ?? ""}|c:${String(config.cssVar ?? "")}|i:${String(config.inherit ?? "")}`;
+  const tok = config.token as Record<string, unknown> | undefined;
+  if (tok) {
+    const keys = Object.keys(tok).sort();
+    for (let i = 0; i < keys.length; i += 1) {
+      const k = keys[i]!;
+      const v = tok[k];
+      if (v !== null && (typeof v === "object" || typeof v === "function")) {
+        return null;
+      }
+      key += `|${k}=${typeof v}:${String(v)}`;
+    }
+  }
+  return key;
+}
+
+function deriveDesignToken(config?: ThemeConfig): GlobalToken {
   const mergedSeed = {
     ...seedToken,
     ...(config?.token ?? {}),
@@ -151,6 +190,32 @@ export function getDesignToken(config?: ThemeConfig): GlobalToken {
     return { ...alias, ...overrideTokens } as GlobalToken;
   }
   return alias;
+}
+
+export function getDesignToken(config?: ThemeConfig): GlobalToken {
+  if (!config) {
+    if (!defaultGlobalToken) defaultGlobalToken = deriveDesignToken();
+    return defaultGlobalToken;
+  }
+  const refHit = configRefCache.get(config);
+  if (refHit) return refHit;
+
+  const key = buildThemeCacheKey(config);
+  if (key !== null) {
+    const hit = tokenValueCache.get(key);
+    if (hit) {
+      configRefCache.set(config, hit);
+      return hit;
+    }
+    const derived = deriveDesignToken(config);
+    tokenValueCache.set(key, derived);
+    configRefCache.set(config, derived);
+    return derived;
+  }
+
+  const derived = deriveDesignToken(config);
+  configRefCache.set(config, derived);
+  return derived;
 }
 
 export default getDesignToken;

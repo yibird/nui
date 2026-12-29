@@ -1,4 +1,4 @@
-import { cleanup, computed, context, PanResponder, signal, View } from "nsh";
+import { batch, cleanup, computed, context, PanResponder, signal, View } from "nsh";
 import type { JSX, ViewStyle } from "nsh";
 import { useThrottle } from "../_hooks";
 import { genUid, isEmptyNode, renderNode } from "../_utils/render";
@@ -214,9 +214,11 @@ function SplitterComponent(props: SplitterProps): JSX.Element {
     },
     endDrag(barIndex, delta) {
       const next = applyDelta(dragStartSizes, barIndex, delta);
-      sizes.set(next);
-      draggingBar.set(null);
-      lazyOffset.set(0);
+      batch(() => {
+        sizes.set(next);
+        draggingBar.set(null);
+        lazyOffset.set(0);
+      });
       props.onResize?.(next);
       props.onResizeEnd?.(next);
     },

@@ -1,4 +1,4 @@
-import { Animated, cleanup, computed, createAnimatedValue, effect, Overlay, Scroll, signal, View } from "nsh";
+import { Animated, batch, cleanup, computed, createAnimatedValue, effect, Overlay, Scroll, signal, View } from "nsh";
 import type { JSX, Signal, StyleProp, TextStyle, ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import { EASE_IN_OUT_CIRC, EASE_OUT_CIRC } from "../_constant/motion";
@@ -166,19 +166,23 @@ export function ModalComponent(props: ModalProps): JSX.Element {
     const useMotion = token().motion !== false;
     if (isOpen) {
       if (!useMotion) {
-        maskOpacity.set(1);
-        dialogOpacity.set(1);
-        dialogScale.set(1);
-        if (!mounted()) mounted.set(true);
+        batch(() => {
+          maskOpacity.set(1);
+          dialogOpacity.set(1);
+          dialogScale.set(1);
+          if (!mounted()) mounted.set(true);
+        });
         activeAnim = null;
         props.afterOpenChange?.(true);
         return;
       }
       if (!mounted()) {
-        maskOpacity.set(0);
-        dialogOpacity.set(0);
-        dialogScale.set(0.2);
-        mounted.set(true);
+        batch(() => {
+          maskOpacity.set(0);
+          dialogOpacity.set(0);
+          dialogScale.set(0.2);
+          mounted.set(true);
+        });
       }
       const anim = Animated.parallel([
         Animated.timing(maskOpacity, {
@@ -206,11 +210,13 @@ export function ModalComponent(props: ModalProps): JSX.Element {
       });
     } else if (mounted()) {
       if (!useMotion) {
-        maskOpacity.set(0);
-        dialogOpacity.set(0);
-        dialogScale.set(0.2);
+        batch(() => {
+          maskOpacity.set(0);
+          dialogOpacity.set(0);
+          dialogScale.set(0.2);
+          mounted.set(false);
+        });
         activeAnim = null;
-        mounted.set(false);
         props.afterOpenChange?.(false);
         props.afterClose?.();
         if (props.closable && typeof props.closable === "object") {

@@ -1,4 +1,4 @@
-import { cleanup, computed, context, effect, Image as NshImage, Overlay, signal, Text, View } from "nsh";
+import { batch, cleanup, computed, context, effect, Image as NshImage, Overlay, signal, Text, View } from "nsh";
 import type { ImageAsset, JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import { useMergedState } from "../_hooks";
@@ -62,10 +62,12 @@ function LightboxOverlay(props: LightboxProps): JSX.Element {
   const overlayRootRef = signal<ViewRef | null>(null);
 
   const resetTransform = () => {
-    scale.set(1);
-    rotate.set(0);
-    flipX.set(false);
-    flipY.set(false);
+    batch(() => {
+      scale.set(1);
+      rotate.set(0);
+      flipX.set(false);
+      flipY.set(false);
+    });
   };
 
   const minS = () => props.minScale ?? 0.25;

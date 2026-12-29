@@ -1,8 +1,9 @@
 import { Input as BaseInput } from "nsh/base";
-import { Scroll, Text, View, cleanup, computed, signal } from "nsh";
+import { batch, Scroll, Text, View, cleanup, computed, signal } from "nsh";
 import type { Bounds, InputRef, InputStyle, JSX, StyleProp, ViewRef } from "nsh";
 import { useMergedState } from "../_hooks";
 import { getControlFrameStyle, PopupOverlay, resolveControlFontSize, resolveControlHeight, resolveControlRadius, resolveControlStatus, resolveControlVariant } from "../_internal";
+import { createLruCache } from "../_utils/lruCache";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, escapeRegExp, mergeStyles } from "../_utils/style";
@@ -44,14 +45,20 @@ function detectMentionTrigger(
   return best;
 }
 
+const MENTIONS_RE_CACHE = createLruCache<string, RegExp>(32);
+
 export function getMentions(value: string, config?: MentionsConfig): MentionsEntity[] {
   const prefixes = getPrefixes(config?.prefix);
   const split = config?.split ?? " ";
   const result: MentionsEntity[] = [];
   if (!value) return result;
-  const escaped = prefixes.map(escapeRegExp).join("|");
-  const splitEsc = split ? escapeRegExp(split) : "\\s";
-  const re = new RegExp(`(?:^|\\s|${splitEsc})(${escaped})([^\\s${splitEsc}]+)`, "g");
+  const cacheKey = `${prefixes.join("\u0000")}|${split}`;
+  const re = MENTIONS_RE_CACHE.getOrSet(cacheKey, () => {
+    const escaped = prefixes.map(escapeRegExp).join("|");
+    const splitEsc = split ? escapeRegExp(split) : "\\s";
+    return new RegExp(`(?:^|\\s|${splitEsc})(${escaped})([^\\s${splitEsc}]+)`, "g");
+  });
+  re.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = re.exec(value)) !== null) {
     result.push({ prefix: match[1], value: match[2] });
@@ -127,15 +134,19 @@ function MentionsComponent(props: MentionsProps): JSX.Element {
   const evaluateTrigger = (text: string, cursor: number) => {
     const hit = detectMentionTrigger(text, cursor, prefixes(), split());
     if (hit) {
-      measuring.set(true);
-      activePrefix.set(hit.prefix);
-      activeQuery.set(hit.query);
-      triggerStart.set(hit.startIndex);
+      batch(() => {
+        measuring.set(true);
+        activePrefix.set(hit.prefix);
+        activeQuery.set(hit.query);
+        triggerStart.set(hit.startIndex);
+      });
       props.onSearch?.(hit.query, hit.prefix);
     } else {
-      measuring.set(false);
-      activeQuery.set("");
-      triggerStart.set(-1);
+      batch(() => {
+        measuring.set(false);
+        activeQuery.set("");
+        triggerStart.set(-1);
+      });
     }
   };
 
@@ -148,14 +159,16 @@ function MentionsComponent(props: MentionsProps): JSX.Element {
     const inserted = `${activePrefix()}${opt.value}${split()}`;
     const next = text.slice(0, start) + inserted + text.slice(cur);
     const nextCursor = start + inserted.length;
-    setMergedValue(next);
+    batch(() => {
+      setMergedValue(next);
+      measuring.set(false);
+      activeQuery.set("");
+      triggerStart.set(-1);
+      cursorPos.set(nextCursor);
+    });
     props.onChange?.(next);
     formCtx.onFieldChange?.(next);
     props.onSelect?.(opt, activePrefix());
-    measuring.set(false);
-    activeQuery.set("");
-    triggerStart.set(-1);
-    cursorPos.set(nextCursor);
     queueMicrotask(() => {
       inputRef?.focus();
       inputRef?.setSelection(nextCursor, nextCursor);

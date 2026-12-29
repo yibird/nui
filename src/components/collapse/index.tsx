@@ -1,4 +1,4 @@
-import { Animated, cleanup, computed, context, createAnimatedValue, effect, signal, View } from "nsh";
+import { Animated, batch, cleanup, computed, context, createAnimatedValue, effect, signal, View } from "nsh";
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import { useMergedState } from "../_hooks";
@@ -98,9 +98,11 @@ function CollapseItemView(props: {
       hasOpened.set(true);
       bodyVisible.set(true);
       if (!useMotion) {
-        rotateAnim.set(90);
-        contentOpacity.set(1);
-        contentSlideY.set(0);
+        batch(() => {
+          rotateAnim.set(90);
+          contentOpacity.set(1);
+          contentSlideY.set(0);
+        });
         activeAnim = null;
         return;
       }
@@ -113,11 +115,13 @@ function CollapseItemView(props: {
       anim.start();
     } else {
       if (!useMotion) {
-        rotateAnim.set(0);
-        contentOpacity.set(0);
-        contentSlideY.set(-6);
+        batch(() => {
+          rotateAnim.set(0);
+          contentOpacity.set(0);
+          contentSlideY.set(-6);
+          bodyVisible.set(false);
+        });
         activeAnim = null;
-        bodyVisible.set(false);
         return;
       }
       const anim = Animated.parallel([

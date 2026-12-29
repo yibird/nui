@@ -201,7 +201,7 @@ function SelectComponent(props: SelectProps): JSX.Element {
     optIndex?: number;
   }
 
-  const allNormalizedOptions = (): SelectOptionItem[] => {
+  const allNormalizedOptions = computed<SelectOptionItem[]>(() => {
     if (props.options !== undefined) {
       const lKey = labelKey();
       const vKey = valueKey();
@@ -227,9 +227,9 @@ function SelectComponent(props: SelectProps): JSX.Element {
       });
     }
     return childOptions();
-  };
+  });
 
-  const flatOptionMap = (): Map<RawValue, SelectOptionItem> => {
+  const flatOptionMap = computed<Map<RawValue, SelectOptionItem>>(() => {
     const map = new Map<RawValue, SelectOptionItem>();
     for (const item of allNormalizedOptions()) {
       if (Array.isArray(item.options)) {
@@ -241,9 +241,9 @@ function SelectComponent(props: SelectProps): JSX.Element {
       }
     }
     return map;
-  };
+  });
 
-  const selectedList = (): LabeledValue[] => {
+  const selectedList = computed<LabeledValue[]>(() => {
     const cur = val();
     if (cur === undefined || cur === null) return [];
     const arr = Array.isArray(cur) ? cur : [cur];
@@ -258,9 +258,16 @@ function SelectComponent(props: SelectProps): JSX.Element {
         label: found?.label ?? String(item),
       };
     });
-  };
+  });
 
-  const selectedValues = (): RawValue[] => selectedList().map((i) => i.value);
+  const selectedValues = computed<RawValue[]>(() => selectedList().map((i) => i.value));
+  const selectedValueSet = computed<Set<RawValue>>(() => new Set(selectedValues()));
+  const tokenSeparatorRegex = computed<RegExp | null>(() => {
+    const seps = props.tokenSeparators;
+    if (!seps || seps.length === 0) return null;
+    const escaped = seps.filter(Boolean).map(escapeRegExp).join("|");
+    return escaped ? new RegExp(escaped) : null;
+  });
   const maxCountReached = () =>
     isMulti() && props.maxCount !== undefined && selectedList().length >= props.maxCount;
 
@@ -283,7 +290,7 @@ function SelectComponent(props: SelectProps): JSX.Element {
     return labelStr.includes(lowerQ) || valStr.includes(lowerQ);
   };
 
-  const displayRows = (): FlatRow[] => {
+  const displayRows = computed<FlatRow[]>(() => {
     const q = searchQuery().trim();
     const rows: FlatRow[] = [];
     const sorter = searchConfig().filterSort ?? props.filterSort;
@@ -348,7 +355,7 @@ function SelectComponent(props: SelectProps): JSX.Element {
       rows.unshift({ kind: "option", key: `tag-${q}`, label: q, option: tagOpt, optValue: q, optIndex: -1 });
     }
     return rows;
-  };
+  });
 
   const emitChange = (nextList: LabeledValue[]) => {
     const map = flatOptionMap();
@@ -407,10 +414,8 @@ function SelectComponent(props: SelectProps): JSX.Element {
         }
       }
       if (lastSepStart !== -1) {
-        const escaped = seps.filter(Boolean).map(escapeRegExp).join("|");
-        const committed = raw
-          .slice(0, lastSepStart)
-          .split(new RegExp(escaped))
+        const sepRe = tokenSeparatorRegex();
+        const committed = (sepRe ? raw.slice(0, lastSepStart).split(sepRe) : [raw.slice(0, lastSepStart)])
           .map((p) => p.trim())
           .filter(Boolean);
         const remainder = raw.slice(lastSepEnd);
@@ -491,7 +496,7 @@ function SelectComponent(props: SelectProps): JSX.Element {
     );
   };
 
-  const responsiveTagLimit = (): number | null => {
+  const responsiveTagLimit = computed<number | null>(() => {
     const list = selectedList();
     if (props.maxTagCount === "responsive") {
       const avail = contentWidth();
@@ -511,22 +516,22 @@ function SelectComponent(props: SelectProps): JSX.Element {
       return props.maxTagCount;
     }
     return null;
-  };
+  });
 
-  const visibleTags = (): LabeledValue[] => {
+  const visibleTags = computed<LabeledValue[]>(() => {
     const list = selectedList();
     const limit = responsiveTagLimit();
     return limit !== null ? list.slice(0, limit) : list;
-  };
+  });
 
-  const omittedTags = (): LabeledValue[] => {
+  const omittedTags = computed<LabeledValue[]>(() => {
     const list = selectedList();
     const limit = responsiveTagLimit();
     if (limit !== null && list.length > limit) {
       return list.slice(limit);
     }
     return [];
-  };
+  });
 
   const popupWidth = (): number | undefined => {
     if (typeof props.popupMatchSelectWidth === "number") return props.popupMatchSelectWidth;
@@ -557,7 +562,7 @@ function SelectComponent(props: SelectProps): JSX.Element {
     const renderRowItem = (row: () => FlatRow) => {
       const isGroup = () => row().kind === "group";
       const opt = () => row().option;
-      const isSelected = () => row().optValue !== undefined && selectedValues().includes(row().optValue!);
+      const isSelected = () => row().optValue !== undefined && selectedValueSet().has(row().optValue!);
       const isOptDisabled = () =>
         Boolean(opt()?.disabled) || (maxCountReached() && !isSelected());
 

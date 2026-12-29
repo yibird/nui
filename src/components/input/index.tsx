@@ -951,7 +951,7 @@ export function InputOTP(props: InputOTPProps): JSX.Element {
   const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
 
   const cellWidth = () => (effectiveSize() === "small" ? 28 : effectiveSize() === "large" ? 44 : 36);
-  const indices = () => Array.from({ length: len() }, (_, i) => i);
+  const indices = computed(() => Array.from({ length: len() }, (_, i) => i));
 
   const slotState = signal<string[]>(Array.from({ length: len() }, (_, i) => val()[i] ?? ""));
   let lastEmittedOtp = val();

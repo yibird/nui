@@ -1,4 +1,5 @@
 import { isDate, isNullish, isNumber, isValidDate } from "./is";
+import { memoize } from "./memoize";
 
 export type DateInput = Date | string | number | null | undefined;
 
@@ -53,17 +54,23 @@ export function getQuarter(date: Date): number {
   return Math.floor(date.getMonth() / 3) + 1;
 }
 
+const FORMAT_TOKEN_RE = /\[([^\]]*)\]|YYYY|MM|M(?![a-zA-Z])|DD|D(?![a-zA-Z])|HH|H(?![a-zA-Z])|hh|h(?![a-zA-Z])|mm|ss|Wo|wo|ww|Q|A|a/g;
+
 export function formatDate(input: DateInput, format = "YYYY-MM-DD"): string {
   const d = parseDate(input);
   if (!d) return "";
   const hours24 = d.getHours();
   const hours12 = hours24 % 12 || 12;
   const ampm = hours24 < 12 ? "AM" : "PM";
-  const week = getWeekOfYear(d);
+  let cachedWeek: number | undefined;
+  const getWeek = () => {
+    if (cachedWeek === undefined) cachedWeek = getWeekOfYear(d);
+    return cachedWeek;
+  };
   const quarter = getQuarter(d);
 
-  const tokenRe = /\[([^\]]*)\]|YYYY|MM|M(?![a-zA-Z])|DD|D(?![a-zA-Z])|HH|H(?![a-zA-Z])|hh|h(?![a-zA-Z])|mm|ss|Wo|wo|ww|Q|A|a/g;
-  return format.replace(tokenRe, (match, escaped: string | undefined) => {
+  FORMAT_TOKEN_RE.lastIndex = 0;
+  return format.replace(FORMAT_TOKEN_RE, (match, escaped: string | undefined) => {
     if (escaped !== undefined) return escaped;
     switch (match) {
       case "YYYY": return String(d.getFullYear());
@@ -78,8 +85,8 @@ export function formatDate(input: DateInput, format = "YYYY-MM-DD"): string {
       case "mm": return pad2(d.getMinutes());
       case "ss": return pad2(d.getSeconds());
       case "Wo":
-      case "wo": return `${week}`;
-      case "ww": return pad2(week);
+      case "wo": return `${getWeek()}`;
+      case "ww": return pad2(getWeek());
       case "Q": return String(quarter);
       case "A": return ampm;
       case "a": return ampm.toLowerCase();
@@ -107,13 +114,17 @@ export function isSameYear(a: Date | null | undefined, b: Date | null | undefine
   return a.getFullYear() === b.getFullYear();
 }
 
+function dayKey(d: Date): number {
+  return d.getFullYear() * 10000 + d.getMonth() * 100 + d.getDate();
+}
+
 export function isDateInRange(d: Date, start: Date | null, end: Date | null): boolean {
   if (!start || !end) return false;
-  const t = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const s = new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime();
-  const e = new Date(end.getFullYear(), end.getMonth(), end.getDate()).getTime();
-  const min = Math.min(s, e);
-  const max = Math.max(s, e);
+  const t = dayKey(d);
+  const s = dayKey(start);
+  const e = dayKey(end);
+  const min = s <= e ? s : e;
+  const max = s <= e ? e : s;
   return t >= min && t <= max;
 }
 
@@ -127,7 +138,7 @@ export interface CalendarCellData {
   week: number;
 }
 
-export function buildCalendarMonth(year: number, month: number, weekStartsOn = 0): CalendarCellData[] {
+function buildCalendarMonthRaw(year: number, month: number, weekStartsOn: number): CalendarCellData[] {
   const first = new Date(year, month, 1);
   const startOffset = (first.getDay() - weekStartsOn + 7) % 7;
   const startDate = new Date(year, month, 1 - startOffset);
@@ -147,6 +158,21 @@ export function buildCalendarMonth(year: number, month: number, weekStartsOn = 0
     });
   }
   return cells;
+}
+
+const memoizedCalendarMonth = memoize(
+  (year: number, month: number, weekStartsOn: number) => buildCalendarMonthRaw(year, month, weekStartsOn),
+  {
+    maxSize: 36,
+    keyResolver: (year, month, weekStartsOn) => {
+      const todayKey = dayKey(new Date());
+      return `${year}-${month}-${weekStartsOn}-${todayKey}`;
+    },
+  },
+);
+
+export function buildCalendarMonth(year: number, month: number, weekStartsOn = 0): CalendarCellData[] {
+  return memoizedCalendarMonth(year, month, weekStartsOn);
 }
 
 export function getDaysInMonth(year: number, month: number): number {

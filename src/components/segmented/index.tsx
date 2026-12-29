@@ -1,4 +1,4 @@
-import { computed, effect, signal, View } from "nsh";
+import { cleanup, computed, effect, signal, View } from "nsh";
 import type { JSX } from "nsh";
 import { Button } from "nsh/base";
 import { useMergedState } from "../_hooks";
@@ -80,6 +80,7 @@ export function Segmented<ValueType extends SegmentedValue = SegmentedValue>(
 
   // Measured rects keyed by option value to drive the sliding thumb
   const rects = new Map<SegmentedValue, ItemRect>();
+  cleanup(() => rects.clear());
   const layoutVersion = signal(0);
   const thumbRect = signal<ItemRect | null>(null);
   const thumbAnimate = signal(false);

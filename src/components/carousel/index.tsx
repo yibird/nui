@@ -210,6 +210,12 @@ export function Carousel(props: CarouselProps): JSX.Element {
       timer = null;
     }
     const count = slideCount();
+    // Prune stale animation entries when slides are removed
+    if (fadeMap.size > count) {
+      for (const idx of fadeMap.keys()) {
+        if (idx >= count) fadeMap.delete(idx);
+      }
+    }
     if (isAutoplay() && count > 1 && !hovered()) {
       restartDotProgress();
       timer = setInterval(() => {
@@ -227,6 +233,7 @@ export function Carousel(props: CarouselProps): JSX.Element {
       timer = null;
     }
     dotAnimHandle?.stop();
+    fadeMap.clear();
   });
 
   const arrowBtnStyle = (side: "left" | "right"): ViewStyle => {

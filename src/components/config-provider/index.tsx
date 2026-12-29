@@ -1,8 +1,8 @@
-import { computed, context, signal, View } from "nsh";
+import { batch, computed, context, signal, View } from "nsh";
 import type { JSX } from "nsh";
 import { enUS, zhCN, type Locale } from "../../locale";
 import { DesignTokenContext, getDesignToken, useToken, type GlobalToken, type ThemeConfig } from "../../theme";
-import type { SizeType, GlobalConfigOptions, ConfigContextValue, ConfigProviderProps } from "./types";
+import type { SizeType, ComponentConfigMap, GlobalConfigOptions, ConfigContextValue, ConfigProviderProps } from "./types";
 
 export type { SizeType, VariantType, DirectionType, WaveConfig, CSPConfig, ButtonGlobalConfig, ComponentConfigMap, GlobalConfigOptions, ConfigContextValue, ConfigProviderProps } from "./types";
 
@@ -11,7 +11,8 @@ export const defaultIconPrefixCls = "nuiicon";
 
 const globalPrefixCls = signal(defaultPrefixCls);
 const globalIconPrefixCls = signal(defaultIconPrefixCls);
-const globalTheme = signal<ThemeConfig>({});
+const EMPTY_THEME: ThemeConfig = {};
+const globalTheme = signal<ThemeConfig>(EMPTY_THEME);
 const globalLocale = signal<Locale>(zhCN);
 
 export function createGetPrefixCls(rootPrefixCls: () => string) {
@@ -33,7 +34,10 @@ export const defaultConfig: ConfigContextValue = {
   componentDisabled: () => false,
   variant: () => undefined,
   theme: () => globalTheme(),
-  token: () => fallbackToken,
+  token: () => {
+    const t = globalTheme();
+    return t === EMPTY_THEME ? fallbackToken : getDesignToken(t);
+  },
   csp: () => undefined,
   wave: () => undefined,
   renderEmpty: () => undefined,
@@ -79,7 +83,19 @@ function ConfigProviderComponent(props: ConfigProviderProps): JSX.Element {
     };
   });
 
-  const mergedToken = computed<GlobalToken>(() => getDesignToken(mergedTheme()));
+  const mergedToken = computed<GlobalToken>(() => {
+    const nextTheme = mergedTheme();
+    if (nextTheme === parent.theme()) return parent.token();
+    return getDesignToken(nextTheme);
+  });
+
+  const mergedComponents = computed<ComponentConfigMap>(() => {
+    if (!props.components) return parent.components();
+    return {
+      ...parent.components(),
+      ...props.components,
+    };
+  });
 
   const value: ConfigContextValue = {
     getPrefixCls,
@@ -95,10 +111,7 @@ function ConfigProviderComponent(props: ConfigProviderProps): JSX.Element {
     csp: () => props.csp ?? parent.csp(),
     wave: () => props.wave ?? parent.wave(),
     renderEmpty: () => props.renderEmpty ?? parent.renderEmpty(),
-    components: () => ({
-      ...parent.components(),
-      ...(props.components ?? {}),
-    }),
+    components: mergedComponents,
   };
 
   const tokenValue = {
@@ -140,10 +153,12 @@ export function globalConfig() {
 
 export const ConfigProvider = Object.assign(ConfigProviderComponent, {
   config(opts: GlobalConfigOptions) {
-    if (opts.prefixCls) globalPrefixCls.set(opts.prefixCls);
-    if (opts.iconPrefixCls) globalIconPrefixCls.set(opts.iconPrefixCls);
-    if (opts.theme) globalTheme.set(opts.theme);
-    if (opts.locale) globalLocale.set(opts.locale);
+    batch(() => {
+      if (opts.prefixCls) globalPrefixCls.set(opts.prefixCls);
+      if (opts.iconPrefixCls) globalIconPrefixCls.set(opts.iconPrefixCls);
+      if (opts.theme) globalTheme.set(opts.theme);
+      if (opts.locale) globalLocale.set(opts.locale);
+    });
   },
   useConfig() {
     return useConfig();

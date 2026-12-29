@@ -222,6 +222,8 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
   const treeMap = computed(() => buildTreeMap(treeData(), fn()));
 
   const selectedKeys = computed<TreeKey[]>(() => normalizeToKeys(mergedValue()));
+  const selectedKeySet = computed<Set<TreeKey>>(() => new Set(selectedKeys()));
+  const expandedKeySet = computed<Set<TreeKey>>(() => new Set(expandedKeys()));
 
   // Compute full checked + halfChecked keys for cascade checkbox rendering
   const cascadeInfo = computed<{ checked: Set<TreeKey>; half: Set<TreeKey> }>(() => {
@@ -472,11 +474,11 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
             <Each of={visibleRows()} key={(row) => String(row.key)}>
               {(row) => {
                 const isExpanded = () =>
-                  expandedKeys().includes(row().key) ||
+                  expandedKeySet().has(row().key) ||
                   (Boolean(searchText().trim()) && filteredResult().expandKeys.includes(row().key));
                 const isChecked = () => cascadeInfo().checked.has(row().key);
                 const isHalf = () => cascadeInfo().half.has(row().key);
-                const isSelectedSingle = () => !isMulti() && selectedKeys().includes(row().key);
+                const isSelectedSingle = () => !isMulti() && selectedKeySet().has(row().key);
                 const showCheckbox = () => Boolean(props.treeCheckable && row().data.checkable !== false);
                 const isRowDisabled = () => Boolean(mergedDisabled() || row().disabled);
                 let innerPressHandled = false;

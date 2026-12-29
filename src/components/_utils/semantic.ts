@@ -18,6 +18,9 @@ export interface SemanticProps<P = Record<string, unknown>, K extends string = s
   styles?: SemanticStylesType<P, K, S>;
 }
 
+const EMPTY_OBJ = Object.freeze({});
+const EMPTY_SEMANTIC = Object.freeze({ classes: EMPTY_OBJ, styles: EMPTY_OBJ });
+
 export function resolveSemantic<P, K extends string, S = ViewStyle>(
   props: P,
   classes?: SemanticClassNamesType<P, K>,
@@ -26,7 +29,13 @@ export function resolveSemantic<P, K extends string, S = ViewStyle>(
   classes: SemanticClassNames<K>;
   styles: SemanticStyles<K, S>;
 } {
-  const c = isFunc(classes) ? classes({ props }) : (classes ?? {});
-  const s = isFunc(styles) ? styles({ props }) : (styles ?? {});
+  if (!classes && !styles) {
+    return EMPTY_SEMANTIC as {
+      classes: SemanticClassNames<K>;
+      styles: SemanticStyles<K, S>;
+    };
+  }
+  const c = isFunc(classes) ? classes({ props }) : (classes ?? (EMPTY_OBJ as SemanticClassNames<K>));
+  const s = isFunc(styles) ? styles({ props }) : (styles ?? (EMPTY_OBJ as SemanticStyles<K, S>));
   return { classes: c, styles: s };
 }

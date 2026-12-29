@@ -1,6 +1,6 @@
-import { Animated, cleanup, computed, createAnimatedValue, PanResponder, signal, Text, View } from "nsh";
+import { Animated, batch, cleanup, computed, createAnimatedValue, signal, Text, View } from "nsh";
 import type { JSX, KeyEvent, ViewRef, ViewStyle } from "nsh";
-import { useMergedState, useThrottle } from "../_hooks";
+import { useMeasurePan, useMergedState } from "../_hooks";
 import { EASE_OUT } from "../_constant/motion";
 import { isArray, isNumber, isObject, isPlainObject } from "../_utils/is";
 import { renderNode } from "../_utils/render";
@@ -174,12 +174,8 @@ export function Slider(props: SliderProps): JSX.Element {
   let dragStartRatio = 0;
   let dragStartValues: number[] = [];
   let dragRemoved = false;
-  let gestureGen = 0;
-  let measuring = false;
-  let grantPoint: { x: number; y: number } | null = null;
-  let pendingPoint: { x: number; y: number } | null = null;
-  let pendingRelease = false;
   const handleRefs = new Map<number, ViewRef>();
+  cleanup(() => handleRefs.clear());
 
   const min = () => props.min ?? 0;
   const max = () => props.max ?? 100;
@@ -369,9 +365,11 @@ export function Slider(props: SliderProps): JSX.Element {
     const arr = values();
     if (arr.length <= minCount() || isHandleDisabled(idx)) return;
     const next = arr.filter((_, i) => i !== idx);
-    draggingIdx.set(-1);
-    hoveredIdx.set(-1);
-    focusedIdx.set(-1);
+    batch(() => {
+      draggingIdx.set(-1);
+      hoveredIdx.set(-1);
+      focusedIdx.set(-1);
+    });
     commitValue(next, true);
   };
 
@@ -443,84 +441,25 @@ export function Slider(props: SliderProps): JSX.Element {
     updateAtIndex(idx, v, false);
   };
 
-  const throttledMove = useThrottle(
-    (pageX: number, pageY: number) => handlePointerMove(pageX, pageY),
-    16,
-    { leading: true, trailing: true },
-  );
-
-  const pan = PanResponder.create({
-    onStartShouldSetPanResponder: () => !isAllDisabled(),
-    onStartShouldSetPanResponderCapture: () => !isAllDisabled(),
-    onMoveShouldSetPanResponder: () => !isAllDisabled(),
-    onPanResponderTerminationRequest: () => false,
-    onShouldBlockNativeResponder: () => true,
-    onPanResponderGrant: (e, g) => {
-      if (isAllDisabled()) return;
-      const gen = ++gestureGen;
+  const pan = useMeasurePan({
+    getRef: () => trackRef,
+    enabled: () => !isAllDisabled(),
+    throttleMs: 16,
+    onStart: (info) => {
       dragRemoved = false;
-      const gx = Number.isFinite(e.pageX) ? e.pageX : g.x0;
-      const gy = Number.isFinite(e.pageY) ? e.pageY : g.y0;
-      grantPoint = { x: gx, y: gy };
-      pendingPoint = null;
-      pendingRelease = false;
-      measuring = true;
-
-      const startWithMeasured = (m: { bounds: { size: { width: number; height: number } }; pagePosition: { x: number; y: number } } | null) => {
-        if (gen !== gestureGen) return;
-        measuring = false;
-        if (m) {
-          cachedPageOrigin = m.pagePosition;
-          const len = isVertical() ? m.bounds.size.height : m.bounds.size.width;
-          if (len > 0) trackLength.set(len);
-        }
-        if (grantPoint) {
-          beginAtPagePoint(grantPoint.x, grantPoint.y);
-        }
-        if (pendingPoint) {
-          handlePointerMove(pendingPoint.x, pendingPoint.y);
-          pendingPoint = null;
-        }
-        if (pendingRelease) {
-          pendingRelease = false;
-          finishDrag();
-        }
-      };
-
-      if (trackRef) {
-        trackRef.measure().then(startWithMeasured, () => startWithMeasured(null));
-      } else {
-        startWithMeasured(null);
-      }
+      cachedPageOrigin = info.origin;
+      const len = isVertical() ? info.size.height : info.size.width;
+      if (len > 0) trackLength.set(len);
+      beginAtPagePoint(info.pageX, info.pageY);
     },
-    onPanResponderMove: (e, g) => {
-      const px = Number.isFinite(e.pageX) ? e.pageX : g.moveX;
-      const py = Number.isFinite(e.pageY) ? e.pageY : g.moveY;
-      if (measuring) {
-        pendingPoint = { x: px, y: py };
-        return;
-      }
-      throttledMove(px, py);
+    onMove: (info) => {
+      handlePointerMove(info.pageX, info.pageY);
     },
-    onPanResponderRelease: (e, g) => {
-      const px = Number.isFinite(e.pageX) ? e.pageX : g.moveX;
-      const py = Number.isFinite(e.pageY) ? e.pageY : g.moveY;
-      throttledMove.cancel();
-      if (measuring) {
-        pendingPoint = { x: px, y: py };
-        pendingRelease = true;
-        return;
-      }
-      handlePointerMove(px, py);
+    onEnd: (info) => {
+      handlePointerMove(info.pageX, info.pageY);
       finishDrag();
     },
-    onPanResponderTerminate: () => {
-      gestureGen += 1;
-      throttledMove.cancel();
-      measuring = false;
-      grantPoint = null;
-      pendingPoint = null;
-      pendingRelease = false;
+    onTerminate: () => {
       finishDrag();
     },
   });
@@ -724,7 +663,10 @@ export function Slider(props: SliderProps): JSX.Element {
           const len = isVertical() ? e.bounds.size.height : e.bounds.size.width;
           if (len > 0) trackLength.set(len);
           trackRef?.measure().then((m) => {
-            if (m) cachedPageOrigin = m.pagePosition;
+            if (m) {
+              cachedPageOrigin = m.pagePosition;
+              pan.updateBounds(m.pagePosition, m.bounds.size);
+            }
           });
         }}
         {...pan.panHandlers}
