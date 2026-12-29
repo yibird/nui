@@ -47,7 +47,11 @@ function CheckboxComponent(props: CheckboxProps): JSX.Element {
   );
 
   const isChecked = () => {
-    if (inGroup()) return groupCtx!.value().includes(props.value);
+    if (inGroup()) {
+      return groupCtx!.valueSet
+        ? groupCtx!.valueSet().has(props.value)
+        : groupCtx!.value().includes(props.value);
+    }
     return innerChecked() === trueVal();
   };
   const isDisabled = () => Boolean(props.disabled ?? (inGroup() ? groupCtx!.disabled() : undefined) ?? cfg.componentDisabled());
@@ -58,7 +62,9 @@ function CheckboxComponent(props: CheckboxProps): JSX.Element {
     if (isDisabled()) return;
     props.onClick?.();
     if (inGroup()) {
-      const nextChecked = !groupCtx!.value().includes(props.value);
+      const nextChecked = !(groupCtx!.valueSet
+        ? groupCtx!.valueSet().has(props.value)
+        : groupCtx!.value().includes(props.value));
       groupCtx!.toggleOption({ value: props.value, disabled: props.disabled });
       props.onChange?.({
         target: { checked: nextChecked, value: props.value, name: props.name ?? groupCtx!.name() },
@@ -207,24 +213,27 @@ export function CheckboxGroup(props: CheckboxGroupProps): JSX.Element {
   const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
   const groupDisabled = () => props.disabled ?? cfg.componentDisabled();
 
-  const normalizedOptions = (): CheckboxOptionType[] =>
+  const selectedSet = computed<Set<unknown>>(() => new Set(selected()));
+  const normalizedOptions = computed<CheckboxOptionType[]>(() =>
     (props.options ?? []).map((opt) => {
       if (typeof opt === "string" || typeof opt === "number") {
         return { label: String(opt), value: opt };
       }
       return opt;
-    });
+    }),
+  );
 
   const toggleOption = (option: { value: unknown; disabled?: boolean }) => {
     if (groupDisabled() || option.disabled) return;
     const cur = selected();
-    const exists = cur.includes(option.value);
+    const exists = selectedSet().has(option.value);
     const next = exists ? cur.filter((v) => v !== option.value) : [...cur, option.value];
     setSelected(next);
   };
 
   const ctxValue: CheckboxGroupContextValue = {
     value: selected,
+    valueSet: selectedSet,
     disabled: () => props.disabled,
     name: () => props.name,
     toggleOption,

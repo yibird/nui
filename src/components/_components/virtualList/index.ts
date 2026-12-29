@@ -5,9 +5,14 @@ export {
   type VirtualListRef,
 } from "./VirtualList";
 export {
+  buildVariableOffsets,
   computeFixedVirtualRange,
+  computeMasonryPlacements,
+  computeVariableRangeFromOffsets,
   computeVariableVirtualRange,
   computeVirtualMasonryLayout,
+  cullVirtualMasonryItems,
+  type MasonryPlacementsResult,
   type VirtualRangeResult,
   type VariableVirtualRangeResult,
   type VirtualMasonryItemInput,

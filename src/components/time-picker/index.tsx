@@ -1,9 +1,10 @@
 import { Button } from "nsh/base";
-import { Scroll, Text, View, computed, signal } from "nsh";
+import { batch, Scroll, Text, View, computed, signal } from "nsh";
 import type { JSX, StyleProp, TextStyle, ViewRef } from "nsh";
 import { useMergedState } from "../_hooks";
 import { getControlFrameStyle, PopupOverlay, resolveControlFontSize, resolveControlHeight, resolveControlRadius, resolveControlStatus, resolveControlVariant } from "../_internal";
 import { formatTime, pad2, parseDate, type DateInput } from "../_utils/date";
+import { memoize } from "../_utils/memoize";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
@@ -15,12 +16,24 @@ import type { DisabledTimeConfig, TimePickerProps, TimeRangePickerProps } from "
 
 export type { TimePickerSemanticName, DisabledTimeConfig, TimePickerProps, TimeRangePickerProps } from "./types";
 
+const buildStepsMemo = memoize(
+  (max: number, step: number): number[] => {
+    const s = Math.max(1, step);
+    const out: number[] = [];
+    for (let i = 0; i < max; i += s) out.push(i);
+    return out;
+  },
+  { maxSize: 32 },
+);
+
 function buildSteps(max: number, step = 1): number[] {
-  const s = Math.max(1, step);
-  const out: number[] = [];
-  for (let i = 0; i < max; i += s) out.push(i);
-  return out;
+  return buildStepsMemo(max, step);
 }
+
+const AM_PM_ITEMS: Array<{ label: string; value: number | string }> = [
+  { label: "AM", value: "AM" },
+  { label: "PM", value: "PM" },
+];
 
 function getEffectiveFormat(format?: string, use12Hours?: boolean): string {
   if (format) return format;
@@ -96,7 +109,7 @@ function TimeColumnsPanel(props: {
   const showMinute = () => /m/.test(props.format);
   const showSecond = () => /s/.test(props.format);
 
-  const disCfg = () => props.disabledTime?.() ?? {};
+  const disCfg = computed<DisabledTimeConfig>(() => props.disabledTime?.() ?? {});
   const hour24 = () => props.date.getHours();
   const isPM = () => hour24() >= 12;
   const displayHour = () => (props.use12Hours ? hour24() % 12 : hour24());
@@ -172,10 +185,7 @@ function TimeColumnsPanel(props: {
       <If when={props.use12Hours}>
         <TimeColumn
           borderedLeft
-          items={[
-            { label: "AM", value: "AM" },
-            { label: "PM", value: "PM" },
-          ]}
+          items={AM_PM_ITEMS}
           selected={isPM() ? "PM" : "AM"}
           onSelect={(val) => {
             const h = hour24() % 12;
@@ -477,11 +487,14 @@ export function TimeRangePicker(props: TimeRangePickerProps): JSX.Element {
     if (mergedDisabled() && next) return;
     if (next) {
       const [s, e] = parsedRange();
-      draftStart.set(s ? new Date(s.getTime()) : new Date());
-      draftEnd.set(e ? new Date(e.getTime()) : new Date());
-    } else {
-      formCtx.onFieldBlur?.();
+      batch(() => {
+        draftStart.set(s ? new Date(s.getTime()) : new Date());
+        draftEnd.set(e ? new Date(e.getTime()) : new Date());
+        setOpenState(next);
+      });
+      return;
     }
+    formCtx.onFieldBlur?.();
     setOpenState(next);
   };
 

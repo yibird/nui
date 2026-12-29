@@ -326,7 +326,15 @@ export const defaultAlgorithm: MappingAlgorithm = (token) => {
 };
 
 export const darkAlgorithm: MappingAlgorithm = (token, mapToken) => {
-  const merged = mapToken ?? defaultAlgorithm(token);
+  const merged =
+    mapToken ??
+    ({
+      ...token,
+      ...genFontMapToken(token.fontSize),
+      ...genSizeMapToken(token),
+      ...genControlHeight(token),
+      ...genCommonMapToken(token),
+    } as MapToken);
   const palettes = buildPresetPalettesMap(token, true);
   const colorMap = genColorMapToken(token, genDarkColorPalettes, genDarkNeutral);
   const presetHoverActive: Record<string, string> = {};

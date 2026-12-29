@@ -14,3 +14,4 @@ export * from "./lruCache";
 export * from "./memoize";
 export * from "./shallowEqual";
 export * from "./svg";
+export * from "./keyedNotifier";

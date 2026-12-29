@@ -96,6 +96,7 @@ export {
   encodeSvgUri,
   createSvgUriCache,
   cachedSvgUri,
+  createKeyedNotifier,
   type SemanticClassNames,
   type SemanticStyles,
   type SemanticClassNamesType,
@@ -125,6 +126,7 @@ export {
   type LruCache,
   type MemoizeOptions,
   type MemoizedFunction,
+  type KeyedNotifier,
 } from "./components/_utils";
 
 // Foundation Components

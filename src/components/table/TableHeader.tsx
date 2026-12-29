@@ -56,7 +56,9 @@ export interface TableHeaderProps<RecordType extends Record<string, unknown>> {
   activeFilters: () => Record<string, FilterValue | null>;
   getSorterOrderFor: (colKey: string) => SortOrder;
   selectedRowKeys: () => Key[];
+  selectedKeySet?: () => Set<Key>;
   expandedRowKeys: () => Key[];
+  expandedKeySet?: () => Set<Key>;
   selectableCurrentKeys: () => Key[];
   selectableAllKeys: () => Key[];
   allExpandableKeys: () => Key[];
@@ -119,18 +121,30 @@ export function TableHeader<RecordType extends Record<string, unknown>>(
                 const allPageKeys = () => props.selectableCurrentKeys();
                 const allChecked = () => {
                   const ks = allPageKeys();
-                  return ks.length > 0 && ks.every((k) => props.selectedRowKeys().includes(k));
+                  if (ks.length === 0) return false;
+                  const selSet = props.selectedKeySet?.();
+                  return selSet
+                    ? ks.every((k) => selSet.has(k))
+                    : ks.every((k) => props.selectedRowKeys().includes(k));
                 };
                 const someChecked = () => {
                   const ks = allPageKeys();
-                  return ks.some((k) => props.selectedRowKeys().includes(k)) && !allChecked();
+                  const selSet = props.selectedKeySet?.();
+                  const anyHit = selSet
+                    ? ks.some((k) => selSet.has(k))
+                    : ks.some((k) => props.selectedRowKeys().includes(k));
+                  return anyHit && !allChecked();
                 };
                 const titleCbDisabled = () => Boolean(tProps.rowSelection?.getTitleCheckboxProps?.()?.disabled);
 
                 const expKeys = () => props.allExpandableKeys();
                 const allExpanded = () => {
                   const ks = expKeys();
-                  return ks.length > 0 && ks.every((k) => props.expandedRowKeys().includes(k));
+                  if (ks.length === 0) return false;
+                  const expSet = props.expandedKeySet?.();
+                  return expSet
+                    ? ks.every((k) => expSet.has(k))
+                    : ks.every((k) => props.expandedRowKeys().includes(k));
                 };
 
                 const selectionDropdownItems = (): SelectionItem[] => {
@@ -153,7 +167,7 @@ export function TableHeader<RecordType extends Record<string, unknown>>(
                         onSelect: () => {
                           const curPageSet = new Set(props.selectableCurrentKeys());
                           const curSelected = props.selectedRowKeys();
-                          const curSet = new Set(curSelected);
+                          const curSet = props.selectedKeySet?.() ?? new Set(curSelected);
                           const otherPages = curSelected.filter((k) => !curPageSet.has(k));
                           const inv = props.selectableCurrentKeys().filter((k) => !curSet.has(k));
                           props.onUpdateSelection([...otherPages, ...inv], "invert");

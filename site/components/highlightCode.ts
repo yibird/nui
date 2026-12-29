@@ -1,3 +1,5 @@
+import { createLruCache } from "nui";
+
 export type HighlightTokenType =
   | "plain"
   | "comment"
@@ -565,11 +567,16 @@ function tokenizeTsx(code: string): HighlightToken[] {
   return out;
 }
 
+const HIGHLIGHT_CACHE = createLruCache<string, HighlightToken[]>(128);
+
 export function highlightCode(code: string, language?: string): HighlightToken[] {
   const lang = (language ?? "tsx").trim().toLowerCase();
-  if (lang === "json") return tokenizeJson(code);
-  if (lang === "sh" || lang === "bash" || lang === "shell" || lang === "zsh") {
-    return tokenizeShell(code);
-  }
-  return tokenizeTsx(code);
+  const key = `${lang}\u0000${code}`;
+  return HIGHLIGHT_CACHE.getOrSet(key, () => {
+    if (lang === "json") return tokenizeJson(code);
+    if (lang === "sh" || lang === "bash" || lang === "shell" || lang === "zsh") {
+      return tokenizeShell(code);
+    }
+    return tokenizeTsx(code);
+  });
 }

@@ -108,6 +108,8 @@ export interface FormInstance<Values = Record<string, unknown>> {
   /** @internal */
   __subscribeVersion: () => number;
   /** @internal */
+  __subscribeField?: (name: NamePath) => number;
+  /** @internal */
   __registerField: (entry: RegisteredField) => () => void;
   /** @internal */
   __notifyValuesChange: (changed: Record<string, unknown>) => void;

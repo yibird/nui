@@ -232,12 +232,12 @@ export function Transfer<RecordType extends TransferItem = TransferItem>(
       return Math.max(1, Math.ceil(filtered().length / ps));
     };
 
-    const pagedItems = () => {
+    const pagedItems = computed(() => {
       const ps = pageSize();
       if (ps <= 0) return filtered();
       const p = Math.min(page(), totalPages());
       return filtered().slice((p - 1) * ps, p * ps);
-    };
+    });
 
     const selectableCount = computed(() => pagedItems().filter((it) => !it.disabled).length);
     const selectedInView = computed(() => pagedItems().filter((it) => !it.disabled && selSet().has(getKey(it))).length);

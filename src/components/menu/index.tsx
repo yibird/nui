@@ -1,4 +1,4 @@
-import { View } from "nsh";
+import { computed, View } from "nsh";
 import type { JSX } from "nsh";
 import { useMergedState } from "../_hooks";
 import { cx, mergeStyles } from "../_utils/style";
@@ -135,6 +135,8 @@ function MenuComponent(props: MenuProps): JSX.Element {
     defaultValue: () => props.defaultOpenKeys,
     onChange: (next) => props.onOpenChange?.(next),
   });
+  const selectedKeySet = computed<Set<string>>(() => new Set(selectedKeys()));
+  const openKeySet = computed<Set<string>>(() => new Set(openKeys()));
 
   const prefixCls = () => getPrefixCls("menu", override?.prefixCls ?? props.prefixCls);
   const mode = (): MenuMode => override?.mode ?? props.mode ?? "vertical";
@@ -145,20 +147,22 @@ function MenuComponent(props: MenuProps): JSX.Element {
   const multiple = () => Boolean(props.multiple);
   const triggerSubMenuAction = () => props.triggerSubMenuAction ?? "hover";
 
-  const resolvedClasses = (): MenuClassNamesSchema =>
-    typeof props.classes === "function" ? props.classes({ props }) : (props.classes ?? {});
-  const resolvedStyles = (): MenuStylesSchema =>
-    typeof props.styles === "function" ? props.styles({ props }) : (props.styles ?? {});
+  const resolvedClasses = computed<MenuClassNamesSchema>(() =>
+    typeof props.classes === "function" ? props.classes({ props }) : (props.classes ?? {}),
+  );
+  const resolvedStyles = computed<MenuStylesSchema>(() =>
+    typeof props.styles === "function" ? props.styles({ props }) : (props.styles ?? {}),
+  );
 
   const isDropdown = override?.popupMode === "dropdown";
-  const colors = () => resolveMenuColors(theme(), token(), isDropdown);
+  const colors = computed(() => resolveMenuColors(theme(), token(), isDropdown));
 
   const handleItemClick = (info: MenuInfo) => {
     props.onClick?.(info);
     override?.onClick?.();
     if (selectable()) {
       const cur = selectedKeys();
-      const exists = cur.includes(info.key);
+      const exists = selectedKeySet().has(info.key);
       if (multiple()) {
         if (exists) {
           const next = cur.filter((k) => k !== info.key);
@@ -181,7 +185,7 @@ function MenuComponent(props: MenuProps): JSX.Element {
 
   const handleSubMenuToggle = (key: string, open: boolean) => {
     const cur = openKeys();
-    const exists = cur.includes(key);
+    const exists = openKeySet().has(key);
     if (open && !exists) {
       setOpenKeys([...cur, key]);
     } else if (!open && exists) {
@@ -196,7 +200,10 @@ function MenuComponent(props: MenuProps): JSX.Element {
     inlineCollapsed,
     inlineIndent,
     selectedKeys,
+    selectedKeySet,
     openKeys,
+    openKeySet,
+    colors,
     selectable,
     multiple,
     triggerSubMenuAction,
@@ -218,7 +225,10 @@ function MenuComponent(props: MenuProps): JSX.Element {
     extraRender: props.extraRender,
     iconRender: props.iconRender,
     itemIcon: props.itemIcon,
-    subMenuSelectedKeys: (keys) => keys.some((k) => selectedKeys().includes(k)),
+    subMenuSelectedKeys: (keys) => {
+      const set = selectedKeySet();
+      return keys.some((k) => set.has(k));
+    },
   };
 
   const isHorizontal = () => mode() === "horizontal";

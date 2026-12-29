@@ -357,10 +357,11 @@ export function RadioGroup(props: RadioGroupProps): JSX.Element {
   const hasButtons = () => buttonIds().length > 0;
   const isButtonGroup = () => effOptionType() === "button" || hasButtons();
 
-  const normalizedOptions = (): RadioOptionType[] =>
+  const normalizedOptions = computed<RadioOptionType[]>(() =>
     (props.options ?? []).map((opt) =>
       typeof opt === "string" || typeof opt === "number" ? { label: String(opt), value: opt } : opt,
-    );
+    ),
+  );
 
   const ctxValue: RadioGroupContextValue = {
     value: val,

@@ -2,7 +2,13 @@ import { computed, List, Scroll, signal, View } from "nsh";
 import type { JSX, ListRef, ScrollRef, StyleProp, ViewStyle } from "nsh";
 import { useThrottle } from "../../_hooks";
 import { isFunc, isObject } from "../../_utils/is";
-import { computeFixedVirtualRange, computeVariableVirtualRange } from "./math";
+import {
+  buildVariableOffsets,
+  computeFixedVirtualRange,
+  computeVariableRangeFromOffsets,
+} from "./math";
+
+const EMPTY_OFFSETS: number[] = [];
 
 export type VirtualListMode = "window" | "native";
 
@@ -88,25 +94,30 @@ export function VirtualList<T>(props: VirtualListProps<T>): JSX.Element {
 
   const hasVariableSizes = () => Boolean(props.getItemSize || props.dynamicSize);
 
+  const variableOffsets = computed<number[]>(() => {
+    const list = props.items;
+    if (list.length === 0 || !hasVariableSizes()) return EMPTY_OFFSETS;
+    const hMap = measuredHeights();
+    return buildVariableOffsets(list.length, (i) => {
+      if (props.getItemSize) return props.getItemSize(list[i], i);
+      const key = String(props.keyExtractor(list[i], i));
+      return hMap[key] ?? estSize();
+    });
+  });
+
   const windowRange = computed(
     () => {
       const list = props.items;
       const count = list.length;
       if (count === 0) {
-        return { startIndex: 0, endIndex: 0, topSpacer: 0, bottomSpacer: 0, totalSize: 0, offsets: [0] };
+        return { startIndex: 0, endIndex: 0, topSpacer: 0, bottomSpacer: 0, totalSize: 0, offsets: EMPTY_OFFSETS };
       }
       if (!hasVariableSizes()) {
         const r = computeFixedVirtualRange(count, estSize(), scrollOffset(), effectiveViewport(), overscan());
-        return { ...r, offsets: [] as number[] };
+        return { ...r, offsets: EMPTY_OFFSETS };
       }
-      const hMap = measuredHeights();
-      return computeVariableVirtualRange(
-        count,
-        (i) => {
-          if (props.getItemSize) return props.getItemSize(list[i], i);
-          const key = String(props.keyExtractor(list[i], i));
-          return hMap[key] ?? estSize();
-        },
+      return computeVariableRangeFromOffsets(
+        variableOffsets(),
         scrollOffset(),
         effectiveViewport(),
         overscan(),

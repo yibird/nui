@@ -243,16 +243,24 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
     for (const k of raw) addSub(k);
 
     const half = new Set<TreeKey>();
-    const entries = Array.from(map.entries()).reverse();
-    for (const [k, node] of entries) {
+    const entries = Array.from(map.entries());
+    for (let idx = entries.length - 1; idx >= 0; idx -= 1) {
+      const [k, node] = entries[idx]!;
       if (node.childrenKeys.length > 0) {
-        const enabledKids = node.childrenKeys.filter((ck) => {
+        let enabledCount = 0;
+        let all = true;
+        let any = false;
+        for (let i = 0; i < node.childrenKeys.length; i += 1) {
+          const ck = node.childrenKeys[i]!;
+          const isCkChecked = expanded.has(ck);
+          if (isCkChecked || half.has(ck)) any = true;
           const c = map.get(ck);
-          return c && !c.data.disabled && !c.data.disableCheckbox;
-        });
-        const all = enabledKids.length > 0 && enabledKids.every((ck) => expanded.has(ck));
-        const any = node.childrenKeys.some((ck) => expanded.has(ck) || half.has(ck));
-        if (all) {
+          if (c && !c.data.disabled && !c.data.disableCheckbox) {
+            enabledCount += 1;
+            if (!isCkChecked) all = false;
+          }
+        }
+        if (enabledCount > 0 && all) {
           expanded.add(k);
           half.delete(k);
         } else if (any) {
@@ -268,17 +276,18 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
 
   const displayKeys = computed<TreeKey[]>(() => {
     if (!props.treeCheckable || props.treeCheckStrictly) return selectedKeys();
-    return getDisplayCheckedKeys(treeData(), checkedKeyList(), strategy(), fn());
+    return getDisplayCheckedKeys(treeData(), checkedKeyList(), strategy(), fn(), treeMap());
   });
 
   const filteredResult = computed(() =>
     filterTreeData(treeData(), searchText(), fn(), props.filterTreeNode, props.treeNodeFilterProp),
   );
+  const filteredExpandKeySet = computed<Set<TreeKey>>(() => new Set(filteredResult().expandKeys));
 
   const visibleRows = computed(() => {
     const effExpanded = searchText().trim()
-      ? Array.from(new Set([...expandedKeys(), ...filteredResult().expandKeys]))
-      : expandedKeys();
+      ? new Set([...expandedKeys(), ...filteredResult().expandKeys])
+      : expandedKeySet();
     return flattenVisibleTree(filteredResult().filtered, effExpanded, fn());
   });
 
@@ -329,8 +338,9 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
         key,
         willCheck,
         fn(),
+        treeMap(),
       );
-      const nextDisplay = getDisplayCheckedKeys(treeData(), res.checkedKeys, strategy(), fn());
+      const nextDisplay = getDisplayCheckedKeys(treeData(), res.checkedKeys, strategy(), fn(), treeMap());
       commitChange(nextDisplay, nextDisplay, willCheck, key);
       if (willCheck) props.onSelect?.(key, node);
       else props.onDeselect?.(key, node);
@@ -367,8 +377,8 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
     });
     const node = treeMap().get(key)?.data;
     if (props.treeCheckable && !props.treeCheckStrictly) {
-      const res = computeCascadeCheck(treeData(), Array.from(cascadeInfo().checked), key, false, fn());
-      const nextDisplay = getDisplayCheckedKeys(treeData(), res.checkedKeys, strategy(), fn());
+      const res = computeCascadeCheck(treeData(), Array.from(cascadeInfo().checked), key, false, fn(), treeMap());
+      const nextDisplay = getDisplayCheckedKeys(treeData(), res.checkedKeys, strategy(), fn(), treeMap());
       commitChange(nextDisplay, nextDisplay, false, key);
       if (node) props.onDeselect?.(key, node);
       return;
@@ -475,7 +485,7 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
               {(row) => {
                 const isExpanded = () =>
                   expandedKeySet().has(row().key) ||
-                  (Boolean(searchText().trim()) && filteredResult().expandKeys.includes(row().key));
+                  (Boolean(searchText().trim()) && filteredExpandKeySet().has(row().key));
                 const isChecked = () => cascadeInfo().checked.has(row().key);
                 const isHalf = () => cascadeInfo().half.has(row().key);
                 const isSelectedSingle = () => !isMulti() && selectedKeySet().has(row().key);

@@ -1,4 +1,4 @@
-import { Animated, cleanup, createAnimatedValue, effect, Overlay, signal, View } from "nsh";
+import { Animated, batch, cleanup, computed, createAnimatedValue, effect, Overlay, signal, View } from "nsh";
 import type { JSX, Signal, StyleProp, TextStyle, ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import { EASE_IN_OUT } from "../_constant/motion";
@@ -233,9 +233,11 @@ function NotificationCard(props: {
       const exitX = initOffsetX();
       const exitY = initOffsetY();
       if (token().motion === false) {
-        opacity.set(0);
-        tx.set(exitX);
-        ty.set(exitY);
+        batch(() => {
+          opacity.set(0);
+          tx.set(exitX);
+          ty.set(exitY);
+        });
         return;
       }
       const exitAnims = [Animated.timing(opacity, { toValue: 0, duration: 200, easing: EASE_IN_OUT })];
@@ -260,7 +262,7 @@ function NotificationCard(props: {
     }
   });
 
-  const sem = (): { classes: NotificationSemanticClassNames; styles: NotificationSemanticStyles } => {
+  const sem = computed((): { classes: NotificationSemanticClassNames; styles: NotificationSemanticStyles } => {
     const it = props.item();
     const gCfg = props.storeConfig();
     const gClasses = resolveSemantic(it, gCfg.classes).classes;
@@ -271,7 +273,7 @@ function NotificationCard(props: {
       classes: { ...gClasses, ...lClasses },
       styles: { ...gStyles, ...lStyles },
     };
-  };
+  });
 
   const titleNode = () => (props.item().title !== undefined ? props.item().title : props.item().message);
   const actionsNode = () => (props.item().actions !== undefined ? props.item().actions : props.item().btn);
@@ -501,8 +503,23 @@ function ScopedNotificationContainer(props: { store: NotificationStore }): JSX.E
     }, 200);
   };
 
-  const itemsFor = (placement: NotificationPlacement) =>
-    props.store.items().filter((it) => it._placement === placement);
+  const itemsByPlacement = computed<Record<NotificationPlacement, InternalNotificationItem[]>>(() => {
+    const grouped: Record<NotificationPlacement, InternalNotificationItem[]> = {
+      top: [],
+      topLeft: [],
+      topRight: [],
+      bottom: [],
+      bottomLeft: [],
+      bottomRight: [],
+    };
+    const list = props.store.items();
+    for (let i = 0; i < list.length; i += 1) {
+      const it = list[i]!;
+      grouped[it._placement].push(it);
+    }
+    return grouped;
+  });
+  const itemsFor = (placement: NotificationPlacement) => itemsByPlacement()[placement];
 
   const placementContainerStyle = (placement: NotificationPlacement): ViewStyle => {
     const top = props.store.config().top ?? 24;

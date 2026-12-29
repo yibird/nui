@@ -98,7 +98,7 @@ function InputComponent(props: InputProps): JSX.Element {
   const effectiveDisabled = () => Boolean(props.disabled ?? cfg.componentDisabled());
   const effectiveReadonly = () => Boolean(props.readonly ?? props.readOnly);
   const effectiveMaxLength = () => props.count?.max ?? props.maxLength ?? props.maxlength;
-  const metrics = () => getSizeMetrics(effectiveSize(), token());
+  const metrics = computed(() => getSizeMetrics(effectiveSize(), token()));
   const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
   const hasAddon = () => Boolean(props.addonBefore !== undefined || props.addonAfter !== undefined);
   const affixColor = () => {
@@ -400,7 +400,7 @@ export function TextArea(props: TextAreaProps): JSX.Element {
   const effectiveDisabled = () => Boolean(props.disabled ?? cfg.componentDisabled());
   const effectiveReadonly = () => Boolean(props.readonly ?? props.readOnly);
   const effectiveMaxLength = () => props.count?.max ?? props.maxLength ?? props.maxlength;
-  const metrics = () => getSizeMetrics(effectiveSize(), token());
+  const metrics = computed(() => getSizeMetrics(effectiveSize(), token()));
   const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
 
   const countLength = () => toCountLength(val(), props.count);
@@ -725,7 +725,7 @@ export function InputSearch(props: InputSearchProps): JSX.Element {
   const effectiveSize = () => normalizeSize(props.size ?? (ownsOuterBorder ? compact?.compactSize() : undefined) ?? cfg.componentSize());
   const effectiveVariant = () => resolveControlVariant(props.variant, props.bordered, cfg.variant());
   const effectiveDisabled = () => Boolean(props.disabled ?? cfg.componentDisabled());
-  const metrics = () => getSizeMetrics(effectiveSize(), token());
+  const metrics = computed(() => getSizeMetrics(effectiveSize(), token()));
   const hasButton = () => Boolean(props.enterButton);
   const compactBorderWidth = () =>
     effectiveVariant() === "borderless" || effectiveVariant() === "underlined" ? 0 : token().lineWidth;
@@ -947,7 +947,7 @@ export function InputOTP(props: InputOTPProps): JSX.Element {
   const effectiveVariant = () => resolveControlVariant(props.variant, undefined, cfg.variant());
   const effectiveStatus = () => resolveControlStatus(props.status, formCtx.status());
   const effectiveDisabled = () => Boolean(props.disabled ?? cfg.componentDisabled());
-  const metrics = () => getSizeMetrics(effectiveSize(), token());
+  const metrics = computed(() => getSizeMetrics(effectiveSize(), token()));
   const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
 
   const cellWidth = () => (effectiveSize() === "small" ? 28 : effectiveSize() === "large" ? 44 : 36);

@@ -177,7 +177,7 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
   const loadingKeySet = computed(() => new Set(loadingKeys()));
   const semantic = computed(() => resolveSemantic(props, props.classes, props.styles));
   const selectable = () => props.selectable !== false;
-  const visibleNodes = computed(() => flattenVisibleTree(data(), expandedKeys(), props.fieldNames));
+  const visibleNodes = computed(() => flattenVisibleTree(data(), expandedKeySet(), props.fieldNames));
   const titleField = () => props.fieldNames?.title ?? "title";
 
   const handleToggleExpand = (node: FlattenedTreeNode<T>) => {
@@ -235,7 +235,7 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
         { checked: nextVal, node: node.data, checkedNodes, halfCheckedKeys: [] },
       );
     } else {
-      const res = computeCascadeCheck(data(), checkedList(), node.key, nextVal, props.fieldNames);
+      const res = computeCascadeCheck(data(), checkedList(), node.key, nextVal, props.fieldNames, map);
       if (props.checkedKeys === undefined) {
         batch(() => {
           innerChecked.set(res.checkedKeys);

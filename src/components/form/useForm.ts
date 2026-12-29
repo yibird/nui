@@ -1,5 +1,6 @@
-import { context, signal } from "nsh";
+import { batch, context, signal } from "nsh";
 import type { TextStyle, ViewStyle } from "nsh";
+import { createKeyedNotifier } from "../_utils/keyedNotifier";
 import type { SemanticClassNames, SemanticStyles } from "../_utils/semantic";
 import type { SizeType, VariantType } from "../config-provider";
 import type {
@@ -49,6 +50,7 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
   if (form) return [form];
 
   const version = signal(0);
+  const fieldNotifier = createKeyedNotifier<string>();
   let store: Record<string, unknown> = {};
   let initialValues: Record<string, unknown> = {};
   let callbacks: FormCallbacks<Values> = {};
@@ -60,6 +62,42 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
   const fields = new Map<string, RegisteredField>();
 
   const bump = () => version.set(version() + 1);
+
+  const notifyPathKeys = (keys: string[]) => {
+    if (keys.length === 0) {
+      bump();
+      return;
+    }
+    const affected = new Set<string>();
+    const prefixes: string[] = [];
+    for (let i = 0; i < keys.length; i += 1) {
+      const k = keys[i]!;
+      affected.add(k);
+      prefixes.push(`${k}.`);
+      let dotIdx = k.lastIndexOf(".");
+      while (dotIdx > 0) {
+        affected.add(k.slice(0, dotIdx));
+        dotIdx = k.lastIndexOf(".", dotIdx - 1);
+      }
+    }
+    batch(() => {
+      bump();
+      fieldNotifier.notifyMatching((subKey) => {
+        if (affected.has(subKey)) return true;
+        for (let i = 0; i < prefixes.length; i += 1) {
+          if (subKey.startsWith(prefixes[i]!)) return true;
+        }
+        return false;
+      });
+    });
+  };
+
+  const notifyAllFields = () => {
+    batch(() => {
+      bump();
+      fieldNotifier.notifyAll();
+    });
+  };
 
   const validateSingleField = async (key: string, validateOnly = false): Promise<FieldError> => {
     const reg = fields.get(key);
@@ -74,7 +112,7 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
     }
     if (!validateOnly) {
       validating.add(key);
-      bump();
+      notifyPathKeys([key]);
     }
 
     const value = getByPath(store, reg.namePath);
@@ -97,7 +135,7 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
       if (warns.length > 0) warnings.set(key, warns);
       else warnings.delete(key);
       callbacks.onValidate?.(reg.namePath, errs.length === 0, errs);
-      bump();
+      notifyPathKeys([key]);
     }
     return { name: reg.namePath, errors: errs, warnings: warns };
   };
@@ -158,7 +196,7 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
       store = setByPath(store, p, value);
       touched.add(k);
       clearFieldValidation(k);
-      bump();
+      notifyPathKeys([k]);
       const changed = setByPath({}, p, value);
       callbacks.onValuesChange?.(changed, { ...store } as Values);
       triggerDependents([k]);
@@ -170,14 +208,16 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
         touched.add(k);
         clearFieldValidation(k);
       }
-      bump();
+      notifyPathKeys(keys);
       callbacks.onValuesChange?.(values as Record<string, unknown>, { ...store } as Values);
       triggerDependents(keys);
     },
     setFields: (list) => {
+      const mutatedKeys: string[] = [];
       for (const item of list) {
         const p = toNamePath(item.name);
         const k = pathToKey(p);
+        mutatedKeys.push(k);
         if ("value" in item) {
           store = setByPath(store, p, item.value);
           if (item.errors === undefined) errors.delete(k);
@@ -196,7 +236,7 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
           else warnings.delete(k);
         }
       }
-      bump();
+      notifyPathKeys(mutatedKeys);
     },
     resetFields: (nameList) => {
       if (!nameList) {
@@ -210,10 +250,13 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
         errors.clear();
         warnings.clear();
         touched.clear();
+        notifyAllFields();
       } else {
+        const resetKeys: string[] = [];
         for (const n of nameList) {
           const p = toNamePath(n);
           const k = pathToKey(p);
+          resetKeys.push(k);
           const f = fields.get(k);
           const iv = f?.initialValue() !== undefined ? f.initialValue() : getByPath(initialValues, p);
           store = setByPath(store, p, iv);
@@ -221,21 +264,24 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
           warnings.delete(k);
           touched.delete(k);
         }
+        notifyPathKeys(resetKeys);
       }
-      bump();
     },
     clearValidate: (nameList) => {
       if (!nameList) {
         errors.clear();
         warnings.clear();
+        notifyAllFields();
       } else {
+        const clearedKeys: string[] = [];
         for (const n of nameList) {
           const k = pathToKey(toNamePath(n));
+          clearedKeys.push(k);
           errors.delete(k);
           warnings.delete(k);
         }
+        notifyPathKeys(clearedKeys);
       }
-      bump();
     },
     validateFields: async (nameList, options) => {
       const targets = nameList
@@ -300,6 +346,7 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
     },
     getFieldInstance: (name) => fields.get(pathToKey(toNamePath(name)))?.getRef() ?? null,
     __subscribeVersion: () => version(),
+    __subscribeField: (name) => fieldNotifier.subscribe(pathToKey(toNamePath(name))),
     __registerField: (entry) => {
       fields.set(entry.key, entry);
       const iv = entry.initialValue();
@@ -337,7 +384,8 @@ export function useWatch(name: NamePath, form?: FormInstance): () => unknown {
   return () => {
     const target = form ?? ctx?.form;
     if (!target) return undefined;
-    target.__subscribeVersion();
+    if (target.__subscribeField) target.__subscribeField(name);
+    else target.__subscribeVersion();
     return target.getFieldValue(name);
   };
 }

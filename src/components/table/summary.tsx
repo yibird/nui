@@ -1,4 +1,4 @@
-import { context, View } from "nsh";
+import { computed, context, View } from "nsh";
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { renderNode } from "../_utils/render";
 import { mergeStyles } from "../_utils/style";
@@ -81,7 +81,7 @@ export function TableSummaryCell(props: {
   const sCtx = SummaryContext();
   const span = () => Math.max(1, props.colSpan ?? 1);
 
-  const slice = () => sCtx.leaves().slice(props.index, props.index + span());
+  const slice = computed(() => sCtx.leaves().slice(props.index, props.index + span()));
 
   const colStyle = (): ViewStyle => {
     const sl = slice();

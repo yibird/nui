@@ -596,6 +596,9 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
     if (!props.multiple) return [];
     return isMultipleValue(v) ? v : [];
   });
+  const selectedMultiPathKeySet = computed<Set<string>>(
+    () => new Set(multiValues().map(pathKey)),
+  );
 
   const hasValue = () => (props.multiple ? multiValues().length > 0 : singleValue().length > 0);
   const canClear = () => Boolean((props.allowClear ?? true) && !mergedDisabled() && hasValue());
@@ -749,7 +752,7 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
                       onPress={() => {
                         if (entry().disabled) return;
                         if (props.multiple) {
-                          const exists = multiValues().some((p) => samePath(p, entry().path));
+                          const exists = selectedMultiPathKeySet().has(pathKey(entry().path));
                           const next = exists
                             ? multiValues().filter((p) => !samePath(p, entry().path))
                             : [...multiValues(), entry().path];

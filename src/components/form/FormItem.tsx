@@ -1,6 +1,7 @@
 import { computed, effect, signal, Text, untracked, View } from "nsh";
 import type { JSX, StyleProp, TextStyle, ViewRef, ViewStyle } from "nsh";
 import { renderNode } from "../_utils/render";
+import { shallowEqual } from "../_utils/shallowEqual";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { normalizeSize, useConfig, useLocale } from "../config-provider";
@@ -32,13 +33,13 @@ export function FormItem(props: FormItemProps): JSX.Element {
   const fieldKey = computed(() => (props.name !== undefined ? pathToKey(namePath()) : ""));
   let fieldRef: ViewRef | null = null;
 
-  const effectiveRules = (): Rule[] => {
+  const effectiveRules = computed<Rule[]>(() => {
     const base = props.rules ? [...props.rules] : [];
     if (props.required && !base.some((r) => typeof r === "object" && r.required)) {
       base.unshift({ required: true });
     }
     return base;
-  };
+  });
 
   effect(() => {
     const fc = formCtx;
@@ -55,50 +56,63 @@ export function FormItem(props: FormItemProps): JSX.Element {
     });
   });
 
-  const isRequired = () =>
+  const isRequired = computed(() =>
     Boolean(
       props.required ||
         effectiveRules().some((r) => {
           const obj = typeof r === "function" ? (formCtx ? r(formCtx.form) : {}) : r;
           return Boolean(obj.required);
         }),
-    );
+    ),
+  );
 
-  const errors = () => {
+  const subField = () => {
     const fc = formCtx;
-    if (!fc || !fieldKey()) return [];
-    fc.form.__subscribeVersion();
-    return fc.form.getFieldError(namePath());
+    if (!fc || !fieldKey()) return 0;
+    return fc.form.__subscribeField ? fc.form.__subscribeField(namePath()) : fc.form.__subscribeVersion();
   };
 
-  const warnings = () => {
-    const fc = formCtx;
-    if (!fc || !fieldKey()) return [];
-    fc.form.__subscribeVersion();
-    return fc.form.getFieldWarning(namePath());
-  };
+  const errors = computed<string[]>(
+    () => {
+      const fc = formCtx;
+      if (!fc || !fieldKey()) return [];
+      subField();
+      return fc.form.getFieldError(namePath());
+    },
+    { equals: shallowEqual },
+  );
 
-  const validating = () => {
+  const warnings = computed<string[]>(
+    () => {
+      const fc = formCtx;
+      if (!fc || !fieldKey()) return [];
+      subField();
+      return fc.form.getFieldWarning(namePath());
+    },
+    { equals: shallowEqual },
+  );
+
+  const validating = computed(() => {
     const fc = formCtx;
     if (!fc || !fieldKey()) return false;
-    fc.form.__subscribeVersion();
+    subField();
     return fc.form.isFieldValidating(namePath());
-  };
+  });
 
-  const status = (): ValidateStatus => {
+  const status = computed<ValidateStatus>(() => {
     if (props.validateStatus) return props.validateStatus;
     if (validating()) return "validating";
     if (errors().length > 0) return "error";
     if (warnings().length > 0) return "warning";
     return "";
-  };
+  });
 
-  const fieldValue = () => {
+  const fieldValue = computed(() => {
     const fc = formCtx;
     if (!fc || !fieldKey()) return undefined;
-    fc.form.__subscribeVersion();
+    subField();
     return fc.form.getFieldValue(namePath());
-  };
+  });
 
   const triggers = (): string[] => {
     const t = props.validateTrigger ?? formCtx?.validateTrigger() ?? "onChange";
@@ -333,7 +347,8 @@ export function FormList(props: FormListProps): JSX.Element {
 
   const getListValue = (): unknown[] => {
     if (!formCtx) return props.initialValue ?? [];
-    formCtx.form.__subscribeVersion();
+    if (formCtx.form.__subscribeField) formCtx.form.__subscribeField(props.name);
+    else formCtx.form.__subscribeVersion();
     const raw = formCtx.form.getFieldValue(props.name);
     if (Array.isArray(raw)) return raw;
     return props.initialValue ?? [];

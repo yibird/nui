@@ -89,10 +89,10 @@ export function buildTreeMap<T extends TreeNodeBase>(
 
 export function flattenVisibleTree<T extends TreeNodeBase>(
   nodes: T[],
-  expandedKeys: TreeKey[],
+  expandedKeys: TreeKey[] | ReadonlySet<TreeKey>,
   fieldNames?: TreeFieldNames,
 ): FlattenedTreeNode<T>[] {
-  const expanded = new Set(expandedKeys);
+  const expanded = expandedKeys instanceof Set ? expandedKeys : new Set(expandedKeys);
   const out: FlattenedTreeNode<T>[] = [];
   const walk = (list: T[], level: number, parentKey: TreeKey | null, parentDisabled: boolean) => {
     for (const n of list) {
@@ -123,8 +123,9 @@ export function computeCascadeCheck<T extends TreeNodeBase>(
   targetKey: TreeKey,
   checked: boolean,
   fieldNames?: TreeFieldNames,
+  existingMap?: Map<TreeKey, FlattenedTreeNode<T>>,
 ): { checkedKeys: TreeKey[]; halfCheckedKeys: TreeKey[] } {
-  const map = buildTreeMap(nodes, fieldNames);
+  const map = existingMap ?? buildTreeMap(nodes, fieldNames);
   const next = new Set<TreeKey>(currentChecked);
 
   const toggleSubtree = (k: TreeKey, val: boolean) => {
@@ -142,13 +143,19 @@ export function computeCascadeCheck<T extends TreeNodeBase>(
   while (curParent !== null) {
     const p = map.get(curParent);
     if (!p) break;
-    const enabledKids = p.childrenKeys.filter((ck) => {
+    let enabledCount = 0;
+    let allChecked = true;
+    let someChecked = false;
+    for (let i = 0; i < p.childrenKeys.length; i += 1) {
+      const ck = p.childrenKeys[i]!;
       const c = map.get(ck);
-      return c && !c.data.disabled && !c.data.disableCheckbox;
-    });
-    const allChecked = enabledKids.length > 0 && enabledKids.every((ck) => next.has(ck));
-    const someChecked = enabledKids.some((ck) => next.has(ck) || half.has(ck));
-    if (allChecked) {
+      if (!c || c.data.disabled || c.data.disableCheckbox) continue;
+      enabledCount += 1;
+      const isCkChecked = next.has(ck);
+      if (!isCkChecked) allChecked = false;
+      if (isCkChecked || half.has(ck)) someChecked = true;
+    }
+    if (enabledCount > 0 && allChecked) {
       next.add(p.key);
       half.delete(p.key);
     } else if (someChecked) {
@@ -162,21 +169,30 @@ export function computeCascadeCheck<T extends TreeNodeBase>(
   }
 
   // Recompute halfChecked bottom-up across entire tree for accuracy
-  const entries = Array.from(map.entries()).reverse();
-  for (const [k, node] of entries) {
+  const entries = Array.from(map.entries());
+  for (let idx = entries.length - 1; idx >= 0; idx -= 1) {
+    const [k, node] = entries[idx]!;
     if (node.childrenKeys.length > 0) {
-      const enabledKids = node.childrenKeys.filter((ck) => {
+      let enabledCount = 0;
+      let all = true;
+      let any = false;
+      for (let i = 0; i < node.childrenKeys.length; i += 1) {
+        const ck = node.childrenKeys[i]!;
+        const isCkChecked = next.has(ck);
+        if (isCkChecked || half.has(ck)) any = true;
         const c = map.get(ck);
-        return c && !c.data.disabled && !c.data.disableCheckbox;
-      });
-      const all = enabledKids.length > 0 && enabledKids.every((ck) => next.has(ck));
-      const any = node.childrenKeys.some((ck) => next.has(ck) || half.has(ck));
-      if (all && !next.has(k) && !node.data.disabled && !node.data.disableCheckbox) {
+        if (c && !c.data.disabled && !c.data.disableCheckbox) {
+          enabledCount += 1;
+          if (!isCkChecked) all = false;
+        }
+      }
+      const allEnabledChecked = enabledCount > 0 && all;
+      if (allEnabledChecked && !next.has(k) && !node.data.disabled && !node.data.disableCheckbox) {
         next.add(k);
         half.delete(k);
-      } else if (!all && any && !next.has(k)) {
+      } else if (!allEnabledChecked && any && !next.has(k)) {
         half.add(k);
-      } else if (all) {
+      } else if (allEnabledChecked) {
         half.delete(k);
       } else if (!any) {
         half.delete(k);
@@ -195,8 +211,9 @@ export function getDisplayCheckedKeys<T extends TreeNodeBase>(
   checkedKeys: TreeKey[],
   strategy: CheckedStrategy = "SHOW_CHILD",
   fieldNames?: TreeFieldNames,
+  existingMap?: Map<TreeKey, FlattenedTreeNode<T>>,
 ): TreeKey[] {
-  const map = buildTreeMap(nodes, fieldNames);
+  const map = existingMap ?? buildTreeMap(nodes, fieldNames);
   const set = new Set(checkedKeys);
   if (strategy === "SHOW_ALL") return Array.from(set);
   if (strategy === "SHOW_CHILD") {

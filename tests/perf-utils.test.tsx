@@ -1,16 +1,29 @@
 import { expect, open, test } from "nsh/test";
 import {
   buildCalendarMonth,
+  buildTreeMap,
   cachedSvgUri,
+  computeCascadeCheck,
+  createKeyedNotifier,
   createLruCache,
   createSvgUriCache,
   encodeSvgUri,
   generateQRMatrix,
+  getDisplayCheckedKeys,
   isDateInRange,
   memoize,
   resolveSemantic,
   shallowEqual,
 } from "../src/components/_utils";
+import {
+  buildVariableOffsets,
+  computeMasonryPlacements,
+  computeVariableRangeFromOffsets,
+  computeVariableVirtualRange,
+  computeVirtualMasonryLayout,
+  cullVirtualMasonryItems,
+} from "../src/components/_components";
+import { computed } from "nsh";
 import {
   computeAlphaColor,
   generatePalette,
@@ -19,6 +32,7 @@ import {
   parseColorToRgb,
   darkAlgorithm,
   compactAlgorithm,
+  seedToken,
 } from "../src/theme";
 import { ConfigProvider, defaultConfig } from "../src/components/config-provider";
 
@@ -173,4 +187,120 @@ test("ConfigProvider nested non-theme provider reuses parent token reference", a
   });
   expect(app.shows("text:sameTokenRef:true")).toBe(true);
   expect(app.shows("text:diffTokenRef:true")).toBe(true);
+
+  await app.press("UpdateA");
+  expect(app.shows("text:watchA:changed")).toBe(true);
+  expect(app.shows("text:watchBCount:1")).toBe(true);
+
+  await app.press("UpdateNested");
+  expect(app.shows("text:watchUserName:Alice")).toBe(true);
+  expect(app.shows("text:watchBCount:1")).toBe(true);
+});
+
+test("createKeyedNotifier isolates per-key reactive notifications and supports batch operations", () => {
+  const notifier = createKeyedNotifier<string>();
+  let aRuns = 0;
+  let bRuns = 0;
+  const aComp = computed(() => {
+    aRuns += 1;
+    return notifier.subscribe("a");
+  });
+  const bComp = computed(() => {
+    bRuns += 1;
+    return notifier.subscribe("b");
+  });
+
+  expect(aComp()).toBe(0);
+  expect(bComp()).toBe(0);
+  expect(notifier.size).toBe(2);
+
+  notifier.notify("a");
+  expect(aComp()).toBe(1);
+  expect(bComp()).toBe(0);
+  expect(aRuns).toBe(2);
+  expect(bRuns).toBe(1);
+
+  notifier.notifyMany(["a", "missing"]);
+  expect(aComp()).toBe(2);
+  expect(bComp()).toBe(0);
+
+  notifier.notifyMatching((k) => k === "b");
+  expect(aComp()).toBe(2);
+  expect(bComp()).toBe(1);
+
+  notifier.notifyAll();
+  expect(aComp()).toBe(3);
+  expect(bComp()).toBe(2);
+
+  expect(notifier.delete("a")).toBe(true);
+  expect(notifier.size).toBe(1);
+  notifier.clear();
+  expect(notifier.size).toBe(0);
+});
+
+test("split-phase virtualization helpers match combined APIs and preserve references", () => {
+  const sizes = [30, 50, 40, 80, 25, 60, 45, 70];
+  const offsets = buildVariableOffsets(sizes.length, (i) => sizes[i]!);
+  const splitRange = computeVariableRangeFromOffsets(offsets, 95, 110, 1);
+  const fullRange = computeVariableVirtualRange(sizes.length, (i) => sizes[i]!, 95, 110, 1);
+  expect(splitRange).toEqual(fullRange);
+  expect(splitRange.offsets).toBe(offsets);
+
+  const items = Array.from({ length: 12 }, (_, i) => ({ key: `k${i}`, height: 40 + (i % 3) * 30 }));
+  const placed = computeMasonryPlacements(items, {
+    columns: 3,
+    containerWidth: 320,
+    columnGap: 10,
+    rowGap: 12,
+    getItemHeight: (it) => it.height,
+  });
+  const vis0 = cullVirtualMasonryItems(placed.placements, 0, 120, 20);
+  const vis1 = cullVirtualMasonryItems(placed.placements, 10, 120, 20);
+  const combined = computeVirtualMasonryLayout(items, {
+    columns: 3,
+    containerWidth: 320,
+    columnGap: 10,
+    rowGap: 12,
+    scrollTop: 0,
+    viewportHeight: 120,
+    overscanPx: 20,
+    getItemHeight: (it) => it.height,
+  });
+  expect(placed.totalHeight).toBe(combined.totalHeight);
+  expect(placed.sortInfo).toEqual(combined.sortInfo);
+  expect(vis0).toEqual(combined.visible);
+  expect(vis0[0]).toBe(vis1[0]);
+});
+
+test("tree cascade helpers reuse existingMap and darkAlgorithm standalone matches expected tokens", () => {
+  const tree = [
+    {
+      key: "root",
+      title: "Root",
+      children: [
+        { key: "c1", title: "C1" },
+        { key: "c2", title: "C2", disabled: true },
+        { key: "c3", title: "C3" },
+      ],
+    },
+  ];
+  const map = buildTreeMap(tree);
+  expect(computeCascadeCheck(tree, [], "c1", true, undefined, map)).toEqual(
+    computeCascadeCheck(tree, [], "c1", true),
+  );
+  expect(computeCascadeCheck(tree, ["c1"], "c3", true, undefined, map)).toEqual(
+    computeCascadeCheck(tree, ["c1"], "c3", true),
+  );
+  expect(getDisplayCheckedKeys(tree, ["root", "c1", "c3"], "SHOW_CHILD", undefined, map)).toEqual(
+    getDisplayCheckedKeys(tree, ["root", "c1", "c3"], "SHOW_CHILD"),
+  );
+
+  const darkMap = darkAlgorithm(seedToken);
+  expect(darkMap.isDark).toBe(true);
+  expect(typeof darkMap.colorBgContainer).toBe("string");
+  expect(typeof darkMap.colorText).toBe("string");
+  expect(darkMap.fontSize).toBe(seedToken.fontSize);
+  expect(darkMap.controlHeight).toBe(seedToken.controlHeight);
+  expect(typeof (darkMap as Record<string, unknown>).blue6).toBe("string");
+  expect(typeof (darkMap as Record<string, unknown>).blueHover).toBe("string");
 });

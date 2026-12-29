@@ -115,6 +115,7 @@ export function TableFilterTrigger<T>(props: TableFilterTriggerProps<T>): JSX.El
     filterTreeItems(props.col.filters ?? [], searchText(), props.col.filterSearch),
   );
   const draftKeySet = computed(() => new Set(draftKeys()));
+  const expandedNodeSet = computed(() => new Set(expandedNodes()));
 
   const toggleTreeExpand = (key: Key) => {
     expandedNodes.update((prev) =>
@@ -125,7 +126,7 @@ export function TableFilterTrigger<T>(props: TableFilterTriggerProps<T>): JSX.El
   const renderTreeItem = (item: ColumnFilterItem, depth: number): JSX.Element => {
     const hasKids = Boolean(item.children && item.children.length > 0);
     const key = item.value as Key;
-    const isExpanded = () => searchText().trim().length > 0 || expandedNodes().includes(key);
+    const isExpanded = () => searchText().trim().length > 0 || expandedNodeSet().has(key);
     const leafKeys = () => collectFilterNodeLeafKeys(item);
 
     const checkState = (): "all" | "mixed" | "none" => {
@@ -420,7 +421,7 @@ export function TableFilterTrigger<T>(props: TableFilterTriggerProps<T>): JSX.El
                         else={
                           <Each of={filteredItems()} key={(f) => String(f.value)}>
                             {(f) => {
-                              const checked = () => draftKeys().includes(f().value as Key);
+                              const checked = () => draftKeySet().has(f().value as Key);
                               return (
                                 <View
                                   role="menuitem"

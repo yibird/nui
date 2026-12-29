@@ -1,4 +1,4 @@
-import { Animated, cleanup, createAnimatedValue, effect, Overlay, signal, View } from "nsh";
+import { Animated, cleanup, computed, createAnimatedValue, effect, Overlay, signal, View } from "nsh";
 import type { JSX, Signal, StyleProp, TextStyle } from "nsh";
 import { EASE_IN_OUT } from "../_constant/motion";
 import { isFunc, isNumber, isPlainObject } from "../_utils/is";
@@ -273,7 +273,7 @@ function MessageToastItem(props: {
     }
   };
 
-  const sem = (): { classes: MessageSemanticClassNames; styles: MessageSemanticStyles } => {
+  const sem = computed((): { classes: MessageSemanticClassNames; styles: MessageSemanticStyles } => {
     const it = props.item();
     const gCfg = props.storeConfig();
     const gClasses = resolveSemantic(it, gCfg.classes).classes;
@@ -284,7 +284,7 @@ function MessageToastItem(props: {
       classes: { ...gClasses, ...lClasses },
       styles: { ...gStyles, ...lStyles },
     };
-  };
+  });
 
   return (
     <View

@@ -1,4 +1,4 @@
-import { Clipboard, computed, Scroll, signal, Text, View } from "nsh";
+import { cleanup, Clipboard, computed, Scroll, signal, Text, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon, useToken } from "nui";
 import { t } from "../state";
@@ -6,8 +6,22 @@ import {
   DARK_HIGHLIGHT_PALETTE,
   highlightCode,
   LIGHT_HIGHLIGHT_PALETTE,
+  type HighlightPalette,
   type HighlightTokenType,
 } from "./highlightCode";
+
+function buildSpanStyleMap(palette: HighlightPalette): Record<HighlightTokenType, { color: string; fontStyle?: "italic" }> {
+  const keys = Object.keys(palette) as HighlightTokenType[];
+  const out = {} as Record<HighlightTokenType, { color: string; fontStyle?: "italic" }>;
+  for (let i = 0; i < keys.length; i += 1) {
+    const k = keys[i]!;
+    out[k] = k === "comment" ? { color: palette[k], fontStyle: "italic" } : { color: palette[k] };
+  }
+  return out;
+}
+
+const LIGHT_SPAN_STYLES = buildSpanStyleMap(LIGHT_HIGHLIGHT_PALETTE);
+const DARK_SPAN_STYLES = buildSpanStyleMap(DARK_HIGHLIGHT_PALETTE);
 
 export interface CodeBlockProps {
   code: string;
@@ -18,22 +32,31 @@ export interface CodeBlockProps {
 export function CodeBlock(props: CodeBlockProps) {
   const { token } = useToken();
   const copied = signal(false);
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => {
+    if (copyTimer !== undefined) {
+      clearTimeout(copyTimer);
+      copyTimer = undefined;
+    }
+  });
 
   const palette = computed(() =>
     token().isDark ? DARK_HIGHLIGHT_PALETTE : LIGHT_HIGHLIGHT_PALETTE,
   );
+  const spanStyles = computed(() =>
+    token().isDark ? DARK_SPAN_STYLES : LIGHT_SPAN_STYLES,
+  );
 
   const highlighted = computed(() => highlightCode(props.code.trim(), props.language));
-
-  const spanStyle = (type: HighlightTokenType) => ({
-    color: palette()[type],
-    ...(type === "comment" ? { fontStyle: "italic" as const } : {}),
-  });
 
   const handleCopy = () => {
     void Clipboard.writeText(props.code).catch(() => {});
     copied.set(true);
-    setTimeout(() => copied.set(false), 1800);
+    if (copyTimer !== undefined) clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => {
+      copyTimer = undefined;
+      copied.set(false);
+    }, 1800);
   };
 
   return (
@@ -119,7 +142,7 @@ export function CodeBlock(props: CodeBlockProps) {
         >
           <Each of={highlighted()}>
             {(tok) => (
-              <Text style={spanStyle(tok().type)}>{tok().value}</Text>
+              <Text style={spanStyles()[tok().type]}>{tok().value}</Text>
             )}
           </Each>
         </Text>

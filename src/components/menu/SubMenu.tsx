@@ -1,4 +1,4 @@
-import { Animated, cleanup, createAnimatedValue, effect, signal, View } from "nsh";
+import { Animated, cleanup, computed, createAnimatedValue, effect, signal, View } from "nsh";
 import type { JSX, ViewRef } from "nsh";
 import { PopupOverlay, type AntdPlacement } from "../_internal";
 import { EASE_IN_OUT } from "../_constant/motion";
@@ -27,17 +27,23 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
   const mode = () => ctx?.mode() ?? "vertical";
   const theme = () => props.theme ?? ctx?.theme() ?? "light";
   const isDropdown = Boolean(ctx?.isDropdown);
-  const colors = () => resolveMenuColors(theme(), token(), isDropdown);
+  const ownColors =
+    props.theme !== undefined
+      ? computed(() => resolveMenuColors(theme(), token(), isDropdown))
+      : undefined;
+  const colors = () => ownColors ? ownColors() : (ctx?.colors ? ctx.colors() : resolveMenuColors(theme(), token(), isDropdown));
   const level = ctx?.level ?? 1;
   const inPopup = ctx?.inPopup ?? false;
   const isInline = () => mode() === "inline" && !ctx?.inlineCollapsed() && !inPopup;
   const isHorizontalTop = () => mode() === "horizontal" && !inPopup;
   const isCollapsedTop = () => Boolean(ctx?.inlineCollapsed() && level === 1 && !inPopup);
   const useClick = () => isInline() || (ctx?.triggerSubMenuAction() ?? "hover") === "click";
+  const isKeyOpen = () =>
+    ctx?.openKeySet ? ctx.openKeySet().has(subKey) : Boolean(ctx?.openKeys().includes(subKey));
 
   const isOpen = () => {
-    if (isInline()) return Boolean(ctx?.openKeys().includes(subKey));
-    return popupOpenLocal() || Boolean(ctx?.openKeys().includes(subKey) && !inPopup && !isCollapsedTop());
+    if (isInline()) return isKeyOpen();
+    return popupOpenLocal() || (isKeyOpen() && !inPopup && !isCollapsedTop());
   };
 
   const arrowAngle = createAnimatedValue(isOpen() ? 180 : 0);
@@ -87,7 +93,7 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
   const openPopup = () => {
     clearTimers();
     popupOpenLocal.set(true);
-    if (!ctx?.openKeys().includes(subKey)) {
+    if (!isKeyOpen()) {
       ctx?.onSubMenuToggle(subKey, true);
     }
   };
@@ -105,7 +111,7 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
   const closePopup = () => {
     clearTimers();
     popupOpenLocal.set(false);
-    if (ctx?.openKeys().includes(subKey)) {
+    if (isKeyOpen()) {
       ctx?.onSubMenuToggle(subKey, false);
     }
   };
@@ -126,7 +132,7 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
     if (props.disabled) return;
     props.onTitleClick?.({ key: subKey });
     if (isInline()) {
-      ctx?.onSubMenuToggle(subKey, !ctx.openKeys().includes(subKey));
+      ctx?.onSubMenuToggle(subKey, !isKeyOpen());
     } else if (useClick()) {
       if (popupOpenLocal()) closePopup();
       else openPopup();
@@ -184,6 +190,7 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
     ? {
         ...ctx,
         theme,
+        colors: ownColors ?? ctx.colors,
         level: isInline() ? level + 1 : 1,
         keyPath: [subKey, ...ctx.keyPath],
         inPopup: !isInline(),

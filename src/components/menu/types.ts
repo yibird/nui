@@ -245,6 +245,26 @@ export interface OverrideContextProps {
   popupMode?: "dropdown";
 }
 
+export interface MenuColors {
+  bg: string;
+  subBg: string;
+  popupBg: string;
+  text: string;
+  textActive: string;
+  textSelected: string;
+  selectedBg: string;
+  selectedHoverBg: string;
+  hoverBg: string;
+  groupText: string;
+  divider: string;
+  disabledText: string;
+  dangerText: string;
+  dangerHoverText: string;
+  dangerHoverBg: string;
+  dangerSelectedBg: string;
+  dangerSelectedText: string;
+}
+
 export interface MenuContextProps {
   prefixCls: () => string;
   mode: () => MenuMode;
@@ -252,7 +272,10 @@ export interface MenuContextProps {
   inlineCollapsed: () => boolean;
   inlineIndent: () => number;
   selectedKeys: () => string[];
+  selectedKeySet?: () => Set<string>;
   openKeys: () => string[];
+  openKeySet?: () => Set<string>;
+  colors?: () => MenuColors;
   selectable: () => boolean;
   multiple: () => boolean;
   triggerSubMenuAction: () => "hover" | "click";

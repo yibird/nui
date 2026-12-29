@@ -25,6 +25,7 @@ export interface CheckboxOptionType {
 
 export interface CheckboxGroupContextValue {
   value: () => unknown[];
+  valueSet?: () => Set<unknown>;
   disabled: () => boolean | undefined;
   name: () => string | undefined;
   toggleOption: (option: { value: unknown; disabled?: boolean }) => void;

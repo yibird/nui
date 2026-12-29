@@ -12,7 +12,7 @@ export function MenuDivider(props: MenuDividerProps): JSX.Element {
   const ctx = MenuContext();
   const { token } = useToken();
   const isDropdown = Boolean(ctx?.isDropdown);
-  const colors = () => resolveMenuColors(ctx?.theme() ?? "light", token(), isDropdown);
+  const colors = () => (ctx?.colors ? ctx.colors() : resolveMenuColors(ctx?.theme() ?? "light", token(), isDropdown));
 
   return (
     <View
@@ -35,7 +35,7 @@ export function MenuItemGroup(props: MenuItemGroupProps): JSX.Element {
   const ctx = MenuContext();
   const { token } = useToken();
   const isDropdown = Boolean(ctx?.isDropdown);
-  const colors = () => resolveMenuColors(ctx?.theme() ?? "light", token(), isDropdown);
+  const colors = () => (ctx?.colors ? ctx.colors() : resolveMenuColors(ctx?.theme() ?? "light", token(), isDropdown));
   const collapsedTop = () => Boolean(ctx && ctx.inlineCollapsed() && ctx.level === 1 && !ctx.inPopup);
   const childCtx: MenuContextProps | undefined = ctx ? { ...ctx, inGroup: true } : undefined;
 
@@ -76,13 +76,14 @@ export function MenuItem(props: MenuItemProps): JSX.Element {
   const mode = () => ctx?.mode() ?? "vertical";
   const theme = () => ctx?.theme() ?? "light";
   const isDropdown = Boolean(ctx?.isDropdown);
-  const colors = () => resolveMenuColors(theme(), token(), isDropdown);
+  const colors = () => (ctx?.colors ? ctx.colors() : resolveMenuColors(theme(), token(), isDropdown));
   const level = ctx?.level ?? 1;
   const inPopup = ctx?.inPopup ?? false;
   const inGroup = ctx?.inGroup ?? false;
   const isHorizontalTop = () => mode() === "horizontal" && !inPopup;
   const isCollapsedTop = () => Boolean(ctx?.inlineCollapsed() && level === 1 && !inPopup);
-  const isSelected = () => Boolean(ctx?.selectedKeys().includes(itemKey));
+  const isSelected = () =>
+    ctx?.selectedKeySet ? ctx.selectedKeySet().has(itemKey) : Boolean(ctx?.selectedKeys().includes(itemKey));
 
   const keyPath = () => [itemKey, ...(ctx?.keyPath ?? [])];
 

@@ -1,6 +1,6 @@
 import { Animated, cleanup, computed, createAnimatedValue, effect, Scroll, signal, View } from "nsh";
 import type { JSX, ViewRef, ViewStyle } from "nsh";
-import { computeVirtualMasonryLayout } from "../_components";
+import { computeMasonryPlacements, cullVirtualMasonryItems } from "../_components";
 import { useBreakpoint, useThrottle } from "../_hooks";
 import { EASE_OUT } from "../_constant/motion";
 import { isArray, isFiniteNumber, isNumber } from "../_utils/is";
@@ -148,24 +148,42 @@ export function Masonry<T = unknown>(props: MasonryProps<T>): JSX.Element {
     return { placements, totalHeight, sortInfo };
   });
 
-  const virtualLayout = computed(() => {
+  const virtualPlacements = computed(() => {
     if (!useVirtual()) {
-      return { placements: [], visible: [], totalHeight: 0, sortInfo: [] as Array<{ key: MasonryKey; column: number }> };
+      return { placements: [], totalHeight: 0, sortInfo: [] as Array<{ key: MasonryKey; column: number }> };
     }
     const list = props.items ?? [];
     const hMap = measuredHeights();
     const estH = props.estimatedItemHeight ?? 120;
-    return computeVirtualMasonryLayout<MasonryItemType<T>>(list, {
+    return computeMasonryPlacements<MasonryItemType<T>>(list, {
       columns: columnCount(),
       containerWidth: containerWidth(),
       columnGap: gaps()[0],
       rowGap: gaps()[1],
-      scrollTop: scrollTop(),
-      viewportHeight: props.height as number,
-      overscanPx: props.overscan,
       getItemHeight: (item) => item.height ?? hMap[String(item.key)] ?? estH,
     });
   });
+
+  const virtualVisible = computed(
+    () => {
+      if (!useVirtual()) return [];
+      return cullVirtualMasonryItems(
+        virtualPlacements().placements,
+        scrollTop(),
+        props.height as number,
+        props.overscan,
+      );
+    },
+    {
+      equals: (a, b) => {
+        if (a.length !== b.length) return false;
+        for (let i = 0; i < a.length; i += 1) {
+          if (a[i] !== b[i]) return false;
+        }
+        return true;
+      },
+    },
+  );
 
   // Trigger smooth cross-column glide / vertical shift whenever flat placements change after initial measure.
   effect(() => {
@@ -200,7 +218,7 @@ export function Masonry<T = unknown>(props: MasonryProps<T>): JSX.Element {
   effect(() => {
     const cb = props.onLayoutChange;
     if (!cb) return;
-    const info = useVirtual() ? virtualLayout().sortInfo : flatLayout().sortInfo;
+    const info = useVirtual() ? virtualPlacements().sortInfo : flatLayout().sortInfo;
     const sig = info.map((s) => `${s.key}:${s.column}`).join(",");
     if (sig !== lastSortSignature) {
       lastSortSignature = sig;
@@ -251,8 +269,8 @@ export function Masonry<T = unknown>(props: MasonryProps<T>): JSX.Element {
           props.style,
         )}
       >
-        <View style={{ position: "relative", width: "100%", height: virtualLayout().totalHeight }}>
-          <Each of={virtualLayout().visible} key={(p) => p.item.key}>
+        <View style={{ position: "relative", width: "100%", height: virtualPlacements().totalHeight }}>
+          <Each of={virtualVisible()} key={(p) => p.item.key}>
             {(placed) => (
               <View
                 class={cx(sem().classes.item, placed().item.class)}
