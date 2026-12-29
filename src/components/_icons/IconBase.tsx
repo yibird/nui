@@ -1,5 +1,7 @@
 import { computed, context, Image, signal, View } from "nsh";
-import type { JSX, StyleProp, ViewStyle } from "nsh";
+import type { JSX, StyleProp, TextStyle, ViewStyle } from "nsh";
+import { isFunc } from "../_utils/is";
+import { renderNode } from "../_utils/render";
 import { mergeStyles } from "../_utils/style";
 import { encodeSvgUri } from "../_utils/svg";
 import { useToken } from "../../theme";
@@ -24,15 +26,50 @@ export function registerIconColorSetter(node: unknown, setter: (get: () => strin
  * Explicit `color` props always take precedence.
  */
 export function bindIconColor(node: unknown, get: () => string | undefined): void {
-  if (!node || typeof node !== "object") return;
-  const setter = iconColorSetters.get(node);
+  let resolved: unknown = node;
+  for (let i = 0; i < 8 && isFunc(resolved); i++) {
+    resolved = (resolved as () => unknown)();
+  }
+  if (!resolved || typeof resolved !== "object") return;
+  const setter = iconColorSetters.get(resolved);
   if (setter) {
     setter(get);
     return;
   }
-  if (Array.isArray(node)) {
-    for (const child of node) bindIconColor(child, get);
+  if (Array.isArray(resolved)) {
+    for (const child of resolved) bindIconColor(child, get);
   }
+}
+
+/**
+ * Renders any node inside an `IconColorContext.Provider` while also re-binding
+ * eagerly constructed icon elements (and unwrapping HMR component thunks).
+ */
+export function renderTintedNode(
+  node: JSX.Element | undefined,
+  getColor: () => string | undefined,
+  textStyle?: StyleProp<TextStyle>,
+  textClass?: string,
+): JSX.Element {
+  if (node === null || node === undefined || node === false || node === true) {
+    return null;
+  }
+  const renderInner = () => {
+    let resolved: unknown = node;
+    for (let i = 0; i < 8 && isFunc(resolved); i++) {
+      resolved = (resolved as () => unknown)();
+    }
+    if (resolved === null || resolved === undefined || resolved === false || resolved === true) {
+      return null;
+    }
+    bindIconColor(resolved, getColor);
+    return renderNode(resolved as JSX.Element, textStyle, textClass);
+  };
+  return (
+    <IconColorContext.Provider value={getColor}>
+      {isFunc(node) ? renderInner : renderInner()}
+    </IconColorContext.Provider>
+  );
 }
 
 export interface InternalIconProps {
@@ -79,6 +116,7 @@ export function SvgIcon(props: SvgIconProps): JSX.Element {
   );
   const clickable = () => Boolean(props.onClick || props.onPress);
 
+  const spinning = () => Boolean(props.spin && token().motion !== false);
   const img = (
     <Image
       src={src()}
@@ -86,10 +124,10 @@ export function SvgIcon(props: SvgIconProps): JSX.Element {
         width: size(),
         height: size(),
         objectFit: "contain",
-        animationName: props.spin ? "spin" : undefined,
-        animationDuration: props.spin ? 1000 : undefined,
-        animationTimingFunction: props.spin ? "linear" : undefined,
-        animationIterationCount: props.spin ? "infinite" : undefined,
+        animationName: spinning() ? "spin" : undefined,
+        animationDuration: spinning() ? 1000 : undefined,
+        animationTimingFunction: spinning() ? "linear" : undefined,
+        animationIterationCount: spinning() ? "infinite" : undefined,
         transform: props.rotate ? [{ rotate: `${props.rotate}deg` }] : undefined,
       }}
     />
@@ -98,6 +136,18 @@ export function SvgIcon(props: SvgIconProps): JSX.Element {
   const el = (
     <View
       class={props.class}
+      role={clickable() ? "button" : undefined}
+      focusable={clickable() ? true : undefined}
+      focusVisibleStyle={
+        clickable()
+          ? {
+              outlineWidth: 2,
+              outlineOffset: 1,
+              outlineColor: token().colorPrimaryBorder,
+              outlineStyle: "solid",
+            }
+          : undefined
+      }
       accessibilityLabel={props.accessibilityLabel}
       onPress={clickable() ? () => { props.onClick?.(); props.onPress?.(); } : undefined}
       style={mergeStyles(

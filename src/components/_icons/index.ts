@@ -2,6 +2,7 @@ export {
   SvgIcon,
   IconColorContext,
   bindIconColor,
+  renderTintedNode,
   registerIconColorSetter,
   encodeSvgUri,
   strokeSvg,

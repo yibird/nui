@@ -2,13 +2,12 @@ import { cleanup, computed, context, Scroll, signal, View } from "nsh";
 import type { InputStyle, JSX, ViewRef, ViewStyle } from "nsh";
 import { Input as BaseInput } from "nsh/base";
 import { useMergedState } from "../_hooks";
-import { PopupOverlay } from "../_internal";
-import { renderNode } from "../_utils/render";
-import { resolveSemantic } from "../_utils/semantic";
+import { getFieldBoxStyle, PopupOverlay } from "../_internal";
 import { cx, mergeStyles } from "../_utils/style";
+import { resolveSemantic } from "../_utils/semantic";
 import { normalizeSize, useConfig, type VariantType } from "../config-provider";
 import { useFormItemInputContext } from "../form/context";
-import { CloseCircleFilled } from "../_icons";
+import { CloseCircleFilled, renderTintedNode } from "../_icons";
 import { useToken } from "../../theme";
 import type { AutoCompleteOptionItem, AutoCompleteProps, AutoCompleteOptionProps } from "./types";
 
@@ -41,9 +40,19 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
   const triggerWidth = signal(180);
   const focused = signal(false);
   const hovered = signal(false);
+  const clearHovered = signal(false);
   const activeIdx = signal(-1);
   const backfillPreview = signal<string | null>(null);
   const childOptions = signal<AutoCompleteOptionItem[]>([]);
+  let blurTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const cancelBlurTimer = () => {
+    if (blurTimer !== undefined) {
+      clearTimeout(blurTimer);
+      blurTimer = undefined;
+    }
+  };
+  cleanup(cancelBlurTimer);
 
   const isFormBound = () => formCtx.isFormItemInput() && Boolean(formCtx.name?.());
   const [val, setVal] = useMergedState<string>("", {
@@ -119,6 +128,7 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
 
   const selectOption = (opt: AutoCompleteOptionItem) => {
     if (isDisabled() || opt.disabled) return;
+    cancelBlurTimer();
     backfillPreview.set(null);
     setVal(opt.value);
     props.onChange?.(opt.value);
@@ -128,6 +138,12 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
   };
 
   const handleKeyPress = (e: { key: string }) => {
+    if (e.key === "Escape") {
+      backfillPreview.set(null);
+      activeIdx.set(-1);
+      setOpen(false);
+      return;
+    }
     const list = filteredOptions();
     if (!list.length) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -147,41 +163,16 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
     }
   };
 
-  const boxStyle = (): ViewStyle => {
-    const t = token();
-    const m = metrics();
-    const v = effectiveVariant();
-    const st = effectiveStatus();
-    const disabled = isDisabled();
-    const statusBorder = st === "error" ? t.colorError : st === "warning" ? t.colorWarning : undefined;
-    const statusOutline = st === "error" ? t.colorErrorOutline : st === "warning" ? t.colorWarningOutline : t.controlOutline;
-
-    if (v === "borderless") return { backgroundColor: "transparent", borderWidth: 0, borderRadius: 0 };
-    if (v === "underlined") {
-      return {
-        backgroundColor: disabled ? t.colorBgContainerDisabled : t.colorBgContainer,
-        borderWidth: 0,
-        borderBottomWidth: t.lineWidth,
-        borderBottomColor: disabled ? t.colorBorderDisabled : focused() ? (statusBorder ?? t.colorPrimary) : hovered() ? (statusBorder ?? t.colorPrimaryHover) : (statusBorder ?? t.colorBorder),
-        borderRadius: 0,
-      };
-    }
-    if (v === "filled") {
-      return {
-        backgroundColor: disabled ? t.colorBgContainerDisabled : focused() ? t.colorBgContainer : hovered() ? t.colorFillSecondary : (st === "error" ? t.colorErrorBg : st === "warning" ? t.colorWarningBg : t.colorFillTertiary),
-        borderWidth: t.lineWidth,
-        borderColor: focused() ? (statusBorder ?? t.colorPrimary) : "transparent",
-        borderRadius: m.radius,
-      };
-    }
-    return {
-      backgroundColor: disabled ? t.colorBgContainerDisabled : t.colorBgContainer,
-      borderWidth: t.lineWidth,
-      borderColor: disabled ? t.colorBorderDisabled : focused() ? (statusBorder ?? t.colorPrimary) : hovered() ? (statusBorder ?? t.colorPrimaryHover) : (statusBorder ?? t.colorBorder),
-      borderRadius: m.radius,
-      boxShadow: focused() && !disabled && t.focusOutline ? `0 0 0 ${t.controlOutlineWidth}px ${statusOutline}` : undefined,
-    };
-  };
+  const boxStyle = (): ViewStyle =>
+    getFieldBoxStyle(
+      effectiveVariant(),
+      effectiveStatus(),
+      focused(),
+      hovered(),
+      isDisabled(),
+      metrics().radius,
+      token(),
+    );
 
   const popupWidth = (): number | undefined => {
     if (typeof props.popupMatchSelectWidth === "number") return props.popupMatchSelectWidth;
@@ -221,7 +212,7 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
             height: metrics().height,
             paddingHorizontal: metrics().paddingH,
             gap: 4,
-            transitionProperty: "all",
+            transitionProperty: "colors",
             transitionDuration: 200,
           },
           boxStyle(),
@@ -248,15 +239,20 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
           onKeyPress={handleKeyPress}
           onFocus={() => {
             if (isDisabled() || isReadonly()) return;
+            cancelBlurTimer();
             focused.set(true);
             setOpen(true);
             props.onFocus?.();
           }}
           onBlur={() => {
             focused.set(false);
-            setOpen(false);
             props.onBlur?.();
             formCtx.onFieldBlur?.();
+            cancelBlurTimer();
+            blurTimer = setTimeout(() => {
+              blurTimer = undefined;
+              setOpen(false);
+            }, 140);
           }}
           style={mergeStyles<InputStyle>(
             {
@@ -281,7 +277,10 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
             class={sem().classes.clear}
             role="button"
             accessibilityLabel="Clear"
+            onMouseEnter={() => clearHovered.set(true)}
+            onMouseLeave={() => clearHovered.set(false)}
             onPress={() => {
+              cancelBlurTimer();
               backfillPreview.set(null);
               activeIdx.set(-1);
               setVal("");
@@ -289,12 +288,22 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
               props.onSearch?.("");
               props.onClear?.();
               formCtx.onFieldChange?.("");
+              setOpen(false);
             }}
             style={mergeStyles({ flexShrink: 0, cursor: "pointer", alignItems: "center", justifyContent: "center" }, sem().styles.clear)}
           >
             {typeof props.allowClear === "object" && props.allowClear?.clearIcon !== undefined
-              ? renderNode(props.allowClear.clearIcon, { fontSize: 12, color: token().colorTextQuaternary })
-              : <CloseCircleFilled size={12} color={token().colorTextQuaternary} />}
+              ? renderTintedNode(
+                  props.allowClear.clearIcon,
+                  () => (clearHovered() ? token().colorTextTertiary : token().colorTextQuaternary),
+                  { fontSize: 12, color: clearHovered() ? token().colorTextTertiary : token().colorTextQuaternary },
+                )
+              : (
+                <CloseCircleFilled
+                  size={12}
+                  color={clearHovered() ? token().colorTextTertiary : token().colorTextQuaternary}
+                />
+              )}
           </View>
         </If>
       </View>
@@ -321,7 +330,7 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
             when={filteredOptions().length > 0}
             else={
               <View style={{ paddingVertical: 16, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" }}>
-                {renderNode(props.notFoundContent, { fontSize: token().fontSize, color: token().colorTextDescription })}
+                {renderTintedNode(props.notFoundContent, () => token().colorTextDescription, { fontSize: token().fontSize, color: token().colorTextDescription })}
               </View>
             }
           >
@@ -352,11 +361,15 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
                         transitionDuration: 200,
                       }}
                     >
-                      {renderNode(opt().label ?? opt().value, {
-                        fontSize: token().fontSize,
-                        fontWeight: isSelected() ? "600" : "400",
-                        color: opt().disabled ? token().colorTextDisabled : token().colorText,
-                      })}
+                      {renderTintedNode(
+                        opt().label ?? opt().value,
+                        () => (opt().disabled ? token().colorTextDisabled : token().colorText),
+                        {
+                          fontSize: token().fontSize,
+                          fontWeight: isSelected() ? "600" : "400",
+                          color: opt().disabled ? token().colorTextDisabled : token().colorText,
+                        },
+                      )}
                     </View>
                   );
                 }}
