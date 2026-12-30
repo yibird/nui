@@ -1,0 +1,67 @@
+name: Deploy Docs to GitHub Pages
+
+on:
+  push:
+    branches: ["master"]
+    paths:
+      - "src/**"
+      - "site/**"
+      - "assets/**"
+      - "nsh.json"
+      - "package.json"
+      - ".github/workflows/deploy-docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install NSH
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Build & Package site for web
+        run: |
+          nsh -V
+          nsh package --target web site -o .nsh/pages-raw
+          OUT_DIR=$(dirname "$(find .nsh/pages-raw -maxdepth 2 -name index.html | head -n 1)")
+          if [ -z "$OUT_DIR" ] || [ ! -f "$OUT_DIR/index.html" ]; then
+            echo "Failed to locate packaged index.html" >&2
+            exit 1
+          fi
+          mkdir -p .nsh/pages-dist
+          cp -r "$OUT_DIR"/. .nsh/pages-dist/
+          touch .nsh/pages-dist/.nojekyll
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .nsh/pages-dist
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
