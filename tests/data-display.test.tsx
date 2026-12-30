@@ -91,11 +91,13 @@ test("Wave 5B: Descriptions, Empty, Image lightbox, Listy, Segmented", async () 
   expect(app.texts()).toContain("Items Footer");
   expect(app.texts()).toContain("ListItem 1");
   expect(app.texts()).toContain("ListItem 2");
-  expect(app.texts()).toContain("1 / 2");
-  await app.press("id:listy-section >> role:button >> nth=1");
+  expect(app.texts()).toContain("1");
+  expect(app.texts()).toContain("2");
+  await app.press("id:listy-section >> text:2");
   expect(app.texts()).toContain("ListItem 3");
   expect(app.texts()).toContain("ListItem 4");
-  expect(app.texts()).toContain("2 / 2");
+  await app.press("id:listy-section >> text:1");
+  expect(app.texts()).toContain("ListItem 1");
 
   // Segmented switch
   expect(app.texts()).toContain("Seg:Daily");
