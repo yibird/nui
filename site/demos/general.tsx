@@ -108,6 +108,7 @@ export const GENERAL_DOCS: ComponentDocSpec[] = [
           const { token } = useToken();
           const selectedColor = signal<ButtonColorType>("primary");
           const colorOptions: Array<{ label: string; value: ButtonColorType }> = [
+            { label: "default", value: "default" },
             { label: "primary", value: "primary" },
             { label: "danger", value: "danger" },
             { label: "purple", value: "purple" },
@@ -535,36 +536,63 @@ const disabled = signal(false);
               />
               <View
                 style={{
-                  height: 112,
+                  minHeight: 168,
                   paddingHorizontal: 20,
+                  paddingVertical: 16,
                   borderRadius: token().borderRadiusLG,
                   backgroundColor: token().colorFillQuaternary,
                   flexDirection: "row",
                   alignItems: "center",
                   justifyContent: "flex-start",
+                  gap: 40,
+                  flexWrap: "wrap",
                 }}
               >
+                <View
+                  style={{
+                    width: 224,
+                    height: 48,
+                    justifyContent: "center",
+                    alignItems: "flex-start",
+                  }}
+                >
+                  <FloatButton.Group
+                    trigger={trigger()}
+                    open={open()}
+                    onOpenChange={(next) => open.set(next)}
+                    type="primary"
+                    placement="right"
+                    style={{ position: "relative", right: 0, bottom: 0 }}
+                    icon={<Icon name="customer-service" size={18} color="#fff" />}
+                  >
+                    <FloatButton
+                      icon={<Icon name="comment" size={18} color={token().colorText} />}
+                      onClick={() => message.info(t("发起评论", "Open comments"))}
+                    />
+                    <FloatButton
+                      icon={<Icon name="star" size={18} color={token().colorText} />}
+                      onClick={() => message.success(t("已收藏", "Starred"))}
+                    />
+                    <FloatButton
+                      icon={<Icon name="share-alt" size={18} color={token().colorText} />}
+                      onClick={() => message.info(t("链接已复制", "Share link copied"))}
+                    />
+                  </FloatButton.Group>
+                </View>
+
                 <FloatButton.Group
-                  trigger={trigger()}
-                  open={open()}
-                  onOpenChange={(next) => open.set(next)}
-                  type="primary"
-                  placement="right"
+                  shape="square"
                   style={{ position: "relative", right: 0, bottom: 0 }}
-                  icon={<Icon name="customer-service" size={18} color="#fff" />}
                 >
                   <FloatButton
-                    icon={<Icon name="comment" size={18} color={token().colorText} />}
-                    onClick={() => message.info(t("发起评论", "Open comments"))}
+                    icon={<Icon name="file-text" size={18} color={token().colorText} />}
+                    onClick={() => message.info(t("文档", "Docs"))}
                   />
                   <FloatButton
-                    icon={<Icon name="star" size={18} color={token().colorText} />}
-                    onClick={() => message.success(t("已收藏", "Starred"))}
+                    icon={<Icon name="setting" size={18} color={token().colorText} />}
+                    onClick={() => message.info(t("设置", "Settings"))}
                   />
-                  <FloatButton
-                    icon={<Icon name="share-alt" size={18} color={token().colorText} />}
-                    onClick={() => message.info(t("链接已复制", "Share link copied"))}
-                  />
+                  <FloatButton.BackTop visibilityHeight={0} />
                 </FloatButton.Group>
               </View>
             </View>

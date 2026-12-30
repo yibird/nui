@@ -2,7 +2,15 @@
   "name": "nui",
   "id": "dev.nsh.nui",
   "version": "0.0.1",
+  "nsh": ">=0.9.0",
   "entry": "index.ts",
+  "exports": {
+    "nui": "src/index.ts",
+    "nui/theme": "src/theme/index.ts",
+    "nui/locale": "src/locale/index.ts",
+    "nui/locale/zh_CN": "src/locale/zh_CN.ts",
+    "nui/locale/en_US": "src/locale/en_US.ts"
+  },
   "resolve": {
     "alias": {
       "nui": "./src/index.ts"

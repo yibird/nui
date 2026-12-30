@@ -53,6 +53,11 @@ export interface TokenRowSpec {
   defaultValue: string;
 }
 
+export interface ExtraApiSectionSpec {
+  title: { zh: string; en: string };
+  rows: ApiRowSpec[];
+}
+
 export interface ComponentDocSpec {
   /** URL / route slug (matches antdv-next directory name, e.g. "button", "date-picker", "icon") */
   name: string;
@@ -69,6 +74,7 @@ export interface ComponentDocSpec {
   api: ApiRowSpec[];
   events?: ApiRowSpec[];
   methods?: ApiRowSpec[];
+  extraApiSections?: ExtraApiSectionSpec[];
   semantic?: SemanticRowSpec[];
   tokens?: TokenRowSpec[];
 }

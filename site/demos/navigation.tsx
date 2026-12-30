@@ -347,6 +347,7 @@ import { Affix, Button } from "nui";
             <View style={{ flexDirection: "row", gap: 20, flexWrap: "wrap", alignItems: "flex-start" }}>
               <Anchor
                 affix={false}
+                showInkInFixed
                 getCurrentAnchor={() => active()}
                 onChange={(href) => active.set(href)}
                 onClick={(e, link) => {
@@ -439,6 +440,7 @@ import { Affix, Button } from "nui";
         },
         code: `<Anchor
   affix={false}
+  showInkInFixed
   getCurrentAnchor={() => forced()}
   items={items}
 />`,
@@ -458,6 +460,7 @@ import { Affix, Button } from "nui";
               />
               <Anchor
                 affix={false}
+                showInkInFixed
                 getCurrentAnchor={() => forced()}
                 onClick={(e, link) => {
                   e.preventDefault();
@@ -680,8 +683,8 @@ import { Affix, Button } from "nui";
             params={{ org: "nui", id: "42" }}
             items={[
               { title: "Workspace", path: "/:org" },
-              { title: "Releases", path: "/:org/releases" },
-              { title: "v1.0.0 (#42)", path: "/:org/releases/:id" },
+              { title: "Releases", path: "/releases" },
+              { title: "v1.0.0 (#:id)", path: "/:id" },
             ]}
             onClickItem={(item) => message.info(String(item.path ?? item.title ?? ""))}
           />

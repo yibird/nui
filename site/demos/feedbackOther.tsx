@@ -2421,7 +2421,6 @@ modal.error({ title: "Error", content: "Sync failed." });`,
               >
                 <App
                   style={{
-                    flex: undefined,
                     padding: 16,
                     borderRadius: 8,
                     gap: 10,

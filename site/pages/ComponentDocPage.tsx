@@ -274,6 +274,17 @@ export function ComponentDocPage(props: ComponentDocPageProps) {
             />
           </If>
 
+          <If when={props.doc.extraApiSections && props.doc.extraApiSections.length > 0}>
+            <Each of={props.doc.extraApiSections ?? []} key="index">
+              {(sec) => (
+                <ApiPropsTable
+                  title={t(sec().title.zh, sec().title.en)}
+                  rows={sec().rows}
+                />
+              )}
+            </Each>
+          </If>
+
           <If when={props.doc.semantic && props.doc.semantic.length > 0}>
             <View onLayout={(e) => { sectionOffsets["#semantic-dom"] = e.bounds.origin.y; }}>
               <SemanticTable rows={props.doc.semantic ?? []} />

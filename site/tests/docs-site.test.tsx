@@ -9,6 +9,8 @@ test("docs registry has exact 71/71 unique component specs", () => {
   const tableDoc = ALL_COMPONENT_DOCS.find((d) => d.name === "table")!;
   expect(tableDoc.demos.length).toBe(46);
   expect(tableDoc.semantic?.length).toBe(13);
+  const totalDemos = ALL_COMPONENT_DOCS.reduce((sum, d) => sum + d.demos.length, 0);
+  expect(totalDemos).toBe(867);
 });
 
 test("highlightCode tokenizes TSX, JSON, and SH losslessly", () => {
@@ -84,7 +86,11 @@ test("nui docs site: home, theme presets, guides, overview, all 7 categories, co
   const collapseBox = app.layout("label:收起菜单")!;
   expect(Math.abs(collapseBox.y + collapseBox.height / 2 - 30)).toBeLessThanOrEqual(3);
   await app.press("label:快速上手");
-  expect(app.texts().join(" ")).toContain("配置路径别名");
+  const gettingStartedTexts = app.texts().join(" ");
+  expect(gettingStartedTexts).toContain("安装 nui");
+  expect(gettingStartedTexts).toContain("nsh add github:yibird/nui");
+  expect(gettingStartedTexts).toContain("nui/theme");
+  expect(gettingStartedTexts).toContain("Capabilities");
   await app.press("label:定制主题");
   expect(app.texts().join(" ")).toContain("当前激活的核心 Token");
   await app.press("label:国际化");
@@ -119,13 +125,15 @@ test("nui docs site: home, theme presets, guides, overview, all 7 categories, co
     expect(app.texts().join(" ")).toContain("收起代码");
   }
 
-  await app.press("label:Splitter 分隔面板 >> nth=0");
+  await app.press("label:Splitter 分割面板 >> nth=0");
   expect(app.texts().join(" ")).toContain("import { Splitter } from \"nui\";");
 
   await app.press("label:Pagination 分页 >> nth=0");
   expect(app.texts().join(" ")).toContain("import { Pagination } from \"nui\";");
+  await app.wait(450);
 
   await app.press("label:Table 表格 >> nth=0");
+  await app.waitFor("text:import { Table } from \"nui\";");
   const tablePageTexts = app.texts().join(" ");
   expect(tablePageTexts).toContain("import { Table } from \"nui\";");
   expect(tablePageTexts).toContain("多列排序");

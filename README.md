@@ -33,10 +33,53 @@ nui/
 ├── tests/           # Library automated tests & fixtures
 ├── site/            # Independent web documentation project (NSH app)
 ├── index.ts         # Root library entry for nsh check / test
-├── nsh.json         # Root NSH config for library verification
+├── nsh.json         # Root NSH & TSX nshm manifest (exports & library verification)
 ├── README.md        # English README (default)
 └── README.zh-CN.md  # Chinese README
 ```
+
+## Installation
+
+`nui` is distributed as a pure-TSX **NSH module (`nshm`)** — no Node.js or `npm` required.
+
+- **Requirement**: Native Shell (`nsh`) **`>= 0.9.0`**
+
+```sh
+# Install latest release tag from GitHub
+nsh add github:yibird/nui
+
+# Install a specific version tag
+nsh add github:yibird/nui@0.0.1
+
+# Or link a local checkout during development
+nsh add --path ../nui
+```
+
+### Package Exports
+
+| Specifier | Description |
+| --- | --- |
+| `nui` | All 71 components, hooks, theme helpers, locales, and TypeScript types |
+| `nui/theme` | `seedToken`, `getDesignToken`, `useToken`, `defaultAlgorithm`, `darkAlgorithm`, `compactAlgorithm`, palette utilities |
+| `nui/locale` | All built-in locales (`zhCN`, `enUS`) |
+| `nui/locale/zh_CN` | Simplified Chinese locale pack |
+| `nui/locale/en_US` | English (US) locale pack |
+
+### Optional Capabilities
+
+Some components rely on NSH host capabilities. Enable them in your consuming app's `nsh.json` when used:
+
+```json
+{
+  "capabilities": {
+    "clipboard": true,
+    "picker": true
+  }
+}
+```
+
+- `"clipboard": true`: required for `Typography` `copyable` actions.
+- `"picker": true`: required for `Upload` native file picking.
 
 ## Quick Start
 

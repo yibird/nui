@@ -5,7 +5,7 @@
 <h1 align="center">nui</h1>
 
 <p align="center">
-  面向 Native Shell (NSH) 的企业级 Ant Design（<code>antdv-next</code> v1.8.7）风格 UI 组件库。
+  面向 Native Shell (NSH) 的企业级 Ant Design（<code>antdv-next</code> v1.9.0）风格 UI 组件库。
 </p>
 
 <p align="center">
@@ -14,11 +14,11 @@
 
 ---
 
-**nui** 是专为 **Native Shell（`nsh.dev`, v0.9.0 TSX）** 原生打造的企业级 UI 组件库，与 **`antdv-next` v1.8.7** 保持 **100% 组件级对齐**（全部 **70** 个组件 + `Icon` = **71** 个组件）。
+**nui** 是专为 **Native Shell（`nsh.dev`, v0.9.0 TSX）** 原生打造的企业级 UI 组件库，与 **`antdv-next` v1.9.0** 保持 **100% 组件级对齐**（全部 **70** 个组件 + `Icon` = **71** 个组件）。
 
 ## 核心特性
 
-- **100% 组件复刻**：完整覆盖 `antdv-next` v1.8.7 的通用、布局、导航、数据录入、数据展示、反馈、其他 7 大分类共 71 个组件。
+- **100% 组件复刻**：完整覆盖 `antdv-next` v1.9.0 的通用、布局、导航、数据录入、数据展示、反馈、其他 7 大分类共 71 个组件。
 - **零 DOM 与细粒度响应式**：直接运行于 NSH 的 QuickJS + Rust 渲染引擎（`View`、`Text`、`Scroll`、`List`、`Overlay`、`Canvas`、`Animated`、`Picker`、`Clipboard`、`signal`、`computed`、`effect`）。
 - **三层 Design Token 引擎**：内置精确的 `seedToken`、10 阶 HSV 调色板生成器，以及可组合的 `defaultAlgorithm`、`darkAlgorithm`、`compactAlgorithm` 算法。
 - **完整国际化支持**：内置与 `antdv-next` 完全一致的 `zhCN` 与 `enUS` 语言包。
@@ -33,10 +33,53 @@ nui/
 ├── tests/           # 组件库自动化测试与测试用例夹具
 ├── site/            # 独立的 Web 文档站项目（NSH 应用）
 ├── index.ts         # 根组件库入口（供 nsh check / test 使用）
-├── nsh.json         # 根 NSH 配置（组件库校验）
+├── nsh.json         # 根 NSH 与纯 TSX nshm 清单（exports 导出与组件库校验）
 ├── README.md        # 英文 README（默认展示）
 └── README.zh-CN.md  # 中文 README
 ```
+
+## 安装
+
+`nui` 以纯 TSX **NSH 模块（`nshm`）** 形式通过 GitHub 分发，无需 Node.js 或 `npm`。
+
+- **环境要求**：Native Shell（`nsh`）**`>= 0.9.0`**
+
+```sh
+# 从 GitHub 安装最新语义化版本 tag
+nsh add github:yibird/nui
+
+# 安装指定版本
+nsh add github:yibird/nui@0.0.1
+
+# 本地联调时直接链接本地目录
+nsh add --path ../nui
+```
+
+### 导出路径
+
+| 导入路径 | 说明 |
+| --- | --- |
+| `nui` | 全部 71 个组件、Hooks、主题工具、语言包与 TypeScript 类型 |
+| `nui/theme` | `seedToken`、`getDesignToken`、`useToken`、`defaultAlgorithm`、`darkAlgorithm`、`compactAlgorithm` 及调色板工具 |
+| `nui/locale` | 全部内置语言包（`zhCN`、`enUS`） |
+| `nui/locale/zh_CN` | 简体中文语言包 |
+| `nui/locale/en_US` | 英文（美国）语言包 |
+
+### 可选权限（Capabilities）
+
+部分组件依赖 NSH 宿主能力，如在业务应用中使用，请按需在应用自身的 `nsh.json` 中开启：
+
+```json
+{
+  "capabilities": {
+    "clipboard": true,
+    "picker": true
+  }
+}
+```
+
+- `"clipboard": true`：`Typography` 的 `copyable` 复制功能需要。
+- `"picker": true`：`Upload` 的原生文件选择功能需要。
 
 ## 快速上手
 

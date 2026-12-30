@@ -678,6 +678,47 @@ export const LAYOUT_DOCS: ComponentDocSpec[] = [
           );
         },
       },
+      {
+        id: "grid-order",
+        title: { zh: "栅格排序 Order", en: "Grid Order" },
+        description: {
+          zh: "通过 Col 的 order 属性改变列的视觉排列顺序。",
+          en: "Reorder columns visually using Col order.",
+        },
+        code: `import { Col, Row } from "nui";
+
+<Row gutter={8}>
+  <Col span={6} order={4}>1 col-order-4</Col>
+  <Col span={6} order={3}>2 col-order-3</Col>
+  <Col span={6} order={2}>3 col-order-2</Col>
+  <Col span={6} order={1}>4 col-order-1</Col>
+</Row>`,
+        render: () => {
+          const { token } = useToken();
+          const itemBox = (bg: string) => ({
+            paddingVertical: 10,
+            borderRadius: token().borderRadiusSM,
+            backgroundColor: bg,
+            alignItems: "center" as const,
+          });
+          return (
+            <Row gutter={8}>
+              <Col span={6} order={4}>
+                <View style={itemBox(token().colorPrimary)}><Text style={{ color: "#fff", fontSize: 12 }}>1 order-4</Text></View>
+              </Col>
+              <Col span={6} order={3}>
+                <View style={itemBox(token().colorPrimaryHover)}><Text style={{ color: "#fff", fontSize: 12 }}>2 order-3</Text></View>
+              </Col>
+              <Col span={6} order={2}>
+                <View style={itemBox(token().colorPrimary)}><Text style={{ color: "#fff", fontSize: 12 }}>3 order-2</Text></View>
+              </Col>
+              <Col span={6} order={1}>
+                <View style={itemBox(token().colorPrimaryHover)}><Text style={{ color: "#fff", fontSize: 12 }}>4 order-1</Text></View>
+              </Col>
+            </Row>
+          );
+        },
+      },
     ],
     api: [
       { name: "Row.gutter", description: { zh: "栅格间隔，支持 [水平, 垂直] 及响应式对象", en: "Horizontal/vertical gap or responsive map" }, type: "Gutter | [Gutter, Gutter]", defaultValue: "0" },

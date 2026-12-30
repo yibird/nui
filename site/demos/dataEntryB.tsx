@@ -1738,7 +1738,7 @@ const data: Record<string, MentionsOptionProps[]> = {
                           <Flex gap={8} align="center">
                             <View style={{ flex: 1 }}>
                               <Form.Item
-                                name={["members", field().name]}
+                                name={[field().name]}
                                 noStyle
                                 rules={[{ required: true, message: t("必填", "Required") }]}
                               >

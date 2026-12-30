@@ -888,81 +888,115 @@ const indeterminate = () => checkedList().length > 0 && checkedList().length < p
     demos: [
       {
         id: "switch-basic",
-        title: { zh: "基本与禁用", en: "Basic & disabled" },
+        title: { zh: "基本", en: "Basic" },
         description: {
-          zh: "最简单的开关切换与禁用状态控制。",
-          en: "Simple animated toggle switch with a disabled control.",
+          zh: "最简单的用法。",
+          en: "The most basic usage.",
         },
         code: `const enabled = signal(true);
-const disabled = signal(false);
 
 <Space align="center">
-  <Switch checked={enabled()} disabled={disabled()} onChange={(v) => enabled.set(Boolean(v))} />
-  <Button size="small" onPress={() => disabled.set(!disabled())}>Toggle Disabled</Button>
+  <Switch checked={enabled()} onChange={(v) => enabled.set(Boolean(v))} />
 </Space>`,
         render: () => {
           const { token } = useToken();
           const enabled = signal(true);
-          const disabled = signal(false);
           return (
             <Flex gap={12} align="center" wrap="wrap">
               <Switch
                 checked={enabled()}
-                disabled={disabled()}
                 onChange={(v) => enabled.set(Boolean(v))}
               />
               <Text style={{ fontSize: 13, color: token().colorTextSecondary }}>
                 {enabled() ? t("已开启", "ON") : t("已关闭", "OFF")}
               </Text>
-              <Button size="small" onPress={() => disabled.set(!disabled())}>
-                {disabled() ? t("解除禁用", "Enable") : t("禁用开关", "Disable")}
-              </Button>
             </Flex>
           );
         },
       },
       {
-        id: "switch-text-icon",
-        title: { zh: "文字、图标与小尺寸", en: "Text, icons & small size" },
+        id: "switch-disabled",
+        title: { zh: "不可用", en: "Disabled" },
         description: {
-          zh: "带有文字或图标说明的开关，并对比默认与小尺寸。",
-          en: "Display inner labels or icons and compare default and small sizes.",
+          zh: "Switch 失效状态。",
+          en: "Disabled state of Switch.",
         },
-        code: `<Space align="center">
-  <Switch checkedChildren="ON" unCheckedChildren="OFF" defaultChecked />
+        code: `const disabled = signal(true);
+
+<Space vertical>
+  <Switch disabled={disabled()} defaultChecked />
+  <Button type="primary" onPress={() => disabled.set(!disabled())}>
+    Toggle disabled
+  </Button>
+</Space>`,
+        render: () => {
+          const disabled = signal(true);
+          return (
+            <View style={{ gap: 12, alignItems: "flex-start" }}>
+              <Switch disabled={disabled()} defaultChecked />
+              <Button type="primary" onPress={() => disabled.set(!disabled())}>
+                {t("切换禁用状态", "Toggle disabled")}
+              </Button>
+            </View>
+          );
+        },
+      },
+      {
+        id: "switch-text-icon",
+        title: { zh: "文字和图标", en: "Text & icon" },
+        description: {
+          zh: "带有文字和图标。",
+          en: "With text and icon.",
+        },
+        code: `<Space vertical>
+  <Switch checkedChildren="开启" unCheckedChildren="关闭" defaultChecked />
+  <Switch checkedChildren="1" unCheckedChildren="0" />
   <Switch
-    checkedChildren={<Icon name="check" size={11} color="#fff" />}
-    unCheckedChildren={<Icon name="close" size={11} color="#fff" />}
+    checkedChildren={<Icon name="check" size={12} />}
+    unCheckedChildren={<Icon name="close" size={12} />}
     defaultChecked
   />
-  <Switch size="small" defaultChecked />
 </Space>`,
         render: () => (
-          <Flex gap={14} align="center" wrap="wrap">
-            <Switch checkedChildren={t("开", "ON")} unCheckedChildren={t("关", "OFF")} defaultChecked />
+          <View style={{ gap: 10, alignItems: "flex-start" }}>
+            <Switch checkedChildren={t("开启", "ON")} unCheckedChildren={t("关闭", "OFF")} defaultChecked />
+            <Switch checkedChildren="1" unCheckedChildren="0" />
             <Switch
-              checkedChildren={<Icon name="check" size={11} color="#ffffff" />}
-              unCheckedChildren={<Icon name="close" size={11} color="#ffffff" />}
+              checkedChildren={<Icon name="check" size={12} />}
+              unCheckedChildren={<Icon name="close" size={12} />}
               defaultChecked
             />
-            <Switch size="small" defaultChecked />
-            <Switch size="small" />
-          </Flex>
+          </View>
         ),
       },
       {
-        id: "switch-loading-values",
-        title: { zh: "加载中与自定义值", en: "Loading & custom values" },
+        id: "switch-size",
+        title: { zh: "两种大小", en: "Two sizes" },
         description: {
-          zh: "点击后模拟异步加载状态，或使用 checkedValue/unCheckedValue 绑定字符串枚举。",
-          en: "Simulate async loading during switch transition and bind custom checked values.",
+          zh: 'size="small" 表示小号开关。',
+          en: 'size="small" represents a small sized switch.',
         },
-        code: `const loading = signal(false);
-const mode = signal<string>("auto");
-
-<Space align="center">
-  <Switch loading={loading()} checked={mode() === "auto"} onChange={...} />
-  <Switch checked={mode()} checkedValue="auto" unCheckedValue="manual" onChange={(v) => mode.set(String(v))} />
+        code: `<Space vertical>
+  <Switch defaultChecked />
+  <Switch size="small" defaultChecked />
+</Space>`,
+        render: () => (
+          <View style={{ gap: 10, alignItems: "flex-start" }}>
+            <Switch defaultChecked />
+            <Switch size="small" defaultChecked />
+          </View>
+        ),
+      },
+      {
+        id: "switch-loading",
+        title: { zh: "加载中", en: "Loading" },
+        description: {
+          zh: "标识开关操作仍在执行中，并演示异步切换与自定义值。",
+          en: "Mark a pending state of switch, plus async toggle and custom checked values.",
+        },
+        code: `<Space vertical>
+  <Switch loading defaultChecked />
+  <Switch size="small" loading />
 </Space>`,
         render: () => {
           const { token } = useToken();
@@ -977,7 +1011,9 @@ const mode = signal<string>("auto");
             }, 600);
           };
           return (
-            <View style={{ gap: 12 }}>
+            <View style={{ gap: 12, alignItems: "flex-start" }}>
+              <Switch loading defaultChecked />
+              <Switch size="small" loading />
               <Flex gap={10} align="center">
                 <Switch loading={loading()} checked={asyncOn()} onChange={handleAsync} />
                 <Text style={{ fontSize: 13, color: token().colorTextSecondary }}>
@@ -997,17 +1033,65 @@ const mode = signal<string>("auto");
           );
         },
       },
+      {
+        id: "switch-semantic",
+        title: { zh: "自定义语义化结构的样式", en: "Custom semantic styles" },
+        description: {
+          zh: "通过 styles 传入对象或函数自定义轨道、内容与指示器的样式。",
+          en: "Customize root, content, and indicator styles via object or function styles.",
+        },
+        code: `<Space align="center">
+  <Switch
+    defaultChecked
+    checkedChildren="ON"
+    unCheckedChildren="OFF"
+    styles={{
+      root: { backgroundColor: "#52c41a" },
+      indicator: { backgroundColor: "#ffffff" },
+    }}
+  />
+</Space>`,
+        render: () => {
+          const active = signal(true);
+          return (
+            <Flex gap={16} align="center" wrap="wrap">
+              <Switch
+                checked={active()}
+                onChange={(v) => active.set(Boolean(v))}
+                checkedChildren={t("开", "ON")}
+                unCheckedChildren={t("关", "OFF")}
+                styles={{
+                  root: { backgroundColor: active() ? "#52c41a" : "#8c8c8c" },
+                  indicator: { backgroundColor: "#ffffff" },
+                }}
+              />
+              <Switch
+                defaultChecked
+                styles={{
+                  root: { backgroundColor: "#722ed1" },
+                  indicator: { backgroundColor: "#f9f0ff" },
+                }}
+              />
+            </Flex>
+          );
+        },
+      },
     ],
     api: [
+      { name: "autoFocus", description: { zh: "组件自动获取焦点", en: "Whether get focus when component mounted" }, type: "boolean", defaultValue: "false" },
       { name: "checked", description: { zh: "指定当前是否选中", en: "Determine whether the Switch is checked" }, type: "boolean | string | number" },
       { name: "defaultChecked", description: { zh: "初始是否选中", en: "Initial checked state" }, type: "boolean | string | number", defaultValue: "false" },
       { name: "checkedChildren", description: { zh: "选中时的内容", en: "Content when checked" }, type: "JSX.Element" },
       { name: "unCheckedChildren", description: { zh: "非选中时的内容", en: "Content when unchecked" }, type: "JSX.Element" },
       { name: "checkedValue", description: { zh: "选中时的自定义值", en: "Custom value when checked" }, type: "boolean | string | number", defaultValue: "true" },
       { name: "unCheckedValue", description: { zh: "未选中时的自定义值", en: "Custom value when unchecked" }, type: "boolean | string | number", defaultValue: "false" },
+      { name: "disabled", description: { zh: "是否禁用", en: "Disable switch" }, type: "boolean", defaultValue: "false" },
       { name: "loading", description: { zh: "加载中的开关", en: "Loading state of switch" }, type: "boolean", defaultValue: "false" },
       { name: "size", description: { zh: "开关大小", en: "Size of the Switch" }, type: '"default" | "small"', defaultValue: '"default"' },
+      { name: "classes", description: { zh: "自定义内部语义结构的类名", en: "Semantic DOM class names" }, type: "Record<'root' | 'content' | 'indicator', string>" },
+      { name: "styles", description: { zh: "自定义内部语义结构的样式", en: "Semantic DOM styles" }, type: "Record<'root' | 'content' | 'indicator', ViewStyle>" },
       { name: "onChange", description: { zh: "变化时回调函数", en: "Callback when state changes" }, type: "(checked: SwitchCheckedValueType) => void" },
+      { name: "onClick", description: { zh: "点击时回调函数", en: "Callback when clicked" }, type: "(checked: SwitchCheckedValueType) => void" },
     ],
     semantic: [
       { name: "root", description: { zh: "开关轨道根元素", en: "Root track container" } },

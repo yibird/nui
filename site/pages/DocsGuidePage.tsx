@@ -4,9 +4,11 @@ import {
   Card,
   Divider,
   Steps,
+  Table,
   Tag,
   Timeline,
   useToken,
+  type TableColumnsType,
 } from "nui";
 import { CodeBlock } from "../components/CodeBlock";
 import { navigateTo, t, type DocsSection } from "../state";
@@ -87,37 +89,128 @@ export function DocsGuidePage(props: DocsGuidePageProps) {
         <View style={{ gap: 16 }}>
           {heading("快速上手", "Getting Started")}
           {para(
-            "确保本机已安装 nsh CLI (v0.9.0+)，即可在数秒内启动并运行 nui 应用。",
-            "Make sure the nsh CLI (v0.9.0+) is installed locally to run nui apps in seconds.",
+            "nui 以纯 TSX NSH 模块（nshm）形式通过 GitHub 分发，无需 Node.js 或 npm。确保本机已安装 nsh CLI (v0.9.0+)，即可在数秒内安装并运行 nui 应用。",
+            "nui is distributed as a pure-TSX NSH module (nshm) via GitHub with no Node.js or npm required. With nsh CLI (v0.9.0+) installed, you can install and run nui apps in seconds.",
           )}
 
+          <Alert
+            type="info"
+            showIcon
+            title={t("纯 TSX nshm 分发", "Pure-TSX nshm Distribution")}
+            description={t(
+              "nsh add 会将 nui 安装到 ~/.nsh/nshms 并锁定至项目 nsh.lock，消费方无需 Rust 工具链即可全平台构建与热更新。",
+              "nsh add installs nui into ~/.nsh/nshms and pins it in nsh.lock — no Rust toolchain is required to build or ship OTA updates across platforms.",
+            )}
+          />
+
           <Steps
-            current={1}
+            current={0}
             items={[
-              { title: t("配置路径别名", "Configure Paths"), description: "tsconfig.json" },
-              { title: t("包裹 ConfigProvider & App", "Wrap Providers"), description: "App.tsx" },
+              { title: t("安装 nui", "Install nui"), description: "nsh add github:yibird/nui" },
+              { title: t("配置权限与页面", "Capabilities & App"), description: "nsh.json / App.tsx" },
               { title: t("运行检查与构建", "Check & Build"), description: "nsh dev / build" },
             ]}
           />
 
-          {subHeading("1. 在 tsconfig.json 中配置路径", "1. Configure tsconfig.json")}
+          {subHeading("1. 安装 nui（推荐 nsh add）", "1. Install nui via nsh add")}
+          {para(
+            "在你的 NSH 应用目录（包含 nsh.json）中执行以下命令：",
+            "Run one of the commands below inside your NSH app directory (next to nsh.json):",
+          )}
+          <CodeBlock
+            language="SH"
+            code={`# 从 GitHub 安装最新语义化版本 tag
+nsh add github:yibird/nui
+
+# 安装指定版本
+nsh add github:yibird/nui@0.0.1
+
+# 本地联调时直接链接本地目录
+nsh add --path ../nui`}
+          />
+
+          {subHeading("2. 导出路径（Package Exports）", "2. Package Exports")}
+          {para(
+            "安装完成后，nsh.json 会自动记录依赖并启用以下 5 个导出入口，nsh check 会直接针对源码提供完整的 TypeScript 7 类型检查：",
+            "Once added, nsh registers the dependency in nsh.json and exposes 5 import specifiers with full TypeScript 7 type checking:",
+          )}
+          <Table
+            size="small"
+            bordered
+            pagination={false}
+            columns={
+              [
+                {
+                  title: t("导入路径", "Specifier"),
+                  dataIndex: "specifier",
+                  key: "specifier",
+                  width: 200,
+                  render: (val) => <Tag color="blue">{String(val)}</Tag>,
+                },
+                {
+                  title: t("说明", "Description"),
+                  dataIndex: "desc",
+                  key: "desc",
+                },
+              ] as TableColumnsType<Record<string, unknown>>
+            }
+            dataSource={[
+              {
+                key: "root",
+                specifier: "nui",
+                desc: t(
+                  "全部 71 个组件、Hooks、主题工具、语言包与 TypeScript 类型",
+                  "All 71 components, hooks, theme helpers, locales, and TypeScript types",
+                ),
+              },
+              {
+                key: "theme",
+                specifier: "nui/theme",
+                desc: t(
+                  "seedToken、getDesignToken、useToken、defaultAlgorithm / darkAlgorithm / compactAlgorithm 与调色板工具",
+                  "seedToken, getDesignToken, useToken, defaultAlgorithm / darkAlgorithm / compactAlgorithm, and palette helpers",
+                ),
+              },
+              {
+                key: "locale",
+                specifier: "nui/locale",
+                desc: t("全部内置语言包（zhCN、enUS）", "All built-in locales (zhCN, enUS)"),
+              },
+              {
+                key: "zh",
+                specifier: "nui/locale/zh_CN",
+                desc: t("简体中文语言包", "Simplified Chinese locale pack"),
+              },
+              {
+                key: "en",
+                specifier: "nui/locale/en_US",
+                desc: t("英文（美国）语言包", "English (US) locale pack"),
+              },
+            ]}
+          />
+
+          {subHeading("3. 配置可选权限（Capabilities）", "3. Optional Capabilities")}
+          {para(
+            "部分组件依赖 NSH 宿主能力（Typography 的 copyable 需要 clipboard，Upload 的原生文件选择需要 picker）。按需在应用自身的 nsh.json 中启用：",
+            "Some components use NSH host capabilities (clipboard for Typography copyable, picker for Upload). Enable them in your app's nsh.json as needed:",
+          )}
           <CodeBlock
             language="JSON"
             code={`{
-  "extends": "./.nsh/tsconfig.json",
-  "compilerOptions": {
-    "paths": {
-      "nsh": ["./.nsh/types/nsh/index.d.ts"],
-      "nsh/*": ["./.nsh/types/nsh/*.d.ts"],
-      "nui": ["./src/index.ts"],
-      "nui/*": ["./src/*"],
-      "*": ["./.nsh/types/*.d.ts"]
-    }
+  "name": "my-app",
+  "id": "com.example.myapp",
+  "version": "1.0.0",
+  "dependencies": {
+    "nui": { "github": "yibird/nui", "version": "^0.0.1" }
+  },
+  "capabilities": {
+    "clipboard": true,
+    "picker": true
   }
 }`}
           />
 
-          {subHeading("2. 编写你的第一个页面", "2. Render your first component")}
+          {subHeading("4. 编写你的第一个页面", "4. Render your first component")}
           <CodeBlock
             language="TSX"
             code={`import { mount, signal } from "nsh";
@@ -144,15 +237,25 @@ function MyApp() {
 mount(MyApp);`}
           />
 
-          {subHeading("3. 常用 CLI 命令", "3. CLI Commands")}
+          {subHeading("5. 常用 CLI 命令", "5. CLI Commands")}
           <CodeBlock
             language="SH"
-            code={`nsh dev          # 启动本地原生热更新窗口
+            code={`nsh dev                # 启动本地原生热更新窗口
 nsh run --target web   # 启动浏览器预览
-nsh check        # TypeScript 7 严格类型检查
-nsh build        # 打包并编译为 QuickJS 字节码
-nsh test         # 运行全部无头自动化测试`}
+nsh check              # TypeScript 7 严格类型检查
+nsh build              # 打包并编译为 QuickJS 字节码
+nsh test               # 运行全部无头自动化测试
+nsh update nui         # 升级 nui 至满足版本范围的最新 tag`}
           />
+
+          <Card size="small" title={t("源码仓库本地开发提示", "Developing inside the nui repository")}>
+            <Text style={{ fontSize: 13.5, lineHeight: 22, color: token().colorTextSecondary }}>
+              {t(
+                "如果你直接 clone 了 nui 仓库开发组件或文档站，根目录已预置 nsh.json（resolve.alias）与 tsconfig.json 路径映射，无需再手动执行 nsh add。",
+                "When contributing directly inside a cloned nui repository, the root nsh.json (resolve.alias) and tsconfig.json path mappings are preconfigured — no nsh add step is needed.",
+              )}
+            </Text>
+          </Card>
         </View>
       </If>
 
