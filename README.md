@@ -5,7 +5,7 @@
 <h1 align="center">nui</h1>
 
 <p align="center">
-  Enterprise-class Ant Design (<code>antdv-next</code> v1.9.0) UI component library for Native Shell (NSH).
+  Enterprise-class Ant Design style UI component library for Native Shell (NSH).
 </p>
 
 <p align="center">
@@ -14,14 +14,14 @@
 
 ---
 
-**nui** is an enterprise-class UI component library built natively for **Native Shell (`nsh.dev`, v0.9.0 TSX)** with **100% component parity** against **`antdv-next` v1.9.0** (all **70** components + `Icon` = **71** components).
+**nui** is an enterprise-class UI component library built natively for **Native Shell (`nsh.dev`, v0.9.0 TSX)** with **71** components (all **70** Ant Design components + `Icon`).
 
 ## Highlights
 
-- **100% Component Parity**: Every single component from `antdv-next` v1.9.0 across General, Layout, Navigation, Data Entry, Data Display, Feedback, and Other categories.
+- **Complete Component Coverage**: 71 components across General, Layout, Navigation, Data Entry, Data Display, Feedback, and Other categories.
 - **Zero DOM & Fine-Grained Reactivity**: Runs natively on NSH's QuickJS + Rust layout engine (`View`, `Text`, `Scroll`, `List`, `Overlay`, `Canvas`, `Animated`, `Picker`, `Clipboard`, `signal`, `computed`, `effect`).
 - **3-Tier Design Token Engine**: Exact `seedToken`, 10-step HSV palette generator, and composable `defaultAlgorithm`, `darkAlgorithm`, and `compactAlgorithm`.
-- **Full Internationalization**: Built-in `zhCN` and `enUS` locales matching `antdv-next` verbatim.
+- **Full Internationalization**: Built-in `zhCN` and `enUS` locale packs.
 - **Independent Web Docs Site**: Located in [`./site`](./site), built 100% with `nui`, featuring live demos, expandable TSX source code, API/Semantic/Token tables, `Ctrl+K` command search, bilingual ZH/EN toggle, Light/Dark/Compact/RTL toggles, and a live Theme Editor Drawer.
 
 ## Project Structure

@@ -5,7 +5,7 @@
 <h1 align="center">nui</h1>
 
 <p align="center">
-  面向 Native Shell (NSH) 的企业级 Ant Design（<code>antdv-next</code> v1.9.0）风格 UI 组件库。
+  面向 Native Shell (NSH) 的企业级 Ant Design 风格 UI 组件库。
 </p>
 
 <p align="center">
@@ -14,14 +14,14 @@
 
 ---
 
-**nui** 是专为 **Native Shell（`nsh.dev`, v0.9.0 TSX）** 原生打造的企业级 UI 组件库，与 **`antdv-next` v1.9.0** 保持 **100% 组件级对齐**（全部 **70** 个组件 + `Icon` = **71** 个组件）。
+**nui** 是专为 **Native Shell（`nsh.dev`, v0.9.0 TSX）** 原生打造的企业级 UI 组件库，包含完整 **71** 个组件（**70** 个 Ant Design 常用组件 + `Icon`）。
 
 ## 核心特性
 
-- **100% 组件复刻**：完整覆盖 `antdv-next` v1.9.0 的通用、布局、导航、数据录入、数据展示、反馈、其他 7 大分类共 71 个组件。
+- **完整组件覆盖**：涵盖通用、布局、导航、数据录入、数据展示、反馈、其他 7 大分类共 71 个组件。
 - **零 DOM 与细粒度响应式**：直接运行于 NSH 的 QuickJS + Rust 渲染引擎（`View`、`Text`、`Scroll`、`List`、`Overlay`、`Canvas`、`Animated`、`Picker`、`Clipboard`、`signal`、`computed`、`effect`）。
 - **三层 Design Token 引擎**：内置精确的 `seedToken`、10 阶 HSV 调色板生成器，以及可组合的 `defaultAlgorithm`、`darkAlgorithm`、`compactAlgorithm` 算法。
-- **完整国际化支持**：内置与 `antdv-next` 完全一致的 `zhCN` 与 `enUS` 语言包。
+- **完整国际化支持**：内置完整的 `zhCN` 与 `enUS` 语言包。
 - **独立 Web 文档项目**：位于 [`./site`](./site) 目录，100% 基于 `nui` 构建，提供实时演示、可展开 TSX 源码、API / 语义化 / Token 表格、`Ctrl+K` 全局搜索、中英双语切换、亮暗/紧凑/RTL 切换以及实时主题编辑器抽屉。
 
 ## 项目结构
