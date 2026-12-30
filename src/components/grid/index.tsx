@@ -1,13 +1,14 @@
-import { computed, context, View } from "nsh";
+import { cleanup, computed, context, signal, View } from "nsh";
 import type { JSX, ViewStyle } from "nsh";
 import { useBreakpoint } from "../_hooks";
-import { renderNode } from "../_utils/render";
+import { genUid, renderNode } from "../_utils/render";
 import { RESPONSIVE_ARRAY, resolveResponsiveValue, type Breakpoint, type ScreenMap } from "../_utils/responsive";
 import { cx, mergeStyles, parseSize, toNumber } from "../_utils/style";
 import { useToken } from "../../theme";
-import type { RowAlign, RowJustify, Gutter, RowContextValue, RowProps, ColSpanType, ColFlexType, ColSize, ColProps } from "./types";
+import { useConfig } from "../config-provider";
+import type { RowAlign, RowJustify, Gutter, RowColEntry, RowContextValue, RowProps, ColSpanType, ColFlexType, ColSize, ColProps } from "./types";
 
-export type { RowAlign, RowJustify, Gutter, ResponsiveAligns, ResponsiveJustify, RowContextValue, RowProps, ColSpanType, ColFlexType, ColSize, ColProps } from "./types";
+export type { RowAlign, RowJustify, Gutter, ResponsiveAligns, ResponsiveJustify, RowColEntry, RowContextValue, RowProps, ColSpanType, ColFlexType, ColSize, ColProps } from "./types";
 
 export const RowContext = context<RowContextValue>({
   gutter: () => [0, 0],
@@ -64,10 +65,27 @@ export function Row(props: RowProps): JSX.Element {
   );
 
   const wrapVal = computed<boolean>(() => props.wrap !== false);
+  const registeredCols = signal<Array<RowColEntry & { seq: number }>>([]);
+  let nextSeq = 0;
+
+  const registerCol = (entry: RowColEntry): (() => void) => {
+    const seq = nextSeq++;
+    registeredCols.update((prev) => [...prev, { ...entry, seq }]);
+    return () => {
+      registeredCols.update((prev) => prev.filter((item) => item.id !== entry.id));
+    };
+  };
+
+  const hasAnyOrder = computed(() => registeredCols().some((c) => c.hasOrder()));
+  const sortedCols = computed(() =>
+    [...registeredCols()].sort((a, b) => a.getOrder() - b.getOrder() || a.seq - b.seq),
+  );
 
   const ctxValue: RowContextValue = {
     gutter: gutterPair,
     wrap: wrapVal,
+    hasAnyOrder,
+    registerCol,
   };
 
   const rowStyle = computed<ViewStyle>(() => {
@@ -92,6 +110,11 @@ export function Row(props: RowProps): JSX.Element {
         style={mergeStyles(rowStyle(), props.style)}
       >
         {renderNode(props.children, { color: token().colorText, fontSize: token().fontSize })}
+        <If when={hasAnyOrder()}>
+          <Each of={sortedCols()} key={(entry) => entry.id}>
+            {(entry) => entry().renderCol()}
+          </Each>
+        </If>
       </View>
     </RowContext.Provider>
   );
@@ -108,7 +131,11 @@ function parseFlex(flex: ColFlexType): Partial<ViewStyle> {
     return { flexGrow: 1, flexShrink: 1, flexBasis: "auto" };
   }
   const trimmed = flex.trim();
-  if (/^\d+(\.\d+)?(px|%)?$/.test(trimmed)) {
+  if (/^\d+(\.\d+)?$/.test(trimmed)) {
+    const n = Number(trimmed);
+    return { flexGrow: n, flexShrink: n, flexBasis: "auto" };
+  }
+  if (/^\d+(\.\d+)?(px|em|rem|%)$/.test(trimmed)) {
     return { flexGrow: 0, flexShrink: 0, flexBasis: parseSize(trimmed) };
   }
   return { flex: trimmed };
@@ -124,6 +151,8 @@ const ASC_BREAKPOINTS: Breakpoint[] = [...RESPONSIVE_ARRAY].reverse();
 
 export function Col(props: ColProps): JSX.Element {
   const { token } = useToken();
+  const cfg = useConfig();
+  const isRtl = () => cfg.direction() === "rtl";
   const rowCtx = RowContext();
   const screens = useBreakpoint();
 
@@ -186,31 +215,38 @@ export function Col(props: ColProps): JSX.Element {
       Object.assign(base, parseFlex(r.flex));
     }
 
+    const rtl = isRtl();
     if (r.offset !== undefined) {
       const offNum = toNumber(r.offset, 0);
       if (offNum > 0) {
-        base.marginLeft = `${(Math.min(24, offNum) / 24) * 100}%` as `${number}%`;
+        const pct = `${(Math.min(24, offNum) / 24) * 100}%` as `${number}%`;
+        if (rtl) base.marginRight = pct;
+        else base.marginLeft = pct;
       }
     }
 
     if (r.push !== undefined) {
       const pushNum = toNumber(r.push, 0);
       if (pushNum > 0) {
-        base.left = `${(Math.min(24, pushNum) / 24) * 100}%` as `${number}%`;
+        const pct = `${(Math.min(24, pushNum) / 24) * 100}%` as `${number}%`;
+        if (rtl) base.right = pct;
+        else base.left = pct;
       }
     }
 
     if (r.pull !== undefined) {
       const pullNum = toNumber(r.pull, 0);
       if (pullNum > 0) {
-        base.right = `${(Math.min(24, pullNum) / 24) * 100}%` as `${number}%`;
+        const pct = `${(Math.min(24, pullNum) / 24) * 100}%` as `${number}%`;
+        if (rtl) base.left = pct;
+        else base.right = pct;
       }
     }
 
     return base;
   });
 
-  return (
+  const renderColView = () => (
     <View
       class={cx(props.rootClass, props.class)}
       testID={props.testID}
@@ -218,6 +254,23 @@ export function Col(props: ColProps): JSX.Element {
     >
       {renderNode(props.children, { color: token().colorText, fontSize: token().fontSize })}
     </View>
+  );
+
+  if (rowCtx.registerCol) {
+    const colId = genUid("grid-col");
+    const unregister = rowCtx.registerCol({
+      id: colId,
+      hasOrder: () => resolved().order !== undefined,
+      getOrder: () => toNumber(resolved().order, 0),
+      renderCol: renderColView,
+    });
+    cleanup(unregister);
+  }
+
+  return (
+    <If when={!rowCtx.hasAnyOrder?.()}>
+      {() => renderColView()}
+    </If>
   );
 }
 

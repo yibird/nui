@@ -61,6 +61,7 @@ export function getCompactRadiusStyle(
   pos: SpaceCompactPosition | null,
   isVertical: boolean,
   overlapBorderWidth = 0,
+  isRtl = false,
 ): ViewStyle {
   if (!pos) return { borderRadius: baseRadius };
   if (isVertical) {
@@ -72,11 +73,16 @@ export function getCompactRadiusStyle(
       ...(overlapBorderWidth ? { marginTop: pos.isFirst ? 0 : -overlapBorderWidth } : undefined),
     };
   }
+  const startIsLeft = !isRtl;
   return {
-    borderTopLeftRadius: pos.isFirst ? baseRadius : 0,
-    borderBottomLeftRadius: pos.isFirst ? baseRadius : 0,
-    borderTopRightRadius: pos.isLast ? baseRadius : 0,
-    borderBottomRightRadius: pos.isLast ? baseRadius : 0,
-    ...(overlapBorderWidth ? { marginLeft: pos.isFirst ? 0 : -overlapBorderWidth } : undefined),
+    borderTopLeftRadius: (startIsLeft ? pos.isFirst : pos.isLast) ? baseRadius : 0,
+    borderBottomLeftRadius: (startIsLeft ? pos.isFirst : pos.isLast) ? baseRadius : 0,
+    borderTopRightRadius: (startIsLeft ? pos.isLast : pos.isFirst) ? baseRadius : 0,
+    borderBottomRightRadius: (startIsLeft ? pos.isLast : pos.isFirst) ? baseRadius : 0,
+    ...(overlapBorderWidth
+      ? isRtl
+        ? { marginRight: pos.isFirst ? 0 : -overlapBorderWidth }
+        : { marginLeft: pos.isFirst ? 0 : -overlapBorderWidth }
+      : undefined),
   };
 }

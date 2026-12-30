@@ -4,12 +4,14 @@ import { isEmptyNode, renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles, parseSize } from "../_utils/style";
 import { useToken } from "../../theme";
+import { useConfig } from "../config-provider";
 import type { DividerVariant, TitlePlacement, DividerProps } from "./types";
 
 export type { DividerOrientation, DividerVariant, TitlePlacement, DividerSemanticName, DividerSemanticClassNames, DividerSemanticStyles, DividerClassNamesType, DividerStylesType, DividerProps } from "./types";
 
 export function Divider(props: DividerProps): JSX.Element {
   const { token } = useToken();
+  const cfg = useConfig();
 
   const isVertical = computed<boolean>(() => {
     if (props.vertical) return true;
@@ -22,7 +24,14 @@ export function Divider(props: DividerProps): JSX.Element {
     return "solid";
   });
 
-  const placement = computed<TitlePlacement>(() => props.titlePlacement ?? "center");
+  const placement = computed<TitlePlacement>(() => {
+    if (props.titlePlacement) return props.titlePlacement;
+    const o = props.orientation as string | undefined;
+    if (o === "left" || o === "right" || o === "center" || o === "start" || o === "end") {
+      return o;
+    }
+    return "center";
+  });
   const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
 
   const hasText = computed(() => !isEmptyNode(props.children));
@@ -83,8 +92,15 @@ export function Divider(props: DividerProps): JSX.Element {
           }
         >
           {() => {
-            const leftIsShort = () => placement() === "left" || placement() === "start";
-            const rightIsShort = () => placement() === "right" || placement() === "end";
+            const isRtl = () => cfg.direction() === "rtl";
+            const leftIsShort = () => {
+              const p = placement();
+              return p === "start" || (isRtl() ? p === "right" : p === "left");
+            };
+            const rightIsShort = () => {
+              const p = placement();
+              return p === "end" || (isRtl() ? p === "left" : p === "right");
+            };
             const customMargin = () =>
               props.orientationMargin !== undefined ? parseSize(props.orientationMargin) : undefined;
 
@@ -98,7 +114,7 @@ export function Divider(props: DividerProps): JSX.Element {
               if (leftIsShort()) {
                 const cm = customMargin();
                 if (cm !== undefined) {
-                  return { ...base, width: cm === 0 ? 0 : cm, flexGrow: 0, flexShrink: 0 };
+                  return { ...base, width: 0, borderTopWidth: 0, flexGrow: 0, flexShrink: 0 };
                 }
                 return { ...base, width: "5%", flexGrow: 0, flexShrink: 0 };
               }
@@ -115,21 +131,52 @@ export function Divider(props: DividerProps): JSX.Element {
               if (rightIsShort()) {
                 const cm = customMargin();
                 if (cm !== undefined) {
-                  return { ...base, width: cm === 0 ? 0 : cm, flexGrow: 0, flexShrink: 0 };
+                  return { ...base, width: 0, borderTopWidth: 0, flexGrow: 0, flexShrink: 0 };
                 }
                 return { ...base, width: "5%", flexGrow: 0, flexShrink: 0 };
               }
               return { ...base, flex: 1 };
             };
 
+            const extractTextStyle = (raw: StyleProp<TextStyle> | undefined): TextStyle | undefined => {
+              if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+              const src = raw as TextStyle;
+              const out: TextStyle = {};
+              if (src.color !== undefined) out.color = src.color;
+              if (src.fontSize !== undefined) out.fontSize = src.fontSize;
+              if (src.fontWeight !== undefined) out.fontWeight = src.fontWeight;
+              if (src.fontStyle !== undefined) out.fontStyle = src.fontStyle;
+              if (src.letterSpacing !== undefined) out.letterSpacing = src.letterSpacing;
+              if (src.lineHeight !== undefined) out.lineHeight = src.lineHeight;
+              return out;
+            };
+
             const textStyle = (): TextStyle => {
               const t = token();
               return {
-                color: t.colorTextHeading,
+                color: props.plain ? t.colorText : t.colorTextHeading,
                 fontSize: props.plain ? t.fontSize : t.fontSizeLG,
                 fontWeight: props.plain ? 400 : 500,
               };
             };
+
+            const padVal = () => (props.plain ? token().fontSize : token().fontSizeLG);
+            const startPad = () => {
+              if (leftIsShort()) {
+                const cm = customMargin();
+                return cm !== undefined ? cm : padVal();
+              }
+              return padVal();
+            };
+            const endPad = () => {
+              if (rightIsShort()) {
+                const cm = customMargin();
+                return cm !== undefined ? cm : padVal();
+              }
+              return padVal();
+            };
+            const contentPadLeft = () => (isRtl() ? endPad() : startPad());
+            const contentPadRight = () => (isRtl() ? startPad() : endPad());
 
             return (
               <View
@@ -155,14 +202,14 @@ export function Divider(props: DividerProps): JSX.Element {
                   class={sem().classes.content}
                   style={mergeStyles(
                     {
-                      paddingLeft: leftIsShort() && customMargin() === 0 ? 0 : (props.plain ? token().fontSize : token().fontSizeLG),
-                      paddingRight: rightIsShort() && customMargin() === 0 ? 0 : (props.plain ? token().fontSize : token().fontSizeLG),
+                      paddingLeft: contentPadLeft(),
+                      paddingRight: contentPadRight(),
                       flexShrink: 0,
                     },
                     sem().styles.content as StyleProp<ViewStyle>,
                   )}
                 >
-                  {renderNode(props.children, mergeStyles(textStyle(), sem().styles.content as StyleProp<TextStyle>))}
+                  {renderNode(props.children, mergeStyles(textStyle(), extractTextStyle(sem().styles.content as StyleProp<TextStyle>)))}
                 </View>
                 <View
                   class={sem().classes.rail}

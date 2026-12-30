@@ -1,9 +1,11 @@
-import { signal, View } from "nsh";
+import { cleanup, signal, View } from "nsh";
 import type { JSX } from "nsh";
+import { motionDuration } from "../_internal";
 import { renderNode } from "../_utils/render";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
-import { IconColorContext } from "../_icons";
+import { useConfig } from "../config-provider";
+import { IconColorContext, renderTintedNode } from "../_icons";
 import { Tooltip } from "../tooltip";
 import { makeAutoKey, MenuContext, renderMenuIcon, resolveMenuColors } from "./context";
 import type { MenuContextProps, MenuDividerProps, MenuInfo, MenuItemGroupProps, MenuItemProps } from "./types";
@@ -34,10 +36,19 @@ export function MenuDivider(props: MenuDividerProps): JSX.Element {
 export function MenuItemGroup(props: MenuItemGroupProps): JSX.Element {
   const ctx = MenuContext();
   const { token } = useToken();
+  const cfg = useConfig();
+  const isRtl = () => cfg.direction() === "rtl";
   const isDropdown = Boolean(ctx?.isDropdown);
   const colors = () => (ctx?.colors ? ctx.colors() : resolveMenuColors(ctx?.theme() ?? "light", token(), isDropdown));
   const collapsedTop = () => Boolean(ctx && ctx.inlineCollapsed() && ctx.level === 1 && !ctx.inPopup);
   const childCtx: MenuContextProps | undefined = ctx ? { ...ctx, inGroup: true } : undefined;
+  const padStart = () =>
+    isDropdown
+      ? 12
+      : ctx?.mode() === "inline" && !ctx.inPopup
+        ? (ctx?.level ?? 1) * (ctx?.inlineIndent() ?? 24) - 8
+        : token().padding;
+  const padEnd = () => (isDropdown ? 12 : token().padding);
 
   return (
     <View class={props.class} style={props.style}>
@@ -45,15 +56,11 @@ export function MenuItemGroup(props: MenuItemGroupProps): JSX.Element {
         <View
           style={{
             paddingVertical: isDropdown ? 5 : token().paddingXS,
-            paddingLeft: isDropdown
-              ? 12
-              : ctx?.mode() === "inline" && !ctx.inPopup
-                ? (ctx?.level ?? 1) * (ctx?.inlineIndent() ?? 24) - 8
-                : token().padding,
-            paddingRight: isDropdown ? 12 : token().padding,
+            paddingLeft: isRtl() ? padEnd() : padStart(),
+            paddingRight: isRtl() ? padStart() : padEnd(),
           }}
         >
-          {renderNode(props.title, {
+          {renderTintedNode(props.title, () => colors().groupText, {
             color: colors().groupText,
             fontSize: token().fontSize,
             lineHeight: Math.round(token().fontSize * token().lineHeight),
@@ -70,8 +77,13 @@ export function MenuItemGroup(props: MenuItemGroupProps): JSX.Element {
 export function MenuItem(props: MenuItemProps): JSX.Element {
   const ctx = MenuContext();
   const { token } = useToken();
+  const cfg = useConfig();
+  const isRtl = () => cfg.direction() === "rtl";
   const hovered = signal(false);
   const itemKey = String(props.eventKey ?? props.key ?? makeAutoKey("menu-item"));
+  if (ctx?.registerSubMenuChildKey) {
+    cleanup(ctx.registerSubMenuChildKey(itemKey));
+  }
 
   const mode = () => ctx?.mode() ?? "vertical";
   const theme = () => ctx?.theme() ?? "light";
@@ -137,7 +149,7 @@ export function MenuItem(props: MenuItemProps): JSX.Element {
     if (isHorizontalTop()) return token().padding;
     if (isCollapsedTop()) return 0;
     if (isDropdown) return inGroup ? 24 : 12;
-    if (mode() === "inline" && !inPopup) return level * (ctx?.inlineIndent() ?? 24) - 8;
+    if (mode() === "inline" && !inPopup) return level * (ctx?.inlineIndent() ?? 24) - 8 + (inGroup ? 8 : 0);
     return inGroup ? 28 : token().padding;
   };
 
@@ -148,8 +160,22 @@ export function MenuItem(props: MenuItemProps): JSX.Element {
     <View
       role={props.role ?? "menuitem"}
       disabled={props.disabled}
+      focusable={!props.disabled}
+      focusVisibleStyle={{
+        outlineWidth: 2,
+        outlineOffset: -2,
+        outlineColor: token().colorPrimaryBorder,
+        outlineStyle: "solid",
+      }}
       accessibilityState={{ selected: isSelected(), disabled: props.disabled }}
       onPress={handlePress}
+      onKeyDown={
+        props.disabled
+          ? undefined
+          : (e) => {
+              if (e.key === "Enter" || e.key === " ") handlePress();
+            }
+      }
       onMouseEnter={() => {
         if (props.disabled) return;
         hovered.set(true);
@@ -173,7 +199,7 @@ export function MenuItem(props: MenuItemProps): JSX.Element {
               backgroundColor: bgColor(),
               cursor: props.disabled ? "not-allowed" : "pointer",
               transitionProperty: "background-color, color",
-              transitionDuration: 200,
+              transitionDuration: motionDuration(token(), 200),
               transitionTimingFunction: "cubic-bezier(0.645, 0.045, 0.355, 1)",
             }
           : {
@@ -184,15 +210,15 @@ export function MenuItem(props: MenuItemProps): JSX.Element {
               height: isDropdown ? undefined : token().controlHeightLG,
               marginHorizontal: isDropdown ? 0 : 4,
               marginBottom: isDropdown ? 0 : 4,
-              paddingLeft: paddingLeft(),
-              paddingRight: isCollapsedTop() ? 0 : isDropdown ? 12 : token().padding,
+              paddingLeft: isRtl() ? (isCollapsedTop() ? 0 : isDropdown ? 12 : token().padding) : paddingLeft(),
+              paddingRight: isRtl() ? paddingLeft() : (isCollapsedTop() ? 0 : isDropdown ? 12 : token().padding),
               paddingVertical: isDropdown ? 5 : 0,
-              borderRadius: isDropdown || inPopup ? token().borderRadiusSM : token().borderRadiusLG,
+              borderRadius: isDropdown ? token().borderRadiusSM : token().borderRadiusLG,
               gap: isCollapsedTop() ? 0 : isDropdown ? 8 : 10,
               backgroundColor: bgColor(),
               cursor: props.disabled ? "not-allowed" : "pointer",
               transitionProperty: "background-color, border-color, color",
-              transitionDuration: isDropdown ? 200 : 300,
+              transitionDuration: motionDuration(token(), isDropdown ? 200 : 300),
               transitionTimingFunction: "cubic-bezier(0.645, 0.045, 0.355, 1)",
             },
         ctx?.styles().item,
@@ -222,7 +248,7 @@ export function MenuItem(props: MenuItemProps): JSX.Element {
               ctx?.styles().itemContent,
             )}
           >
-            {renderNode(labelContent(), {
+            {renderTintedNode(labelContent(), textColor, {
               color: textColor(),
               fontSize: token().fontSize,
               lineHeight: Math.round(token().fontSize * token().lineHeight),
@@ -234,11 +260,22 @@ export function MenuItem(props: MenuItemProps): JSX.Element {
       </If>
 
       <If when={!isCollapsedTop() && props.extra !== undefined}>
-        <View style={{ flexShrink: 0, marginLeft: "auto", paddingLeft: isDropdown ? 16 : token().marginXS }}>
-          {renderNode(props.extra, {
-            color: props.danger && hovered() && isDropdown ? "#ffffff" : colors().groupText,
-            fontSize: token().fontSizeSM,
-          })}
+        <View
+          style={{
+            flexShrink: 0,
+            ...(isRtl()
+              ? { marginRight: "auto", paddingRight: isDropdown ? 16 : token().marginXS }
+              : { marginLeft: "auto", paddingLeft: isDropdown ? 16 : token().marginXS }),
+          }}
+        >
+          {renderTintedNode(
+            props.extra,
+            () => (props.danger && hovered() && isDropdown ? token().colorTextLightSolid : colors().groupText),
+            {
+              color: props.danger && hovered() && isDropdown ? token().colorTextLightSolid : colors().groupText,
+              fontSize: token().fontSizeSM,
+            },
+          )}
         </View>
       </If>
 
@@ -259,7 +296,7 @@ export function MenuItem(props: MenuItemProps): JSX.Element {
               ? (props.danger ? token().colorError : token().colorPrimary)
               : "transparent",
             transitionProperty: "background-color",
-            transitionDuration: 300,
+            transitionDuration: motionDuration(token(), 300),
             transitionTimingFunction: "cubic-bezier(0.645, 0.045, 0.355, 1)",
           }}
         />
@@ -272,7 +309,7 @@ export function MenuItem(props: MenuItemProps): JSX.Element {
       {() => {
         const ttProps = typeof props.tooltip === "object" && props.tooltip ? props.tooltip : {};
         return (
-          <Tooltip placement="right" title={labelContent()} {...ttProps}>
+          <Tooltip placement={isRtl() ? "left" : "right"} title={labelContent()} {...ttProps}>
             {rowEl}
           </Tooltip>
         );

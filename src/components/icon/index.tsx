@@ -123,6 +123,7 @@ const STROKE_ICON_PATHS: Partial<Record<IconName, string>> = {
 
 const CURRENT_TOKEN_RE = /CURRENT/g;
 const BGCOLOR_TOKEN_RE = /BGCOLOR/g;
+const CURRENT_COLOR_RE = /currentColor/gi;
 
 function buildSvgUri(name: IconName, color: string, strokeWidth = 1.8, bgColor = "#ffffff"): string {
   const shared = INTERNAL_ICON_BUILDERS[name];
@@ -153,10 +154,11 @@ export function Icon(props: IconProps): JSX.Element {
   const color = () => props.color ?? overrideBox()?.get() ?? inheritedColor?.() ?? token().colorText;
   const src = computed(() =>
     props.svg
-      ? encodeSvgUri(props.svg.trim())
+      ? encodeSvgUri(props.svg.trim().replace(CURRENT_COLOR_RE, color()))
       : buildSvgUri(props.name ?? "info-circle", color(), props.strokeWidth ?? 1.8, token().colorBgContainer),
   );
   const clickable = () => Boolean(props.onClick || props.onPress);
+  const spinning = () => Boolean(props.spin && token().motion !== false);
 
   const img = (
     <Image
@@ -165,10 +167,10 @@ export function Icon(props: IconProps): JSX.Element {
         width: size(),
         height: size(),
         objectFit: "contain",
-        animationName: props.spin ? "spin" : undefined,
-        animationDuration: props.spin ? 1000 : undefined,
-        animationTimingFunction: props.spin ? "linear" : undefined,
-        animationIterationCount: props.spin ? "infinite" : undefined,
+        animationName: spinning() ? "spin" : undefined,
+        animationDuration: spinning() ? 1000 : undefined,
+        animationTimingFunction: spinning() ? "linear" : undefined,
+        animationIterationCount: spinning() ? "infinite" : undefined,
         transform: props.rotate ? [{ rotate: `${props.rotate}deg` }] : undefined,
       }}
     />
@@ -177,6 +179,18 @@ export function Icon(props: IconProps): JSX.Element {
   const el = (
     <View
       class={props.class}
+      role={clickable() ? "button" : undefined}
+      focusable={clickable() ? true : undefined}
+      focusVisibleStyle={
+        clickable()
+          ? {
+              outlineWidth: 2,
+              outlineOffset: 1,
+              outlineColor: token().colorPrimaryBorder,
+              outlineStyle: "solid",
+            }
+          : undefined
+      }
       accessibilityLabel={props.accessibilityLabel}
       onPress={clickable() ? () => { props.onClick?.(); props.onPress?.(); } : undefined}
       style={mergeStyles(

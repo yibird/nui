@@ -1,11 +1,13 @@
 import { cleanup, computed, context, effect, signal, untracked, View, windowSize } from "nsh";
 import type { JSX, ViewRef } from "nsh";
 import { useMergedState } from "../_hooks";
+import { motionDuration } from "../_internal";
 import { genUid, isEmptyNode, renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles, parseSize } from "../_utils/style";
-import { useToken } from "../../theme";
-import { Bars, Left, Right } from "../_icons";
+import { mixColors, useToken } from "../../theme";
+import { useConfig } from "../config-provider";
+import { Bars, Left, renderTintedNode, Right } from "../_icons";
 import type { SiderBreakpoint, SiderTheme, LayoutContextValue, LayoutSiderContextValue, BasicLayoutProps, LayoutProps, LayoutSiderProps } from "./types";
 
 export type { SiderBreakpoint, CollapseType, SiderTheme, SiderSemanticName, LayoutContextValue, LayoutSiderContextValue, BasicLayoutProps, LayoutProps, LayoutSiderSemanticClassNames, LayoutSiderSemanticStyles, LayoutSiderClassNamesType, LayoutSiderStylesType, LayoutSiderProps } from "./types";
@@ -94,7 +96,7 @@ export function LayoutHeader(props: BasicLayoutProps): JSX.Element {
         props.style,
       )}
     >
-      {renderNode(props.children, { color: "#ffffff", fontSize: token().fontSize })}
+      {renderNode(props.children, { color: token().isDark ? token().colorText : token().colorTextLightSolid, fontSize: token().fontSize })}
     </View>
   );
 }
@@ -142,6 +144,8 @@ export function LayoutContent(props: BasicLayoutProps): JSX.Element {
 
 export function LayoutSider(props: LayoutSiderProps): JSX.Element {
   const { token } = useToken();
+  const cfg = useConfig();
+  const isRtl = () => cfg.direction() === "rtl";
   const layoutCtx = LayoutContext();
   const siderId = genUid("sider");
   let siderRef: ViewRef | null = null;
@@ -180,12 +184,10 @@ export function LayoutSider(props: LayoutSiderProps): JSX.Element {
       props.onBreakpoint?.(isBelow);
       if (isInitial) {
         if (isBelow && !untracked(collapsed)) {
-          scheduleLayoutAnim();
           setCollapsed(true);
           props.onCollapse?.(true, "responsive");
         }
       } else if (untracked(collapsed) !== isBelow) {
-        scheduleLayoutAnim();
         setCollapsed(isBelow);
         props.onCollapse?.(isBelow, "responsive");
       }
@@ -193,7 +195,6 @@ export function LayoutSider(props: LayoutSiderProps): JSX.Element {
   });
 
   const handleToggle = () => {
-    scheduleLayoutAnim();
     const next = !collapsed();
     setCollapsed(next);
     props.onCollapse?.(next, "clickTrigger");
@@ -237,7 +238,8 @@ export function LayoutSider(props: LayoutSiderProps): JSX.Element {
   const fgColor = () => (isLight() ? token().colorText : "#ffffff");
 
   const renderDefaultTriggerIcon = () => {
-    const isLeft = collapsed() ? Boolean(props.reverseArrow) : !props.reverseArrow;
+    const baseLeft = collapsed() ? Boolean(props.reverseArrow) : !props.reverseArrow;
+    const isLeft = isRtl() ? !baseLeft : baseLeft;
     return isLeft
       ? <Left size={14} color={fgColor()} />
       : <Right size={14} color={fgColor()} />;
@@ -267,7 +269,7 @@ export function LayoutSider(props: LayoutSiderProps): JSX.Element {
             flexShrink: 0,
             zIndex: showZeroTrigger() ? 10 : undefined,
             transitionProperty: "all",
-            transitionDuration: 200,
+            transitionDuration: motionDuration(token(), 200),
             transitionTimingFunction: "cubic-bezier(0.2, 0, 0, 1)",
           },
           sem().styles.root,
@@ -290,7 +292,18 @@ export function LayoutSider(props: LayoutSiderProps): JSX.Element {
         <If when={showBottomTrigger()}>
           <View
             role="button"
+            focusable
+            accessibilityLabel={collapsed() ? "Expand sider" : "Collapse sider"}
+            focusVisibleStyle={{
+              outlineWidth: 2,
+              outlineOffset: -2,
+              outlineColor: token().colorPrimaryBorder,
+              outlineStyle: "solid",
+            }}
             onPress={handleToggle}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") handleToggle();
+            }}
             style={{
               height: 48,
               backgroundColor: triggerBg(),
@@ -302,16 +315,29 @@ export function LayoutSider(props: LayoutSiderProps): JSX.Element {
               flexShrink: 0,
             }}
             hoverStyle={{
-              backgroundColor: isLight() ? token().colorFillTertiary : "#002c52",
+              backgroundColor: isLight()
+                ? mixColors(token().colorBgContainer, token().isDark ? "#ffffff" : "#000000", token().isDark ? 8 : 4)
+                : "#002c52",
             }}
           >
-            {!isEmptyNode(props.trigger) ? renderNode(props.trigger, { color: fgColor() }) : renderDefaultTriggerIcon()}
+            {!isEmptyNode(props.trigger) ? renderTintedNode(props.trigger, fgColor, { color: fgColor() }) : renderDefaultTriggerIcon()}
           </View>
         </If>
         <If when={showZeroTrigger()}>
           <View
             role="button"
+            focusable
+            accessibilityLabel={collapsed() ? "Expand sider" : "Collapse sider"}
+            focusVisibleStyle={{
+              outlineWidth: 2,
+              outlineOffset: 1,
+              outlineColor: token().colorPrimaryBorder,
+              outlineStyle: "solid",
+            }}
             onPress={handleToggle}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") handleToggle();
+            }}
             style={mergeStyles(
               {
                 position: "absolute",
@@ -331,16 +357,18 @@ export function LayoutSider(props: LayoutSiderProps): JSX.Element {
                 cursor: "pointer",
                 zIndex: 10,
                 transitionProperty: "background-color",
-                transitionDuration: 300,
+                transitionDuration: motionDuration(token(), 300),
               },
               props.zeroWidthTriggerStyle,
             )}
             hoverStyle={{
-              backgroundColor: isLight() ? token().colorFillTertiary : "#002140",
+              backgroundColor: isLight()
+                ? mixColors(token().colorBgContainer, token().isDark ? "#ffffff" : "#000000", token().isDark ? 8 : 4)
+                : "#002140",
             }}
           >
             {!isEmptyNode(props.trigger)
-              ? renderNode(props.trigger, { color: fgColor() })
+              ? renderTintedNode(props.trigger, fgColor, { color: fgColor() })
               : <Bars size={18} color={fgColor()} />}
           </View>
         </If>

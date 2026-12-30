@@ -17,9 +17,18 @@ export type ResponsiveAligns = Partial<Record<Breakpoint, RowAlign>>;
 
 export type ResponsiveJustify = Partial<Record<Breakpoint, RowJustify>>;
 
+export interface RowColEntry {
+  id: string;
+  hasOrder: () => boolean;
+  getOrder: () => number;
+  renderCol: () => JSX.Element;
+}
+
 export interface RowContextValue {
   gutter: () => [number, number];
   wrap: () => boolean | undefined;
+  hasAnyOrder?: () => boolean;
+  registerCol?: (entry: RowColEntry) => () => void;
 }
 
 export interface RowProps {

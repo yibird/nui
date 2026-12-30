@@ -5,16 +5,17 @@ import { PopupOverlay, TriggerActionContext, type AntdPlacement } from "../_inte
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
+import { useConfig } from "../config-provider";
 import { Button as NuiButton } from "../button";
 import { Ellipsis } from "../_icons";
 import { Menu, MenuOverrideContext } from "../menu";
-import { SpaceCompact } from "../space";
+import { SpaceCompact, SpaceCompactContext } from "../space";
 import type { DropdownPlacement, DropdownTrigger, DropdownProps, DropdownButtonProps } from "./types";
 
 export type { DropdownPlacement, DropdownTrigger, DropdownArrowOptions, DropdownSemanticClassNames, DropdownSemanticStyles, DropdownClassNamesType, DropdownStylesType, DropdownEmits, DropdownEmitsProps, DropdownProps, DropdownButtonProps } from "./types";
 
-function mapDropdownPlacement(p?: DropdownPlacement): AntdPlacement {
-  if (!p || p === "bottomLeft") return "bottomLeft";
+function mapDropdownPlacement(p?: DropdownPlacement, isRtl = false): AntdPlacement {
+  if (!p) return isRtl ? "bottomRight" : "bottomLeft";
   if (p === "bottomCenter") return "bottom";
   if (p === "topCenter") return "top";
   return p;
@@ -22,11 +23,14 @@ function mapDropdownPlacement(p?: DropdownPlacement): AntdPlacement {
 
 function DropdownComponent(props: DropdownProps): JSX.Element {
   const { token } = useToken();
+  const cfg = useConfig();
+  const isRtl = () => cfg.direction() === "rtl";
+  const inCompact = SpaceCompactContext() !== null;
 
   const floating = useFloating({
     open: () => props.open,
     defaultOpen: () => props.defaultOpen,
-    placement: () => mapDropdownPlacement(props.placement),
+    placement: () => mapDropdownPlacement(props.placement, isRtl()),
     trigger: () => props.trigger ?? ["hover"],
     disabled: () => Boolean(props.disabled),
     mouseEnterDelay: () => props.mouseEnterDelay ?? 0.15,
@@ -114,7 +118,7 @@ function DropdownComponent(props: DropdownProps): JSX.Element {
         )}
         style={mergeStyles(
           {
-            width: "fit-content",
+            width: inCompact ? undefined : "fit-content",
             cursor: props.disabled ? "not-allowed" : floating.hasTrigger("click") ? "pointer" : undefined,
           },
           props.style,
@@ -129,11 +133,13 @@ function DropdownComponent(props: DropdownProps): JSX.Element {
       <PopupOverlay
         open={floating.open() && !props.disabled}
         anchor={floating.anchor()}
-        placement={mapDropdownPlacement(props.placement)}
+        placement={mapDropdownPlacement(props.placement, isRtl())}
+        destroyOnHidden={props.destroyOnHidden}
         motion="slide"
         duration={200}
         arrow={hasArrow()}
         arrowColor={token().colorBgElevated}
+        arrowPointAtCenter={typeof props.arrow === "object" ? props.arrow.pointAtCenter : undefined}
         offset={hasArrow() ? 10 : 4}
         onPressOutside={() => floating.setOpen(false, "outside")}
         onCancel={floating.floatingHandlers.onCancel}
@@ -158,52 +164,84 @@ function DropdownComponent(props: DropdownProps): JSX.Element {
   );
 }
 
-export function DropdownButton(props: DropdownButtonProps): JSX.Element {
-  const mainBtn = (
-    <NuiButton
-      type={props.type}
-      size={props.size}
-      danger={props.danger}
-      loading={props.loading}
-      disabled={props.disabled}
-      onClick={() => {
-        if (props.disabled || props.loading) return;
-        props.onClick?.();
-        props.onPress?.();
-      }}
-    >
-      {props.children}
-    </NuiButton>
-  );
-
-  const DropdownTriggerButton = () => (
-    <NuiButton
-      type={props.type}
-      size={props.size}
-      danger={props.danger}
-      disabled={props.disabled}
-      icon={props.icon !== undefined ? props.icon : <Ellipsis size={14} />}
-      style={
-        props.type === "primary" && !props.disabled
-          ? { borderLeftWidth: 1, borderLeftColor: "rgba(255,255,255,0.28)" }
-          : undefined
-      }
-    />
-  );
-
-  const triggerBtn = <DropdownTriggerButton />;
-
-  const pair = computed<[JSX.Element, JSX.Element]>(() =>
-    props.buttonsRender ? props.buttonsRender([mainBtn, triggerBtn]) : [mainBtn, triggerBtn],
-  );
+function DropdownButtonInner(props: DropdownButtonProps): JSX.Element {
+  if (props.buttonsRender) {
+    const mainBtn = (
+      <NuiButton
+        type={props.type}
+        size={props.size}
+        danger={props.danger}
+        ghost={props.ghost}
+        htmlType={props.htmlType}
+        href={props.href}
+        loading={props.loading}
+        disabled={props.disabled}
+        onClick={() => {
+          if (props.disabled) return;
+          props.onClick?.();
+          props.onPress?.();
+        }}
+      >
+        {props.children}
+      </NuiButton>
+    );
+    const triggerBtn = (
+      <NuiButton
+        type={props.type}
+        size={props.size}
+        danger={props.danger}
+        ghost={props.ghost}
+        disabled={props.disabled}
+        accessibilityLabel="Open menu"
+        icon={props.icon !== undefined ? props.icon : <Ellipsis size={14} />}
+      />
+    );
+    const pair = props.buttonsRender([mainBtn, triggerBtn]);
+    return (
+      <>
+        {pair[0]}
+        <DropdownComponent
+          menu={props.menu}
+          trigger={props.trigger}
+          placement={props.placement ?? "bottomRight"}
+          arrow={props.arrow}
+          disabled={props.disabled}
+          open={props.open}
+          defaultOpen={props.defaultOpen}
+          onOpenChange={props.onOpenChange}
+          onMenuClick={props.onMenuClick}
+          popupRender={props.popupRender}
+          dropdownRender={props.dropdownRender}
+          autoAdjustOverflow={props.autoAdjustOverflow}
+          destroyOnHidden={props.destroyOnHidden}
+          classes={props.classes}
+          styles={props.styles}
+        >
+          {pair[1]}
+        </DropdownComponent>
+      </>
+    );
+  }
 
   return (
-    <SpaceCompact
-      size={props.size}
-      class={cx(props.rootClass, props.class)}
-      style={props.style}
-    >
-      {pair()[0]}
+    <>
+      <NuiButton
+        type={props.type}
+        size={props.size}
+        danger={props.danger}
+        ghost={props.ghost}
+        htmlType={props.htmlType}
+        href={props.href}
+        loading={props.loading}
+        disabled={props.disabled}
+        onClick={() => {
+          if (props.disabled) return;
+          props.onClick?.();
+          props.onPress?.();
+        }}
+      >
+        {props.children}
+      </NuiButton>
       <DropdownComponent
         menu={props.menu}
         trigger={props.trigger}
@@ -221,8 +259,28 @@ export function DropdownButton(props: DropdownButtonProps): JSX.Element {
         classes={props.classes}
         styles={props.styles}
       >
-        {pair()[1]}
+        <NuiButton
+          type={props.type}
+          size={props.size}
+          danger={props.danger}
+          ghost={props.ghost}
+          disabled={props.disabled}
+          accessibilityLabel="Open menu"
+          icon={props.icon !== undefined ? props.icon : <Ellipsis size={14} />}
+        />
       </DropdownComponent>
+    </>
+  );
+}
+
+export function DropdownButton(props: DropdownButtonProps): JSX.Element {
+  return (
+    <SpaceCompact
+      size={props.size}
+      class={cx(props.rootClass, props.class)}
+      style={props.style}
+    >
+      <DropdownButtonInner {...props} />
     </SpaceCompact>
   );
 }

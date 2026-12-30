@@ -1,7 +1,8 @@
 import { cleanup, computed, effect, openUrl, signal, Text, View } from "nsh";
-import type { JSX, PressEvent, StyleProp, TextStyle, ViewStyle } from "nsh";
+import type { JSX, PressEvent, StyleProp, TextStyle, ViewRef, ViewStyle } from "nsh";
 import { Button as BaseButton } from "nsh/base";
-import { useWave } from "../_internal/WaveEffect";
+import { motionDuration, useWave } from "../_internal";
+import { isFunc } from "../_utils/is";
 import { isEmptyNode, renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
@@ -9,7 +10,7 @@ import { useToken, type GlobalToken } from "../../theme";
 import { TriggerActionContext } from "../_internal/TriggerContext";
 import { normalizeSize, useConfig } from "../config-provider";
 import { FormActionsContext } from "../form/context";
-import { IconColorContext, Loading } from "../_icons";
+import { IconColorContext, Loading, renderTintedNode } from "../_icons";
 import { getCompactRadiusStyle, useCompactItem } from "../space/context";
 import type { LegacyButtonType, ButtonShape, ButtonVariantType, ButtonColorType, BaseButtonProps, ButtonProps } from "./types";
 
@@ -19,6 +20,17 @@ const CJK_TWO_CHAR_RE = /^[\u4e00-\u9fa5]{2}$/;
 
 export function isTwoCNChar(str: string): boolean {
   return CJK_TWO_CHAR_RE.test(str);
+}
+
+function extractSingleString(node: unknown): string | null {
+  let cur: unknown = node;
+  for (let i = 0; i < 4 && isFunc(cur); i++) {
+    cur = (cur as () => unknown)();
+  }
+  if (Array.isArray(cur) && cur.length === 1) {
+    return extractSingleString(cur[0]);
+  }
+  return typeof cur === "string" ? cur : null;
 }
 
 export function isUnBorderedButtonVariant(type?: ButtonVariantType): type is "link" | "text" {
@@ -197,13 +209,13 @@ function resolveVisual(
         bgHover: "transparent",
         bgActive: "transparent",
         border: ghostBorder,
-        borderHover: isDefault ? t.colorWhite : c.hover,
-        borderActive: isDefault ? t.colorWhite : c.active,
+        borderHover: isDefault ? t.colorPrimaryHover : c.hover,
+        borderActive: isDefault ? t.colorPrimaryActive : c.active,
         borderStyle: "solid",
         borderWidth: t.lineWidth,
         text: ghostText,
-        textHover: isDefault ? t.colorWhite : c.hover,
-        textActive: isDefault ? t.colorWhite : c.active,
+        textHover: isDefault ? t.colorPrimaryHover : c.hover,
+        textActive: isDefault ? t.colorPrimaryActive : c.active,
         shadow: undefined,
       };
     }
@@ -216,7 +228,7 @@ function resolveVisual(
       borderHover: "transparent",
       borderActive: "transparent",
       borderStyle: "solid",
-      borderWidth: 0,
+      borderWidth: t.lineWidth,
       text: solidText,
       textHover: solidText,
       textActive: solidText,
@@ -271,8 +283,8 @@ function resolveVisual(
       border: "transparent",
       borderHover: "transparent",
       borderActive: "transparent",
-      borderStyle: "none",
-      borderWidth: 0,
+      borderStyle: "solid",
+      borderWidth: t.lineWidth,
       text: isDefault ? t.colorText : c.text,
       textHover: isDefault ? t.colorText : c.textHover,
       textActive: isDefault ? t.colorText : c.textActive,
@@ -307,9 +319,9 @@ function resolveVisual(
     borderActive: "transparent",
     borderStyle: "none",
     borderWidth: 0,
-    text: color === "primary" ? t.colorLink : isDefault ? t.colorLink : c.text,
-    textHover: color === "primary" ? t.colorLinkHover : isDefault ? t.colorLinkHover : c.textHover,
-    textActive: color === "primary" ? t.colorLinkActive : isDefault ? t.colorLinkActive : c.textActive,
+    text: color === "primary" ? t.colorLink : isDefault ? t.colorText : c.text,
+    textHover: color === "primary" ? t.colorLinkHover : isDefault ? t.colorPrimaryHover : c.textHover,
+    textActive: color === "primary" ? t.colorLinkActive : isDefault ? t.colorPrimaryActive : c.textActive,
     shadow: undefined,
   };
 }
@@ -324,6 +336,15 @@ export function Button(props: ButtonProps): JSX.Element {
   const hovered = signal(false);
   const pressed = signal(false);
   const wave = useWave();
+  let btnRef: ViewRef | null = null;
+  let didAutoFocus = false;
+
+  effect(() => {
+    if (props.autoFocus && !didAutoFocus) {
+      didAutoFocus = true;
+      queueMicrotask(() => btnRef?.focus());
+    }
+  });
 
   const loadingDelay = computed<number>(() => {
     const l = props.loading;
@@ -383,7 +404,25 @@ export function Button(props: ButtonProps): JSX.Element {
   const hasContent = computed(() => !isEmptyNode(props.children));
   const isIconOnly = computed(() => !hasContent() && (!isEmptyNode(props.icon) || innerLoading()));
 
-  const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
+  const sem = computed(() => {
+    const globalBtn = cfg.components().button;
+    const base = resolveSemantic(props, props.classes, props.styles);
+    if (!globalBtn?.classes && !globalBtn?.styles) return base;
+    const gCls = globalBtn.classes ?? {};
+    const gSty = globalBtn.styles ?? {};
+    return {
+      classes: {
+        root: cx(gCls.root, base.classes.root),
+        icon: cx(gCls.icon, base.classes.icon),
+        content: cx(gCls.content, base.classes.content),
+      },
+      styles: {
+        root: mergeStyles(gSty.root, base.styles.root),
+        icon: mergeStyles(gSty.icon, base.styles.icon),
+        content: mergeStyles(gSty.content, base.styles.content),
+      },
+    };
+  });
 
   const visual = computed(() =>
     resolveVisual(resolvedColor(), resolvedVariant(), Boolean(props.ghost), isDisabled(), token()),
@@ -394,16 +433,15 @@ export function Button(props: ButtonProps): JSX.Element {
     const color = resolvedColor();
     const variant = resolvedVariant();
     const v = visual();
+    if (color === "default") return t.colorPrimary;
     if (variant === "solid") {
-      if (props.ghost) return color === "default" ? t.colorWhite : v.border;
-      return v.bg;
+      return props.ghost ? v.border : v.bg;
     }
     if (variant === "outlined" || variant === "dashed") {
-      if (props.ghost) return color === "default" ? t.colorWhite : v.border;
-      return color === "default" ? t.colorPrimary : v.border;
+      return v.border;
     }
     // filled
-    return color === "default" ? t.colorPrimary : getColorSet(color, t).base;
+    return getColorSet(color, t).base;
   });
 
   const canWave = computed(() => {
@@ -453,18 +491,19 @@ export function Button(props: ButtonProps): JSX.Element {
   const radiusStyle = computed<ViewStyle>(() => {
     const m = metrics();
     const sh = shape();
-    const baseRadius = sh === "circle" || sh === "round" ? m.height / 2 : m.borderRadius;
+    const baseRadius = sh === "circle" || sh === "round" ? Math.round(m.height / 2) : m.borderRadius;
     return getCompactRadiusStyle(
       baseRadius,
       compactPos(),
       compact?.compactDirection() === "vertical",
       visual().borderWidth,
+      cfg.direction() === "rtl",
     );
   });
 
   const activeTextColor = computed(() => {
     const v = visual();
-    if (isDisabled()) return v.text;
+    if (isBlockedPress()) return v.text;
     if (pressed()) return v.textActive;
     if (hovered()) return v.textHover;
     return v.text;
@@ -488,10 +527,18 @@ export function Button(props: ButtonProps): JSX.Element {
       },
       sem().styles.content as StyleProp<TextStyle>,
     );
-    if (typeof ch === "string" && shouldInsertSpace() && isTwoCNChar(ch) && !isIconOnly()) {
+    const singleStr = extractSingleString(ch);
+    if (
+      singleStr !== null &&
+      shouldInsertSpace() &&
+      isTwoCNChar(singleStr) &&
+      isEmptyNode(props.icon) &&
+      !innerLoading() &&
+      !isUnBorderedButtonVariant(resolvedVariant())
+    ) {
       return (
         <Text class={sem().classes.content} style={textStyle}>
-          {`${ch[0]} ${ch[1]}`}
+          {`${singleStr[0]} ${singleStr[1]}`}
         </Text>
       );
     }
@@ -504,7 +551,7 @@ export function Button(props: ButtonProps): JSX.Element {
       if (typeof l === "object" && l?.icon !== undefined) {
         return (
           <View class={sem().classes.icon} style={mergeStyles({ alignItems: "center", justifyContent: "center" }, sem().styles.icon as StyleProp<ViewStyle>)}>
-            {typeof l.icon === "function" ? l.icon() : l.icon}
+            {renderTintedNode(l.icon, activeTextColor, { fontSize: metrics().iconSize, color: activeTextColor() })}
           </View>
         );
       }
@@ -517,7 +564,7 @@ export function Button(props: ButtonProps): JSX.Element {
     if (!isEmptyNode(props.icon)) {
       return (
         <View class={sem().classes.icon} style={mergeStyles({ alignItems: "center", justifyContent: "center" }, sem().styles.icon as StyleProp<ViewStyle>)}>
-          {renderNode(props.icon, { fontSize: metrics().iconSize, color: activeTextColor() })}
+          {renderTintedNode(props.icon, activeTextColor, { fontSize: metrics().iconSize, color: activeTextColor() })}
         </View>
       );
     }
@@ -546,10 +593,11 @@ export function Button(props: ButtonProps): JSX.Element {
     const sh = shape();
     const iconOnly = isIconOnly();
     const isCircleOrSquare = sh === "circle" || sh === "square";
-    const isFixedSquare = iconOnly || sh === "square";
+    const isFixedSquare = iconOnly || sh === "square" || sh === "circle";
     const p = compactPos();
     const elevatedZ = p && (hovered() || pressed()) ? 2 : undefined;
     return {
+      position: "relative",
       display: "flex",
       flexDirection: iconPlacement() === "end" ? "row-reverse" : "row",
       alignItems: "center",
@@ -558,7 +606,7 @@ export function Button(props: ButtonProps): JSX.Element {
       height: m.height,
       width: props.block ? "100%" : isFixedSquare ? m.height : undefined,
       minWidth: iconOnly || isCircleOrSquare ? m.height : undefined,
-      paddingHorizontal: isFixedSquare ? 0 : sh === "circle" ? Math.round(m.height / 4) : m.paddingHorizontal,
+      paddingHorizontal: isFixedSquare ? 0 : sh === "round" ? Math.round(m.height / 2) : m.paddingHorizontal,
       backgroundColor: v.bg,
       borderWidth: v.borderWidth,
       borderColor: v.border,
@@ -568,8 +616,8 @@ export function Button(props: ButtonProps): JSX.Element {
       cursor: isDisabled() ? "not-allowed" : innerLoading() ? "default" : "pointer",
       flexShrink: props.block ? 1 : 0,
       zIndex: elevatedZ,
-      transitionProperty: "all",
-      transitionDuration: 200,
+      transitionProperty: "background-color, border-color, box-shadow, color, opacity",
+      transitionDuration: motionDuration(token(), 200),
       transitionTimingFunction: "cubic-bezier(0.645, 0.045, 0.355, 1)",
       ...radiusStyle(),
     };
@@ -595,6 +643,9 @@ export function Button(props: ButtonProps): JSX.Element {
 
   return (
     <BaseButton
+      ref={(r) => {
+        btnRef = r;
+      }}
       disabled={isDisabled()}
       busy={innerLoading()}
       role={props.href ? "link" : "button"}
@@ -616,7 +667,9 @@ export function Button(props: ButtonProps): JSX.Element {
         cursor: "not-allowed",
       }}
       onPress={handlePress}
-      onPressDown={() => pressed.set(true)}
+      onPressDown={() => {
+        if (!isBlockedPress()) pressed.set(true);
+      }}
       onPressUp={() => pressed.set(false)}
       onMouseEnter={(e) => {
         hovered.set(true);
@@ -628,6 +681,29 @@ export function Button(props: ButtonProps): JSX.Element {
         props.onMouseLeave?.(e);
       }}
     >
+      <If
+        when={
+          Boolean(compactPos()) &&
+          !compactPos()!.isFirst &&
+          resolvedVariant() === "solid" &&
+          !props.ghost &&
+          !isDisabled()
+        }
+      >
+        <View
+          style={{
+            position: "absolute",
+            ...(compact?.compactDirection() === "vertical"
+              ? { top: 0, left: 0, right: 0, height: 1 }
+              : cfg.direction() === "rtl"
+                ? { right: 0, top: 0, bottom: 0, width: 1 }
+                : { left: 0, top: 0, bottom: 0, width: 1 }),
+            backgroundColor: "rgba(255, 255, 255, 0.25)",
+            pointerEvents: "none",
+            zIndex: 1,
+          }}
+        />
+      </If>
       {wave.view({
         borderWidth: visual().borderWidth,
         borderRadii: (() => {

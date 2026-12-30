@@ -1,10 +1,12 @@
 import { cleanup, computed, signal, View } from "nsh";
 import type { JSX, TextStyle, ViewStyle } from "nsh";
+import { isFunc } from "../_utils/is";
 import { genUid, isEmptyNode, renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { normalizeSize, useConfig, type SizeType } from "../config-provider";
+import { renderTintedNode } from "../_icons";
 import { getCompactRadiusStyle, SpaceCompactContext, useCompactItem, type SpaceCompactItemContextValue, type SpaceCompactPosition } from "./context";
 import type { SpaceSize, SpaceOrientation, SpaceAlign, SpaceProps, SpaceCompactProps, SpaceAddonProps } from "./types";
 
@@ -176,11 +178,15 @@ export function SpaceAddon(props: SpaceAddonProps): JSX.Element {
     }
 
     if (isDisabled) {
-      bg = t.colorBgContainerDisabled;
-      if (variant === "outlined") borderColor = t.colorBorderDisabled;
+      if (variant !== "underlined" && variant !== "borderless") {
+        bg = t.colorBgContainerDisabled;
+      }
+      if (variant === "outlined" || variant === "underlined") {
+        borderColor = t.colorBorderDisabled;
+      }
     }
 
-    const radiusStyle = getCompactRadiusStyle(r, p, isVert, borderWidth);
+    const radiusStyle = getCompactRadiusStyle(r, p, isVert, borderWidth, cfg.direction() === "rtl");
 
     return {
       height: height(),
@@ -216,7 +222,11 @@ export function SpaceAddon(props: SpaceAddonProps): JSX.Element {
       testID={props.testID}
       style={mergeStyles(addonStyle(), props.style)}
     >
-      {renderNode(props.children, textStyle())}
+      {renderTintedNode(
+        props.children,
+        () => (typeof textStyle().color === "string" ? (textStyle().color as string) : undefined),
+        textStyle(),
+      )}
     </View>
   );
 }
@@ -262,35 +272,51 @@ function SpaceComponent(props: SpaceProps): JSX.Element {
       }
     >
       {() => {
+        const flattenValidChildren = (node: JSX.Element): JSX.Element[] => {
+          if (Array.isArray(node)) {
+            const out: JSX.Element[] = [];
+            for (const item of node) {
+              out.push(...flattenValidChildren(item));
+            }
+            return out;
+          }
+          return isEmptyNode(node) ? [] : [node];
+        };
+
         const renderContent = (): JSX.Element => {
           const sep = separatorNode();
-          const rawChildren = props.children;
-          if (!isEmptyNode(sep) && Array.isArray(rawChildren)) {
-            const valid = rawChildren.filter((c) => !isEmptyNode(c));
-            const out: JSX.Element[] = [];
-            valid.forEach((child, idx) => {
+          const hasItemSlot = Boolean(sem().classes.item || sem().styles.item);
+          if (isEmptyNode(sep) && !hasItemSlot) {
+            return renderNode(props.children, { color: token().colorText, fontSize: token().fontSize });
+          }
+          const valid = flattenValidChildren(props.children);
+          if (valid.length === 0) return null;
+          const out: JSX.Element[] = [];
+          valid.forEach((child, idx) => {
+            if (isFunc(child)) {
+              out.push(renderNode(child, { color: token().colorText, fontSize: token().fontSize }));
+            } else {
               out.push(
                 <View class={sem().classes.item} style={sem().styles.item}>
                   {renderNode(child, { color: token().colorText, fontSize: token().fontSize })}
                 </View>,
               );
-              if (idx < valid.length - 1) {
-                out.push(
-                  <View
-                    class={sem().classes.separator}
-                    style={mergeStyles(
-                      { alignItems: "center", justifyContent: "center" },
-                      sem().styles.separator,
-                    )}
-                  >
-                    {renderNode(sep, { color: token().colorTextQuaternary, fontSize: token().fontSize })}
-                  </View>,
-                );
-              }
-            });
-            return out;
-          }
-          return renderNode(rawChildren, { color: token().colorText, fontSize: token().fontSize });
+            }
+            if (!isEmptyNode(sep) && idx < valid.length - 1) {
+              out.push(
+                <View
+                  class={sem().classes.separator}
+                  style={mergeStyles(
+                    { alignItems: "center", justifyContent: "center" },
+                    sem().styles.separator,
+                  )}
+                >
+                  {renderNode(sep, { color: token().colorTextQuaternary, fontSize: token().fontSize })}
+                </View>,
+              );
+            }
+          });
+          return out;
         };
 
         return (

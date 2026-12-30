@@ -1,12 +1,13 @@
 import { Animated, batch, cleanup, computed, context, createAnimatedValue, effect, signal, View } from "nsh";
-import type { JSX } from "nsh";
+import type { JSX, ViewRef } from "nsh";
 import { EASE_OUT } from "../_constant/motion";
+import { motionDuration } from "../_internal";
 import { isObject } from "../_utils/is";
-import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { Affix } from "../affix";
+import { renderTintedNode } from "../_icons";
 import { useConfig } from "../config-provider";
 import type { AnchorDirection, AnchorClickEvent, AnchorLinkInfo, AnchorLinkProps, AnchorLinkItemProps, AnchorProps, AnchorContextType } from "./types";
 
@@ -47,8 +48,10 @@ function flattenAnchorItems(
 
 export function AnchorLink(props: AnchorLinkProps): JSX.Element {
   const ctx = AnchorContext();
+  const cfg = useConfig();
   const { token } = useToken();
   const hovered = signal(false);
+  const isRtl = () => cfg.direction() === "rtl";
 
   const isHorizontal = () => (ctx?.direction() ?? "vertical") === "horizontal";
   const isActive = () => {
@@ -85,6 +88,22 @@ export function AnchorLink(props: AnchorLinkProps): JSX.Element {
     return token().colorText;
   };
 
+  const ownRect = signal<{ x: number; y: number; width: number; height: number } | null>(null);
+  const childrenOffsetY = signal(0);
+
+  effect(() => {
+    const r = ownRect();
+    const pY = ctx?.parentY?.() ?? 0;
+    if (r) {
+      ctx?.reportLayout(props.href, {
+        x: r.x,
+        y: pY + r.y,
+        width: r.width,
+        height: r.height,
+      });
+    }
+  });
+
   return (
     <View
       class={cx(
@@ -99,16 +118,22 @@ export function AnchorLink(props: AnchorLinkProps): JSX.Element {
               paddingVertical: token().paddingXXS,
               flexShrink: 0,
             }
-          : {
-              paddingLeft: 16 + indent(),
-              paddingRight: 0,
-              paddingVertical: depth() > 0 ? 2 : 4,
-            },
+          : isRtl()
+            ? {
+                paddingLeft: 0,
+                paddingRight: 16 + indent(),
+                paddingVertical: depth() > 0 ? 2 : 4,
+              }
+            : {
+                paddingLeft: 16 + indent(),
+                paddingRight: 0,
+                paddingVertical: depth() > 0 ? 2 : 4,
+              },
         ctx?.styles().item,
         props.style,
       )}
       onLayout={(e) => {
-        ctx?.reportLayout(props.href, {
+        ownRect.set({
           x: e.bounds.origin.x,
           y: e.bounds.origin.y,
           width: e.bounds.size.width,
@@ -118,6 +143,13 @@ export function AnchorLink(props: AnchorLinkProps): JSX.Element {
     >
       <View
         role="link"
+        focusable
+        focusVisibleStyle={{
+          outlineWidth: 2,
+          outlineOffset: 1,
+          outlineColor: token().colorPrimaryBorder,
+          outlineStyle: "solid",
+        }}
         accessibilityState={{ selected: isActive() }}
         onPress={handlePress}
         onMouseEnter={() => hovered.set(true)}
@@ -127,17 +159,18 @@ export function AnchorLink(props: AnchorLinkProps): JSX.Element {
           {
             cursor: "pointer",
             paddingVertical: isHorizontal() ? 2 : 1,
+            borderRadius: token().borderRadiusXS,
           },
           ctx?.styles().itemTitle,
         )}
       >
-        {renderNode(props.title, {
+        {renderTintedNode(props.title, titleColor, {
           color: titleColor(),
           fontSize: token().fontSize,
           lineHeight: Math.round(token().fontSize * token().lineHeight),
           fontWeight: "400",
           transitionProperty: "color",
-          transitionDuration: 300,
+          transitionDuration: motionDuration(token(), 300),
         })}
       </View>
 
@@ -148,11 +181,19 @@ export function AnchorLink(props: AnchorLinkProps): JSX.Element {
               ? {
                   ...ctx,
                   depth: depth() + 1,
+                  parentY: () => (ctx.parentY?.() ?? 0) + (ownRect()?.y ?? 0) + childrenOffsetY(),
                 }
               : undefined
           }
         >
-          <View style={{ marginTop: 2 }}>{props.children}</View>
+          <View
+            style={{ marginTop: 2 }}
+            onLayout={(e) => {
+              childrenOffsetY.set(e.bounds.origin.y);
+            }}
+          >
+            {props.children}
+          </View>
         </AnchorContext.Provider>
       </If>
     </View>
@@ -160,8 +201,10 @@ export function AnchorLink(props: AnchorLinkProps): JSX.Element {
 }
 
 export function Anchor(props: AnchorProps): JSX.Element {
-  const { getPrefixCls } = useConfig();
+  const cfg = useConfig();
+  const { getPrefixCls } = cfg;
   const { token } = useToken();
+  const isRtl = () => cfg.direction() === "rtl";
 
   const innerActive = signal<string>(findFirstHref(props.items));
   const registeredLinks = new Map<string, number | undefined>();
@@ -173,6 +216,7 @@ export function Anchor(props: AnchorProps): JSX.Element {
   let hasIndicatorShown = false;
   let lastTargetPos: number | undefined;
   let activeIndicatorAnim: { stop: () => void } | null = null;
+  let indicatorRef: ViewRef | null = null;
 
   cleanup(() => {
     activeIndicatorAnim?.stop();
@@ -218,7 +262,10 @@ export function Anchor(props: AnchorProps): JSX.Element {
       });
       return;
     }
-    indicatorSize.set(targetSize);
+    if (indicatorSize() !== targetSize) {
+      indicatorRef?.animateLayout({ type: "bezier", bezier: [0.215, 0.61, 0.355, 1], duration: 300 });
+      indicatorSize.set(targetSize);
+    }
     if (lastTargetPos !== undefined && Math.abs(lastTargetPos - targetPos) <= 0.5) return;
     lastTargetPos = targetPos;
     activeIndicatorAnim?.stop();
@@ -237,11 +284,12 @@ export function Anchor(props: AnchorProps): JSX.Element {
   });
 
   const setActiveLink = (href: string) => {
-    const prev = innerActive();
+    const prevActive = activeLink();
     innerActive.set(href);
-    animateIndicatorTo(href);
-    if (prev !== href) {
-      props.onChange?.(href);
+    const nextActive = activeLink();
+    animateIndicatorTo(nextActive);
+    if (prevActive !== nextActive) {
+      props.onChange?.(nextActive);
     }
   };
 
@@ -293,7 +341,8 @@ export function Anchor(props: AnchorProps): JSX.Element {
     </Each>
   );
 
-  const showInk = () => props.showInkInFixed !== false || props.affix === false;
+  const shouldAffix = () => props.affix !== false;
+  const showInk = () => isHorizontal() || shouldAffix() || Boolean(props.showInkInFixed);
 
   const anchorContent = (
     <AnchorContext.Provider value={ctxValue}>
@@ -303,7 +352,8 @@ export function Anchor(props: AnchorProps): JSX.Element {
           {
             position: "relative",
             flexDirection: isHorizontal() ? "row" : "column",
-            paddingLeft: isHorizontal() ? 0 : token().paddingXXS,
+            paddingLeft: isHorizontal() || isRtl() ? 0 : token().paddingXXS,
+            paddingRight: !isHorizontal() && isRtl() ? token().paddingXXS : 0,
             paddingBottom: isHorizontal() ? 2 : 0,
           },
           semantic().styles.root,
@@ -323,7 +373,7 @@ export function Anchor(props: AnchorProps): JSX.Element {
               : {
                   top: 0,
                   bottom: 0,
-                  left: 0,
+                  ...(isRtl() ? { right: 0 } : { left: 0 }),
                   width: 2,
                 }),
             backgroundColor: token().colorSplit,
@@ -332,6 +382,9 @@ export function Anchor(props: AnchorProps): JSX.Element {
         />
         <If when={showInk() && indicatorVisible()}>
           <View
+            ref={(r) => {
+              indicatorRef = r;
+            }}
             class={semantic().classes.indicator}
             style={mergeStyles(
               isHorizontal()
@@ -351,7 +404,7 @@ export function Anchor(props: AnchorProps): JSX.Element {
                     backgroundColor: token().colorPrimary,
                     borderRadius: 1,
                     pointerEvents: "none",
-                    left: 0,
+                    ...(isRtl() ? { right: 0 } : { left: 0 }),
                     top: 0,
                     height: indicatorSize(),
                     width: 2,
@@ -372,7 +425,6 @@ export function Anchor(props: AnchorProps): JSX.Element {
     </AnchorContext.Provider>
   );
 
-  const shouldAffix = () => props.affix !== false;
   const affixProps = () => (isObject(props.affix) ? props.affix : {});
 
   return (

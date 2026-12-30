@@ -1,15 +1,15 @@
 import { batch, computed, signal, Text, View } from "nsh";
 import type { JSX, ViewStyle } from "nsh";
 import { Button, Input } from "nsh/base";
-import { useMergedState } from "../_hooks";
-import { useWave } from "../_internal";
+import { useBreakpoint, useMergedState } from "../_hooks";
+import { motionDuration, useWave } from "../_internal";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import type { PaginationLocale as BasePaginationLocale } from "../../locale/interface";
 import { useToken } from "../../theme";
 import { normalizeSize, useConfig, useLocale } from "../config-provider";
-import { DoubleLeft, DoubleRight, Left, Right } from "../_icons";
+import { DoubleLeft, DoubleRight, Left, renderTintedNode, Right } from "../_icons";
 import { Select } from "../select";
 import type { PaginationOnChangeInfo, PaginationProps } from "./types";
 
@@ -21,6 +21,7 @@ type PageToken =
   | { kind: "jump-next"; target: number };
 
 function buildPageList(current: number, totalPages: number, showLessItems: boolean): PageToken[] {
+  if (totalPages <= 0) return [];
   const buffer = showLessItems ? 1 : 2;
   const jumpStep = showLessItems ? 3 : 5;
   const maxFull = 3 + buffer * 2;
@@ -61,9 +62,11 @@ function buildPageList(current: number, totalPages: number, showLessItems: boole
 const DIGITS_ONLY_RE = /[^0-9]/g;
 
 export function Pagination(props: PaginationProps): JSX.Element {
-  const { componentSize } = useConfig();
+  const { componentSize, direction } = useConfig();
+  const isRtl = () => direction() === "rtl";
   const globalLocale = useLocale();
   const { token } = useToken();
+  const screens = useBreakpoint();
 
   const jumpInput = signal("");
   const jumpHover = signal(false);
@@ -71,8 +74,6 @@ export function Pagination(props: PaginationProps): JSX.Element {
   const simpleInput = signal<string | null>(null);
   const simpleHover = signal(false);
   const simpleFocus = signal(false);
-  const jumpPrevHover = signal(false);
-  const jumpNextHover = signal(false);
 
   const [rawPageSize, setPageSize] = useMergedState<number>(10, {
     value: () => props.pageSize,
@@ -81,31 +82,40 @@ export function Pagination(props: PaginationProps): JSX.Element {
 
   const total = () => Math.max(0, props.total ?? 0);
   const pageSize = () => Math.max(1, rawPageSize());
-  const totalPages = () => Math.max(1, Math.ceil(total() / pageSize()));
+  const totalPages = () => (total() === 0 ? 0 : Math.ceil(total() / pageSize()));
 
   const [rawCurrent, setCurrent] = useMergedState<number>(1, {
     value: () => props.current,
     defaultValue: () => props.defaultCurrent,
   });
 
-  const current = () => Math.min(Math.max(1, rawCurrent()), totalPages());
+  const current = () => (totalPages() === 0 ? 1 : Math.min(Math.max(1, rawCurrent()), totalPages()));
 
   const mergedLocale = computed<BasePaginationLocale>(() => ({
     ...globalLocale().Pagination,
     ...(props.locale ?? {}),
   }));
 
+  const isCompactResp = () => Boolean(props.responsive && !screens().sm);
+
   const sizeKey = () => {
+    if (isCompactResp()) return "small";
     const s = props.size === "default" ? "middle" : (props.size ?? componentSize());
     return normalizeSize(s);
   };
 
-  const itemSize = () =>
-    sizeKey() === "small"
+  const isSimple = () => Boolean(props.simple);
+  const simpleReadOnly = () =>
+    typeof props.simple === "object" && props.simple !== null && Boolean(props.simple.readOnly);
+
+  const itemSize = () => {
+    if (isSimple() && sizeKey() !== "large") return token().controlHeightSM;
+    return sizeKey() === "small"
       ? token().controlHeightSM
       : sizeKey() === "large"
         ? token().controlHeightLG
         : token().controlHeight;
+  };
   const itemRadius = () =>
     sizeKey() === "small"
       ? token().borderRadiusSM
@@ -120,17 +130,25 @@ export function Pagination(props: PaginationProps): JSX.Element {
 
   const pageSizeOptions = computed<number[]>(() => {
     const opts = props.pageSizeOptions ?? [10, 20, 50, 100];
-    return opts.map((o) => Number(o)).filter((n) => Number.isFinite(n) && n > 0);
+    const list = opts.map((o) => Number(o)).filter((n) => Number.isFinite(n) && n > 0);
+    const cur = pageSize();
+    if (!list.includes(cur)) {
+      list.push(cur);
+      list.sort((a, b) => a - b);
+    }
+    return list;
   });
 
   const showSizeChanger = () => {
     if (props.showSizeChanger !== undefined) return Boolean(props.showSizeChanger);
+    if (isSimple()) return false;
     return total() > (props.totalBoundaryShowSizeChanger ?? 50);
   };
 
   const goTo = (nextPage: number, type: PaginationOnChangeInfo["type"] = "page") => {
-    if (props.disabled) return;
+    if (props.disabled || totalPages() === 0) return;
     const clamped = Math.min(Math.max(1, Math.floor(nextPage)), totalPages());
+    simpleInput.set(null);
     if (clamped !== current()) {
       setCurrent(clamped);
       props.onChange?.(clamped, pageSize(), { type });
@@ -139,11 +157,12 @@ export function Pagination(props: PaginationProps): JSX.Element {
 
   const handlePageSizeChange = (nextSize: number) => {
     if (props.disabled || nextSize === pageSize()) return;
-    const newTotalPages = Math.max(1, Math.ceil(total() / nextSize));
-    const nextPage = Math.min(current(), newTotalPages);
+    const newTotalPages = total() === 0 ? 0 : Math.ceil(total() / nextSize);
+    const nextPage = newTotalPages === 0 ? 1 : Math.min(current(), newTotalPages);
     batch(() => {
       setPageSize(nextSize);
       setCurrent(nextPage);
+      simpleInput.set(null);
     });
     props.onShowSizeChange?.(nextPage, nextSize);
     props.onChange?.(nextPage, nextSize, { type: "page-size" });
@@ -168,7 +187,7 @@ export function Pagination(props: PaginationProps): JSX.Element {
     borderWidth: 1,
     borderColor: active
       ? disabled
-        ? token().colorBorder
+        ? "transparent"
         : token().colorPrimary
       : "transparent",
     backgroundColor: active
@@ -179,8 +198,15 @@ export function Pagination(props: PaginationProps): JSX.Element {
     alignItems: "center",
     justifyContent: "center",
     cursor: disabled ? "not-allowed" : "pointer",
-    transitionProperty: "all",
-    transitionDuration: 200,
+    transitionProperty: "background-color, border-color, color",
+    transitionDuration: motionDuration(token(), 200),
+  });
+
+  const focusStyle = () => ({
+    outlineWidth: 2,
+    outlineOffset: 1,
+    outlineColor: token().colorPrimaryBorder,
+    outlineStyle: "solid" as const,
   });
 
   const justifyContent = () => {
@@ -201,18 +227,23 @@ export function Pagination(props: PaginationProps): JSX.Element {
     return [(current() - 1) * pageSize() + 1, Math.min(t, current() * pageSize())];
   };
 
-  const prevDisabled = () => Boolean(props.disabled || current() <= 1);
-  const nextDisabled = () => Boolean(props.disabled || current() >= totalPages());
+  const prevDisabled = () => Boolean(props.disabled || totalPages() === 0 || current() <= 1);
+  const nextDisabled = () => Boolean(props.disabled || totalPages() === 0 || current() >= totalPages());
 
   const prevBtn = () => {
+    const iconColor = () => (prevDisabled() ? token().colorTextDisabled : token().colorText);
     const iconEl =
       props.prevIcon !== undefined
-        ? renderNode(props.prevIcon)
-        : <Left size={12} color={prevDisabled() ? token().colorTextDisabled : token().colorText} />;
+        ? renderTintedNode(props.prevIcon, iconColor)
+        : isRtl()
+          ? <Right size={12} color={iconColor()} />
+          : <Left size={12} color={iconColor()} />;
     return (
       <Button
         disabled={prevDisabled()}
         accessibilityLabel={mergedLocale().prev_page}
+        tooltip={props.showTitle === false ? undefined : mergedLocale().prev_page}
+        focusVisibleStyle={focusStyle()}
         onPress={() => goTo(current() - 1, "prev")}
         class={semantic().classes.item}
         style={mergeStyles(itemBaseStyle(false, prevDisabled()), semantic().styles.item)}
@@ -225,28 +256,31 @@ export function Pagination(props: PaginationProps): JSX.Element {
   };
 
   const nextBtn = () => {
+    const iconColor = () => (nextDisabled() ? token().colorTextDisabled : token().colorText);
     const iconEl =
       props.nextIcon !== undefined
-        ? renderNode(props.nextIcon)
-        : <Right size={12} color={nextDisabled() ? token().colorTextDisabled : token().colorText} />;
+        ? renderTintedNode(props.nextIcon, iconColor)
+        : isRtl()
+          ? <Left size={12} color={iconColor()} />
+          : <Right size={12} color={iconColor()} />;
     return (
       <Button
         disabled={nextDisabled()}
         accessibilityLabel={mergedLocale().next_page}
+        tooltip={props.showTitle === false ? undefined : mergedLocale().next_page}
+        focusVisibleStyle={focusStyle()}
         onPress={() => goTo(current() + 1, "next")}
         class={semantic().classes.item}
         style={mergeStyles(itemBaseStyle(false, nextDisabled()), semantic().styles.item)}
         hoverStyle={nextDisabled() ? undefined : { backgroundColor: token().colorBgTextHover }}
         activeStyle={nextDisabled() ? undefined : { backgroundColor: token().colorBgTextActive }}
       >
-        {wrapItemRender(Math.min(totalPages(), current() + 1), "next", iconEl)}
+        {wrapItemRender(Math.max(1, Math.min(totalPages(), current() + 1)), "next", iconEl)}
       </Button>
     );
   };
 
-  const isSimple = () => Boolean(props.simple);
-  const simpleReadOnly = () =>
-    typeof props.simple === "object" && props.simple !== null && Boolean(props.simple.readOnly);
+  const showLess = () => Boolean(props.showLessItems || isCompactResp());
 
   const shouldHide = () => Boolean(props.hideOnSinglePage && totalPages() <= 1);
 
@@ -286,14 +320,14 @@ export function Pagination(props: PaginationProps): JSX.Element {
             {prevBtn()}
             <If when={simpleReadOnly()}>
               <Text style={{ color: props.disabled ? token().colorTextDisabled : token().colorText, fontSize: fontSize(), marginLeft: 4 }}>
-                {`${current()}/${totalPages()}`}
+                {`${totalPages() === 0 ? 0 : current()}/${totalPages()}`}
               </Text>
             </If>
             <If when={!simpleReadOnly()}>
               <>
                 <View style={{ marginLeft: 4 }}>
                   <Input
-                    value={simpleInput() !== null ? simpleInput()! : String(current())}
+                    value={simpleInput() !== null ? simpleInput()! : String(totalPages() === 0 ? 0 : current())}
                     disabled={props.disabled}
                     keyboardType="numeric"
                     onMouseEnter={() => simpleHover.set(true)}
@@ -320,22 +354,55 @@ export function Pagination(props: PaginationProps): JSX.Element {
                           : simpleHover()
                             ? token().colorPrimaryHover
                             : token().colorBorder,
-                      boxShadow: simpleFocus() && !props.disabled ? `0 0 0 2px ${token().controlOutline}` : undefined,
+                      boxShadow:
+                        simpleFocus() && !props.disabled && token().focusOutline
+                          ? `0 0 0 ${token().controlOutlineWidth}px ${token().controlOutline}`
+                          : undefined,
                       backgroundColor: props.disabled ? token().colorBgContainerDisabled : token().colorBgContainer,
                       color: props.disabled ? token().colorTextDisabled : token().colorText,
                       fontSize: fontSize(),
+                      cursor: props.disabled ? "not-allowed" : "text",
                       transitionProperty: "border-color",
-                      transitionDuration: 200,
+                      transitionDuration: motionDuration(token(), 200),
                     }}
                   />
                 </View>
-                <Text style={{ color: token().colorTextDescription, fontSize: fontSize(), marginHorizontal: 12 }}>/</Text>
+                <Text style={{ color: props.disabled ? token().colorTextDisabled : token().colorTextDescription, fontSize: fontSize(), marginHorizontal: 12 }}>/</Text>
                 <Text style={{ color: props.disabled ? token().colorTextDisabled : token().colorText, fontSize: fontSize(), marginRight: 4 }}>
                   {String(totalPages())}
                 </Text>
               </>
             </If>
             {nextBtn()}
+            <If when={showSizeChanger()}>
+              {() => {
+                const changerCfg =
+                  typeof props.showSizeChanger === "object" && props.showSizeChanger !== null
+                    ? props.showSizeChanger
+                    : undefined;
+                const allowSearch = changerCfg && "showSearch" in changerCfg ? Boolean(changerCfg.showSearch) : true;
+                const changerDisabled = Boolean(props.disabled || changerCfg?.disabled);
+                return (
+                  <View style={{ marginLeft: 8 }}>
+                    <Select
+                      size={sizeKey() === "large" ? "large" : "small"}
+                      showSearch={allowSearch}
+                      disabled={changerDisabled}
+                      popupMatchSelectWidth={false}
+                      value={pageSize()}
+                      options={pageSizeOptions().map((opt) => ({
+                        value: opt,
+                        label: `${opt} ${mergedLocale().items_per_page}`,
+                      }))}
+                      onChange={(val) => {
+                        const next = Number(val);
+                        if (Number.isFinite(next) && next > 0) handlePageSizeChange(next);
+                      }}
+                    />
+                  </View>
+                );
+              }}
+            </If>
           </View>
         </If>
 
@@ -344,19 +411,23 @@ export function Pagination(props: PaginationProps): JSX.Element {
             {prevBtn()}
 
             <Each
-              of={buildPageList(current(), totalPages(), Boolean(props.showLessItems))}
+              of={buildPageList(current(), totalPages(), showLess())}
               key={(tok) => (tok.kind === "page" ? `p-${tok.page}` : tok.kind)}
             >
               {(tok) => {
                 const t = tok();
                 if (t.kind === "jump-prev") {
+                  const jumpPrevHover = signal(false);
                   return (
                     <Button
                       disabled={props.disabled}
-                      accessibilityLabel={props.showLessItems ? mergedLocale().prev_3 : mergedLocale().prev_5}
+                      accessibilityLabel={showLess() ? mergedLocale().prev_3 : mergedLocale().prev_5}
+                      tooltip={props.showTitle === false ? undefined : (showLess() ? mergedLocale().prev_3 : mergedLocale().prev_5)}
+                      focusVisibleStyle={focusStyle()}
                       onPress={() => {
+                        jumpPrevHover.set(false);
                         const cur = tok();
-                        goTo(cur.kind === "jump-prev" ? cur.target : Math.max(1, current() - (props.showLessItems ? 3 : 5)), "jump-prev");
+                        goTo(cur.kind === "jump-prev" ? cur.target : Math.max(1, current() - (showLess() ? 3 : 5)), "jump-prev");
                       }}
                       onMouseEnter={() => jumpPrevHover.set(true)}
                       onMouseLeave={() => jumpPrevHover.set(false)}
@@ -368,23 +439,27 @@ export function Pagination(props: PaginationProps): JSX.Element {
                         const target = cur.kind === "jump-prev" ? cur.target : t.target;
                         const iconEl =
                           props.jumpPrevIcon !== undefined
-                            ? renderNode(props.jumpPrevIcon)
+                            ? renderTintedNode(props.jumpPrevIcon, () => (props.disabled ? token().colorTextDisabled : token().colorPrimary))
                             : jumpPrevHover() && !props.disabled
-                              ? <DoubleLeft size={12} color={token().colorPrimary} />
-                              : <Text style={{ color: token().colorTextQuaternary, fontSize: fontSize(), letterSpacing: 2, transitionProperty: "all", transitionDuration: 200 }}>•••</Text>;
+                              ? (isRtl() ? <DoubleRight size={12} color={token().colorPrimary} /> : <DoubleLeft size={12} color={token().colorPrimary} />)
+                              : <Text style={{ color: token().colorTextQuaternary, fontSize: fontSize(), letterSpacing: 2, transitionProperty: "color", transitionDuration: motionDuration(token(), 200) }}>•••</Text>;
                         return wrapItemRender(target, "jump-prev", iconEl);
                       }}
                     </Button>
                   );
                 }
                 if (t.kind === "jump-next") {
+                  const jumpNextHover = signal(false);
                   return (
                     <Button
                       disabled={props.disabled}
-                      accessibilityLabel={props.showLessItems ? mergedLocale().next_3 : mergedLocale().next_5}
+                      accessibilityLabel={showLess() ? mergedLocale().next_3 : mergedLocale().next_5}
+                      tooltip={props.showTitle === false ? undefined : (showLess() ? mergedLocale().next_3 : mergedLocale().next_5)}
+                      focusVisibleStyle={focusStyle()}
                       onPress={() => {
+                        jumpNextHover.set(false);
                         const cur = tok();
-                        goTo(cur.kind === "jump-next" ? cur.target : Math.min(totalPages(), current() + (props.showLessItems ? 3 : 5)), "jump-next");
+                        goTo(cur.kind === "jump-next" ? cur.target : Math.min(totalPages(), current() + (showLess() ? 3 : 5)), "jump-next");
                       }}
                       onMouseEnter={() => jumpNextHover.set(true)}
                       onMouseLeave={() => jumpNextHover.set(false)}
@@ -396,10 +471,10 @@ export function Pagination(props: PaginationProps): JSX.Element {
                         const target = cur.kind === "jump-next" ? cur.target : t.target;
                         const iconEl =
                           props.jumpNextIcon !== undefined
-                            ? renderNode(props.jumpNextIcon)
+                            ? renderTintedNode(props.jumpNextIcon, () => (props.disabled ? token().colorTextDisabled : token().colorPrimary))
                             : jumpNextHover() && !props.disabled
-                              ? <DoubleRight size={12} color={token().colorPrimary} />
-                              : <Text style={{ color: token().colorTextQuaternary, fontSize: fontSize(), letterSpacing: 2, transitionProperty: "all", transitionDuration: 200 }}>•••</Text>;
+                              ? (isRtl() ? <DoubleLeft size={12} color={token().colorPrimary} /> : <DoubleRight size={12} color={token().colorPrimary} />)
+                              : <Text style={{ color: token().colorTextQuaternary, fontSize: fontSize(), letterSpacing: 2, transitionProperty: "color", transitionDuration: motionDuration(token(), 200) }}>•••</Text>;
                         return wrapItemRender(target, "jump-next", iconEl);
                       }}
                     </Button>
@@ -420,8 +495,8 @@ export function Pagination(props: PaginationProps): JSX.Element {
                           : token().colorText,
                       fontSize: fontSize(),
                       fontWeight: active() ? 600 : 400,
-                      transitionProperty: "all",
-                      transitionDuration: 200,
+                      transitionProperty: "color",
+                      transitionDuration: motionDuration(token(), 200),
                     }}
                   >
                     {String(t.page)}
@@ -431,6 +506,8 @@ export function Pagination(props: PaginationProps): JSX.Element {
                   <Button
                     disabled={props.disabled}
                     selected={active()}
+                    tooltip={props.showTitle === false ? undefined : String(t.page)}
+                    focusVisibleStyle={focusStyle()}
                     onPress={() => {
                       if (!props.disabled) wave.trigger(token().colorPrimary);
                       goTo(t.page, "page");
@@ -524,7 +601,14 @@ export function Pagination(props: PaginationProps): JSX.Element {
                         onSubmit={(e) => commitJump(e.text, "quick-jumper")}
                         onBlur={() => {
                           jumpFocus.set(false);
-                          commitJump(jumpInput(), "quick-jumper");
+                          const hasGoButton =
+                            typeof props.showQuickJumper === "object" &&
+                            props.showQuickJumper !== null &&
+                            props.showQuickJumper.goButton !== undefined &&
+                            props.showQuickJumper.goButton !== false;
+                          if (!hasGoButton) {
+                            commitJump(jumpInput(), "quick-jumper");
+                          }
                         }}
                         style={{
                           width: inputWidth(),
@@ -540,12 +624,15 @@ export function Pagination(props: PaginationProps): JSX.Element {
                               : jumpHover()
                                 ? token().colorPrimaryHover
                                 : token().colorBorder,
-                          boxShadow: jumpFocus() && !props.disabled ? `0 0 0 2px ${token().controlOutline}` : undefined,
+                          boxShadow:
+                            jumpFocus() && !props.disabled && token().focusOutline
+                              ? `0 0 0 ${token().controlOutlineWidth}px ${token().controlOutline}`
+                              : undefined,
                           backgroundColor: props.disabled ? token().colorBgContainerDisabled : token().colorBgContainer,
                           color: props.disabled ? token().colorTextDisabled : token().colorText,
                           fontSize: fontSize(),
-                          transitionProperty: "all",
-                          transitionDuration: 200,
+                          transitionProperty: "border-color, box-shadow",
+                          transitionDuration: motionDuration(token(), 200),
                         }}
                       />
                     </View>
@@ -561,14 +648,22 @@ export function Pagination(props: PaginationProps): JSX.Element {
                       when={
                         typeof props.showQuickJumper === "object" &&
                         props.showQuickJumper !== null &&
-                        props.showQuickJumper.goButton !== undefined
+                        props.showQuickJumper.goButton !== undefined &&
+                        props.showQuickJumper.goButton !== false
                       }
                     >
                       {() => {
                         const goWave = useWave();
+                        const goBtnContent = () => {
+                          const raw = (props.showQuickJumper as { goButton?: JSX.Element }).goButton;
+                          return raw === true ? mergedLocale().jump_to_confirm : raw;
+                        };
                         return (
                           <Button
                             disabled={props.disabled}
+                            focusVisibleStyle={focusStyle()}
+                            hoverStyle={props.disabled ? undefined : { borderColor: token().colorPrimaryHover }}
+                            activeStyle={props.disabled ? undefined : { borderColor: token().colorPrimaryActive, backgroundColor: token().colorFillAlter }}
                             onPress={() => {
                               if (!props.disabled) goWave.trigger(token().colorPrimary);
                               commitJump(jumpInput(), "quick-jumper");
@@ -580,19 +675,20 @@ export function Pagination(props: PaginationProps): JSX.Element {
                               paddingHorizontal: 8,
                               borderRadius: itemRadius(),
                               borderWidth: 1,
-                              borderColor: token().colorBorder,
-                              backgroundColor: token().colorBgContainer,
+                              borderColor: props.disabled ? token().colorBorderDisabled : token().colorBorder,
+                              backgroundColor: props.disabled ? token().colorBgContainerDisabled : token().colorBgContainer,
                               justifyContent: "center",
                               alignItems: "center",
                               cursor: props.disabled ? "not-allowed" : "pointer",
-                              transitionProperty: "all",
-                              transitionDuration: 200,
+                              transitionProperty: "background-color, border-color, color",
+                              transitionDuration: motionDuration(token(), 200),
                             }}
                           >
                             {goWave.view({ borderRadius: itemRadius(), borderWidth: 1 })}
-                            {renderNode(
-                              (props.showQuickJumper as { goButton?: JSX.Element }).goButton,
-                              { color: token().colorText, fontSize: fontSize() },
+                            {renderTintedNode(
+                              goBtnContent(),
+                              () => (props.disabled ? token().colorTextDisabled : token().colorText),
+                              { color: props.disabled ? token().colorTextDisabled : token().colorText, fontSize: fontSize() },
                             )}
                           </Button>
                         );

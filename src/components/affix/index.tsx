@@ -1,4 +1,4 @@
-import { signal, View } from "nsh";
+import { signal, View, windowSize } from "nsh";
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { cx, mergeStyles } from "../_utils/style";
 import type { AffixProps } from "./types";
@@ -7,17 +7,18 @@ export type { AffixEmits, AffixEmitsProps, AffixProps, AffixRef } from "./types"
 
 export function Affix(props: AffixProps): JSX.Element {
   const affixed = signal(false);
-  let initialY: number | null = null;
-  let lastY: number | null = null;
+  let initialMeasured = false;
 
-  const updateAffixState = (y: number | null) => {
-    if (y === null) return;
-    if (initialY === null) {
-      initialY = y;
+  const updateAffixState = (y: number, h: number) => {
+    if (!initialMeasured) {
+      initialMeasured = true;
+      return;
     }
     const useBottom = props.offsetBottom !== undefined;
     const thresholdTop = props.offsetTop ?? 0;
-    const next = useBottom ? y !== initialY : y <= thresholdTop && y !== initialY;
+    const next = useBottom
+      ? y + h >= windowSize().height - (props.offsetBottom ?? 0) - 0.5
+      : y <= thresholdTop;
     if (next !== affixed()) {
       affixed.set(next);
       props.onChange?.(next);
@@ -42,8 +43,7 @@ export function Affix(props: AffixProps): JSX.Element {
       class={cx(props.rootClass, props.class)}
       style={stickyStyle()}
       onLayout={(e) => {
-        lastY = e.bounds.origin.y;
-        updateAffixState(lastY);
+        updateAffixState(e.bounds.origin.y, e.bounds.size.height);
       }}
     >
       {props.children}

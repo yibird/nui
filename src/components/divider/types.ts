@@ -29,7 +29,7 @@ export type DividerStylesType = SemanticStylesType<DividerProps, DividerSemantic
 export interface DividerProps {
   /** @deprecated Please use `orientation` */
   type?: DividerOrientation;
-  orientation?: DividerOrientation;
+  orientation?: DividerOrientation | TitlePlacement;
   vertical?: boolean;
   titlePlacement?: TitlePlacement;
   /** @deprecated Please use `styles.content` */

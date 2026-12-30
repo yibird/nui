@@ -1,6 +1,7 @@
-import { computed, View } from "nsh";
-import type { JSX } from "nsh";
+import { computed, effect, View } from "nsh";
+import type { JSX, ViewRef } from "nsh";
 import { useMergedState } from "../_hooks";
+import { motionDuration } from "../_internal";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { useConfig } from "../config-provider";
@@ -41,77 +42,77 @@ function renderItemList(getItems: () => ItemType[], ctx: MenuContextProps): JSX.
       of={getItems().filter((it): it is NonNullable<ItemType> => it !== null)}
       key={(it, idx) => String((it as { key?: string | number }).key ?? `${it.type ?? "item"}-${idx}`)}
     >
-      {(item) => {
+      {(item, idx) => {
         const raw = () => item();
         const type = () => raw().type;
         if (type() === "divider") {
-          const d = raw() as MenuDividerType;
-          return <MenuDivider dashed={d.dashed} class={d.class} style={d.style} />;
+          const d = () => raw() as MenuDividerType;
+          return <MenuDivider dashed={d().dashed} class={d().class} style={d().style} />;
         }
         if (type() === "group") {
-          const g = raw() as MenuItemGroupType;
-          const groupTitle = () =>
-            ctx.labelRender
+          const g = () => raw() as MenuItemGroupType;
+          const groupTitle = () => {
+            const cur = g();
+            return ctx.labelRender
               ? ctx.labelRender({
-                  ...g,
-                  key: g.key ?? "",
+                  ...cur,
+                  key: cur.key ?? "",
                   type: "group",
-                  title: typeof g.title === "string" ? g.title : undefined,
+                  title: typeof cur.title === "string" ? cur.title : undefined,
                 })
-              : (g.label ?? g.title);
+              : (cur.label ?? cur.title);
+          };
           return (
-            <MenuItemGroup key={g.key} title={groupTitle()} class={g.class} style={g.style}>
-              <If when={g.children && g.children.length > 0}>
+            <MenuItemGroup key={g().key} title={groupTitle()} class={g().class} style={g().style}>
+              <If when={Boolean(g().children && g().children!.length > 0)}>
                 {() => renderItemList(() => (raw() as MenuItemGroupType).children ?? [], ctx)}
               </If>
             </MenuItemGroup>
           );
         }
         if ("children" in raw() && Array.isArray((raw() as SubMenuType).children)) {
-          const sm = raw() as SubMenuType;
-          const smRenderItem: RenderItem = {
-            ...sm,
-            type: "submenu",
-            title: typeof sm.title === "string" ? sm.title : undefined,
+          const sm = () => raw() as SubMenuType;
+          const smRenderItem = (): RenderItem => {
+            const cur = sm();
+            return {
+              ...cur,
+              type: "submenu",
+              title: typeof cur.title === "string" ? cur.title : undefined,
+            };
           };
-          const titleNode = ctx.labelRender ? ctx.labelRender(smRenderItem) : (sm.label ?? sm.title);
-          const iconNode = ctx.iconRender ? ctx.iconRender(smRenderItem) : sm.icon;
           return (
             <SubMenu
-              eventKey={String(sm.key)}
-              title={titleNode}
-              icon={iconNode}
-              disabled={sm.disabled}
-              theme={sm.theme}
-              popupClass={sm.popupClass}
-              popupStyle={sm.popupStyle}
-              popupOffset={sm.popupOffset}
-              class={sm.class}
-              style={sm.style}
-              onTitleClick={sm.onTitleClick}
-              descendantKeys={collectDescendantKeys(sm.children)}
+              eventKey={sm().key !== undefined ? String(sm().key) : `submenu-${idx()}`}
+              title={ctx.labelRender ? ctx.labelRender(smRenderItem()) : (sm().label ?? sm().title)}
+              icon={ctx.iconRender ? ctx.iconRender(smRenderItem()) : sm().icon}
+              disabled={sm().disabled}
+              theme={sm().theme}
+              popupClass={sm().popupClass}
+              popupStyle={sm().popupStyle}
+              popupOffset={sm().popupOffset}
+              class={sm().class}
+              style={sm().style}
+              onTitleClick={(info) => sm().onTitleClick?.(info)}
+              descendantKeys={collectDescendantKeys(sm().children)}
             >
               {renderItemList(() => (raw() as SubMenuType).children ?? [], ctx)}
             </SubMenu>
           );
         }
-        const mi = raw() as MenuItemType;
-        const labelNode = ctx.labelRender ? ctx.labelRender({ ...mi, type: "item" }) : (mi.label ?? mi.title);
-        const iconNode = ctx.iconRender ? ctx.iconRender({ ...mi, type: "item" }) : mi.icon;
-        const extraNode = ctx.extraRender ? ctx.extraRender({ ...mi, type: "item" }) : mi.extra;
+        const mi = () => raw() as MenuItemType;
         return (
           <MenuItem
-            eventKey={String(mi.key)}
-            title={labelNode}
-            icon={iconNode}
-            extra={extraNode}
-            danger={mi.danger}
-            disabled={mi.disabled}
-            tooltip={mi.tooltip}
-            class={mi.class}
-            style={mi.style}
-            onClick={mi.onClick}
-            onPress={mi.onPress}
+            eventKey={mi().key !== undefined ? String(mi().key) : `item-${idx()}`}
+            title={ctx.labelRender ? ctx.labelRender({ ...mi(), type: "item" }) : (mi().label ?? mi().title)}
+            icon={ctx.iconRender ? ctx.iconRender({ ...mi(), type: "item" }) : mi().icon}
+            extra={ctx.extraRender ? ctx.extraRender({ ...mi(), type: "item" }) : mi().extra}
+            danger={mi().danger}
+            disabled={mi().disabled}
+            tooltip={mi().tooltip}
+            class={mi().class}
+            style={mi().style}
+            onClick={(info) => mi().onClick?.(info)}
+            onPress={(info) => mi().onPress?.(info)}
           />
         );
       }}
@@ -120,7 +121,8 @@ function renderItemList(getItems: () => ItemType[], ctx: MenuContextProps): JSX.
 }
 
 function MenuComponent(props: MenuProps): JSX.Element {
-  const { getPrefixCls } = useConfig();
+  const { getPrefixCls, direction } = useConfig();
+  const isRtl = () => direction() === "rtl";
   const { token } = useToken();
   const override = MenuOverrideContext();
   const sider = useLayoutSider();
@@ -193,6 +195,18 @@ function MenuComponent(props: MenuProps): JSX.Element {
     }
   };
 
+  let menuRef: ViewRef | null = null;
+  let lastCollapsed = inlineCollapsed();
+
+  const animateInlineLayout = (duration?: number) => {
+    if (token().motion === false) return;
+    menuRef?.animateLayout({
+      type: "bezier",
+      bezier: [0.645, 0.045, 0.355, 1],
+      duration: duration ?? motionDuration(token(), 200),
+    });
+  };
+
   const ctxValue: MenuContextProps = {
     prefixCls,
     mode,
@@ -203,6 +217,7 @@ function MenuComponent(props: MenuProps): JSX.Element {
     selectedKeySet,
     openKeys,
     openKeySet,
+    isControlledOpen: () => props.openKeys !== undefined,
     colors,
     selectable,
     multiple,
@@ -220,6 +235,7 @@ function MenuComponent(props: MenuProps): JSX.Element {
     styles: resolvedStyles,
     onItemClick: handleItemClick,
     onSubMenuToggle: handleSubMenuToggle,
+    animateInlineLayout,
     closeAllPopups: () => setOpenKeys([]),
     labelRender: props.labelRender,
     extraRender: props.extraRender,
@@ -233,9 +249,22 @@ function MenuComponent(props: MenuProps): JSX.Element {
 
   const isHorizontal = () => mode() === "horizontal";
 
+  effect(() => {
+    const collapsed = inlineCollapsed();
+    if (collapsed !== lastCollapsed) {
+      lastCollapsed = collapsed;
+      if (token().motion !== false) {
+        menuRef?.animateLayout({ type: "bezier", bezier: [0.2, 0, 0, 1], duration: motionDuration(token(), 200) });
+      }
+    }
+  });
+
   return (
     <MenuContext.Provider value={ctxValue}>
       <View
+        ref={(r) => {
+          menuRef = r;
+        }}
         role="menu"
         class={cx(override?.rootClass, props.rootClass, props.class, resolvedClasses().root)}
         style={mergeStyles(
@@ -252,10 +281,11 @@ function MenuComponent(props: MenuProps): JSX.Element {
                 backgroundColor: colors().bg,
                 width: inlineCollapsed() && !sider?.inSider ? 80 : undefined,
                 paddingVertical: isDropdown ? 0 : 4,
-                borderRightWidth: !override && theme() !== "dark" ? 1 : 0,
+                borderRightWidth: !override && theme() !== "dark" && !isRtl() ? 1 : 0,
+                borderLeftWidth: !override && theme() !== "dark" && isRtl() ? 1 : 0,
                 borderColor: token().colorSplit,
-                transitionProperty: "all",
-                transitionDuration: 300,
+                transitionProperty: "background-color, border-color",
+                transitionDuration: motionDuration(token(), 300),
                 transitionTimingFunction: "cubic-bezier(0.2, 0, 0, 1)",
               },
           resolvedStyles().root,

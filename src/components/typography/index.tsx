@@ -1,13 +1,15 @@
-import { cleanup, Clipboard, computed, openUrl, signal, Text, View } from "nsh";
+import { cleanup, Clipboard, computed, effect, openUrl, signal, Text, View } from "nsh";
 import type { JSX, PressEvent, StyleProp, TextStyle, ViewStyle } from "nsh";
 import { Input as BaseInput } from "nsh/base";
 import { useMergedState } from "../_hooks";
+import { motionDuration } from "../_internal";
 import { isEmptyNode, nodeToText, renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { useLocale } from "../config-provider";
-import { Check, Close, Copy, Edit, Enter } from "../_icons";
+import { Check, Close, Copy, Edit, Enter, renderTintedNode } from "../_icons";
+import { Tooltip, type TooltipProps } from "../tooltip";
 import type { CopyConfig, EditConfig, EllipsisConfig, TypographyProps, TypographyBlockProps, TypographyTextProps, TypographyTitleProps, TypographyParagraphProps, TypographyLinkProps } from "./types";
 
 export type { BaseType, TypographySemanticName, CopyConfig, EditConfig, EllipsisConfig, ActionsConfig, TypographyProps, TypographyBlockProps, TypographyTextProps, TypographyTitleProps, TypographyParagraphProps, TypographyLinkProps } from "./types";
@@ -21,7 +23,6 @@ function TypographyComponent(props: TypographyProps): JSX.Element {
       style={mergeStyles(
         {
           flexDirection: "column",
-          gap: 4,
         },
         props.style,
       )}
@@ -73,6 +74,21 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
   });
 
   const draft = signal("");
+  let prevEditing = editing();
+  let editClosed = false;
+  let blurTimer: ReturnType<typeof setTimeout> | null = null;
+  let resetClosedTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearBlurTimer = () => {
+    if (blurTimer !== null) {
+      clearTimeout(blurTimer);
+      blurTimer = null;
+    }
+    if (resetClosedTimer !== null) {
+      clearTimeout(resetClosedTimer);
+      resetClosedTimer = null;
+    }
+  };
+  cleanup(clearBlurTimer);
 
   const getPlainText = (): string => {
     const eCfg = editConfig();
@@ -80,23 +96,61 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
     return nodeToText(props.children);
   };
 
+  effect(() => {
+    const cur = editing();
+    if (cur && !prevEditing) {
+      editClosed = false;
+      clearBlurTimer();
+      draft.set(getPlainText());
+    }
+    prevEditing = cur;
+  });
+
   const startEdit = () => {
     if (props.disabled) return;
+    editClosed = false;
+    clearBlurTimer();
     draft.set(getPlainText());
     setEditing(true);
     editConfig()?.onStart?.();
   };
 
   const commitEdit = () => {
+    clearBlurTimer();
+    if (editClosed || !editing()) return;
+    editClosed = true;
     const val = draft();
     setEditing(false);
     editConfig()?.onChange?.(val);
     editConfig()?.onEnd?.();
+    if (editConfig()?.editing !== undefined) {
+      resetClosedTimer = setTimeout(() => {
+        resetClosedTimer = null;
+        editClosed = false;
+      }, 60);
+    }
   };
 
   const cancelEdit = () => {
+    clearBlurTimer();
+    if (editClosed || !editing()) return;
+    editClosed = true;
     setEditing(false);
     editConfig()?.onCancel?.();
+    if (editConfig()?.editing !== undefined) {
+      resetClosedTimer = setTimeout(() => {
+        resetClosedTimer = null;
+        editClosed = false;
+      }, 60);
+    }
+  };
+
+  const scheduleBlurCommit = () => {
+    clearBlurTimer();
+    blurTimer = setTimeout(() => {
+      blurTimer = null;
+      commitEdit();
+    }, 50);
   };
 
   const handleCopy = async (e?: PressEvent) => {
@@ -120,6 +174,7 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
   };
 
   const handleExpandToggle = (e?: PressEvent) => {
+    if (props.disabled) return;
     const next = !expanded();
     setExpanded(next);
     ellipsisConfig()?.onExpand?.(e, { expanded: next });
@@ -132,17 +187,17 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
     if (props.kind !== "title") return null;
     const t = token();
     switch (props.level ?? 1) {
-      case 1: return { fontSize: t.fontSizeHeading1, lineHeight: Math.round(t.fontSizeHeading1 * t.lineHeightHeading1), marginBottom: 19 };
-      case 2: return { fontSize: t.fontSizeHeading2, lineHeight: Math.round(t.fontSizeHeading2 * t.lineHeightHeading2), marginBottom: 15 };
-      case 3: return { fontSize: t.fontSizeHeading3, lineHeight: Math.round(t.fontSizeHeading3 * t.lineHeightHeading3), marginBottom: 12 };
-      case 4: return { fontSize: t.fontSizeHeading4, lineHeight: Math.round(t.fontSizeHeading4 * t.lineHeightHeading4), marginBottom: 10 };
-      case 5: return { fontSize: t.fontSizeHeading5, lineHeight: Math.round(t.fontSizeHeading5 * t.lineHeightHeading5), marginBottom: 8 };
+      case 1: return { fontSize: t.fontSizeHeading1, lineHeight: Math.round(t.fontSizeHeading1 * t.lineHeightHeading1), marginBottom: Math.round(t.fontSizeHeading1 * 0.5) };
+      case 2: return { fontSize: t.fontSizeHeading2, lineHeight: Math.round(t.fontSizeHeading2 * t.lineHeightHeading2), marginBottom: Math.round(t.fontSizeHeading2 * 0.5) };
+      case 3: return { fontSize: t.fontSizeHeading3, lineHeight: Math.round(t.fontSizeHeading3 * t.lineHeightHeading3), marginBottom: Math.round(t.fontSizeHeading3 * 0.5) };
+      case 4: return { fontSize: t.fontSizeHeading4, lineHeight: Math.round(t.fontSizeHeading4 * t.lineHeightHeading4), marginBottom: Math.round(t.fontSizeHeading4 * 0.5) };
+      case 5: return { fontSize: t.fontSizeHeading5, lineHeight: Math.round(t.fontSizeHeading5 * t.lineHeightHeading5), marginBottom: Math.round(t.fontSizeHeading5 * 0.5) };
     }
   });
 
   const textStyle = computed<TextStyle>(() => {
     const t = token();
-    let color = t.colorText;
+    let color = props.kind === "title" ? t.colorTextHeading : t.colorText;
     if (props.kind === "link") color = t.colorLink;
     if (props.type === "secondary") color = t.colorTextDescription;
     else if (props.type === "success") color = t.colorSuccess;
@@ -171,7 +226,7 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
           ? "none"
           : (decorations.join(" ") as TextStyle["textDecorationLine"]),
       backgroundColor: isMark
-        ? (t.isDark ? "#876800" : "#ffe58f")
+        ? (t["gold-3"] ?? (t.isDark ? "#594214" : "#ffe58f"))
         : isKbd
           ? (t.isDark ? "rgba(255,255,255,0.06)" : "rgba(150,150,150,0.06)")
           : isCode
@@ -186,7 +241,7 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
       marginBottom: h ? h.marginBottom : props.kind === "paragraph" ? t.fontSize : undefined,
       cursor: props.kind === "link" && !props.disabled ? "pointer" : undefined,
       transitionProperty: props.kind === "link" ? "color" : undefined,
-      transitionDuration: props.kind === "link" ? 300 : undefined,
+      transitionDuration: props.kind === "link" ? motionDuration(t, 300) : undefined,
     };
 
     const elCfg = ellipsisConfig();
@@ -230,10 +285,18 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
           : props.type === "success"
             ? t.colorSuccessHover
             : t.colorLinkHover;
+    const hoverDeco = ((t as Record<string, unknown>).linkHoverDecoration as TextStyle["textDecorationLine"] | undefined) ?? "none";
     return {
       color,
-      textDecorationLine: "underline",
+      textDecorationLine: hoverDeco,
     };
+  });
+
+  const actionFocusStyle = () => ({
+    outlineWidth: 2,
+    outlineOffset: 1,
+    outlineColor: token().colorPrimaryBorder,
+    outlineStyle: "solid" as const,
   });
 
   const renderActions = () => {
@@ -243,6 +306,8 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
     const elCfg = ellipsisConfig();
     const loc = locale().Text;
     const actionNodes: JSX.Element[] = [];
+    const dis = Boolean(props.disabled);
+    const actionColor = () => (dis ? t.colorTextDisabled : t.colorLink);
 
     if (elCfg?.expandable) {
       const canCollapse = elCfg.expandable === "collapsible";
@@ -259,11 +324,19 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
         actionNodes.push(
           <View
             role="button"
+            focusable={!dis}
+            focusVisibleStyle={actionFocusStyle()}
+            accessibilityLabel={typeof label === "string" ? label : expanded() ? loc.collapse : loc.expand}
+            accessibilityState={{ disabled: dis }}
             class={sem().classes.action}
             onPress={handleExpandToggle}
-            style={mergeStyles({ cursor: "pointer" }, sem().styles.action as StyleProp<ViewStyle>)}
+            onKeyDown={dis ? undefined : (e) => { if (e.key === "Enter" || e.key === " ") handleExpandToggle(); }}
+            style={mergeStyles(
+              { cursor: dis ? "not-allowed" : "pointer", opacity: dis ? 0.45 : 1, borderRadius: t.borderRadiusXS },
+              sem().styles.action as StyleProp<ViewStyle>,
+            )}
           >
-            {renderNode(label, { color: t.colorLink, fontSize: t.fontSize })}
+            {renderTintedNode(label, actionColor, { color: actionColor(), fontSize: t.fontSize })}
           </View>,
         );
       }
@@ -273,15 +346,22 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
       actionNodes.push(
         <View
           role="button"
+          focusable={!dis}
+          focusVisibleStyle={actionFocusStyle()}
           accessibilityLabel={typeof eCfg.tooltip === "string" ? eCfg.tooltip : loc.edit}
+          accessibilityState={{ disabled: dis }}
           class={sem().classes.action}
-          tooltip={eCfg.tooltip ?? loc.edit}
+          tooltip={eCfg.tooltip === false ? undefined : (eCfg.tooltip ?? loc.edit)}
           onPress={startEdit}
-          style={mergeStyles({ cursor: "pointer", padding: 2 }, sem().styles.action as StyleProp<ViewStyle>)}
+          onKeyDown={dis ? undefined : (e) => { if (e.key === "Enter" || e.key === " ") startEdit(); }}
+          style={mergeStyles(
+            { cursor: dis ? "not-allowed" : "pointer", opacity: dis ? 0.45 : 1, padding: 2, borderRadius: t.borderRadiusXS },
+            sem().styles.action as StyleProp<ViewStyle>,
+          )}
         >
           {!isEmptyNode(eCfg.icon)
-            ? renderNode(eCfg.icon, { color: t.colorLink, fontSize: 14 })
-            : <Edit size={14} color={t.colorLink} />}
+            ? renderTintedNode(eCfg.icon, actionColor, { color: actionColor(), fontSize: 14 })
+            : <Edit size={14} color={actionColor()} />}
         </View>,
       );
     }
@@ -297,21 +377,31 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
             : cCfg.tooltips !== undefined
               ? [cCfg.tooltips, loc.copied]
               : [loc.copy, loc.copied];
+      const copyIconColor = () => (dis ? t.colorTextDisabled : isCopied ? t.colorSuccess : t.colorLink);
+      const copyLabel = isCopied ? customTooltips[1] : customTooltips[0];
       actionNodes.push(
         <View
           role="button"
+          focusable={!dis}
+          focusVisibleStyle={actionFocusStyle()}
+          accessibilityLabel={typeof copyLabel === "string" ? copyLabel : isCopied ? loc.copied : loc.copy}
+          accessibilityState={{ disabled: dis }}
           class={sem().classes.action}
-          tooltip={isCopied ? customTooltips[1] : customTooltips[0]}
+          tooltip={copyLabel}
           onPress={handleCopy}
-          style={mergeStyles({ cursor: "pointer", padding: 2 }, sem().styles.action as StyleProp<ViewStyle>)}
+          onKeyDown={dis ? undefined : (e) => { if (e.key === "Enter" || e.key === " ") void handleCopy(); }}
+          style={mergeStyles(
+            { cursor: dis ? "not-allowed" : "pointer", opacity: dis ? 0.45 : 1, padding: 2, borderRadius: t.borderRadiusXS },
+            sem().styles.action as StyleProp<ViewStyle>,
+          )}
         >
           {isCopied
             ? !isEmptyNode(customIcons?.[1])
-              ? renderNode(customIcons![1], { color: t.colorSuccess, fontSize: 14 })
-              : <Check size={14} color={t.colorSuccess} />
+              ? renderTintedNode(customIcons![1], copyIconColor, { color: copyIconColor(), fontSize: 14 })
+              : <Check size={14} color={copyIconColor()} />
             : !isEmptyNode(customIcons?.[0])
-              ? renderNode(customIcons![0], { color: t.colorLink, fontSize: 14 })
-              : <Copy size={14} color={t.colorLink} />}
+              ? renderTintedNode(customIcons![0], copyIconColor, { color: copyIconColor(), fontSize: 14 })
+              : <Copy size={14} color={copyIconColor()} />}
         </View>,
       );
     }
@@ -347,6 +437,10 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
             onChange={(e) => {
               draft.set(e.value);
             }}
+            onKeyPress={(e) => {
+              if (e.key === "Escape") cancelEdit();
+            }}
+            onBlur={scheduleBlurCommit}
             onSubmit={commitEdit}
             style={mergeStyles(
               {
@@ -367,15 +461,28 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
           <If when={editConfig()?.enterIcon !== null}>
             <View
               role="button"
+              focusable
+              focusVisibleStyle={actionFocusStyle()}
+              accessibilityLabel="Confirm edit"
               onPress={commitEdit}
-              style={{ padding: 4, cursor: "pointer" }}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") commitEdit(); }}
+              style={{ padding: 4, cursor: "pointer", borderRadius: token().borderRadiusXS }}
             >
               {!isEmptyNode(editConfig()?.enterIcon)
-                ? renderNode(editConfig()?.enterIcon, { color: token().colorPrimary, fontSize: 14 })
+                ? renderTintedNode(editConfig()?.enterIcon, () => token().colorPrimary, { color: token().colorPrimary, fontSize: 14 })
                 : <Enter size={14} color={token().colorPrimary} />}
             </View>
           </If>
-          <View role="button" onPress={cancelEdit} style={{ padding: 4, cursor: "pointer" }}>
+          <View
+            role="button"
+            focusable
+            focusVisibleStyle={actionFocusStyle()}
+            accessibilityLabel="Cancel edit"
+            onPressDown={() => cancelEdit()}
+            onPress={cancelEdit}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") cancelEdit(); }}
+            style={{ padding: 4, cursor: "pointer", borderRadius: token().borderRadiusXS }}
+          >
             <Close size={14} color={token().colorTextSecondary} />
           </View>
         </View>
@@ -384,48 +491,70 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
       {() => (
         <If
           when={hasInteractiveActions()}
-          else={
-            <Text
-              class={cx(props.rootClass, props.class, sem().classes.root)}
-              testID={props.testID}
-              role={props.kind === "title" ? "header" : props.kind === "link" ? "link" : undefined}
-              accessibilityLevel={props.kind === "title" ? (props.level ?? 1) : undefined}
-              disabled={props.disabled}
-              hoverStyle={linkHoverStyle()}
-              onPress={
-                props.kind === "link" || props.onClick || props.onPress || Boolean(editConfig()?.triggerType?.includes("text"))
-                  ? handleTextPress
-                  : undefined
+          else={(() => {
+            const clickable =
+              props.kind === "link" ||
+              Boolean(props.onClick || props.onPress) ||
+              Boolean(editConfig()?.triggerType?.includes("text"));
+            const node = (
+              <Text
+                class={cx(props.rootClass, props.class, sem().classes.root)}
+                testID={props.testID}
+                role={props.kind === "title" ? "header" : props.kind === "link" ? "link" : undefined}
+                accessibilityLevel={props.kind === "title" ? (props.level ?? 1) : undefined}
+                disabled={props.disabled}
+                focusable={clickable && !props.disabled ? true : undefined}
+                focusVisibleStyle={clickable && !props.disabled ? actionFocusStyle() : undefined}
+                hoverStyle={linkHoverStyle()}
+                onKeyDown={
+                  !props.disabled && editConfig()?.triggerType?.includes("text")
+                    ? (e) => { if (e.key === "Enter" || e.key === " ") startEdit(); }
+                    : undefined
+                }
+                onPress={clickable ? handleTextPress : undefined}
+                style={mergeStyles(textStyle(), sem().styles.root as StyleProp<TextStyle>, props.style)}
+              >
+                {props.children}
+                <If when={ellipsisConfig()?.suffix}>{ellipsisConfig()?.suffix}</If>
+              </Text>
+            );
+            const renderEllipsisTooltip = () => {
+              const tt = ellipsisConfig()?.tooltip;
+              if (!tt) return node;
+              if (tt === true) {
+                return <Tooltip title={nodeToText(props.children)}>{node}</Tooltip>;
               }
-              style={mergeStyles(textStyle(), sem().styles.root as StyleProp<TextStyle>, props.style)}
-            >
-              {props.children}
-              <If when={ellipsisConfig()?.suffix}>{ellipsisConfig()?.suffix}</If>
-            </Text>
-          }
+              if (typeof tt === "object" && tt !== null && !Array.isArray(tt) && "title" in tt) {
+                return <Tooltip {...(tt as TooltipProps)}>{node}</Tooltip>;
+              }
+              return <Tooltip title={tt as JSX.Element}>{node}</Tooltip>;
+            };
+            return (
+              <If when={Boolean(ellipsisConfig()?.tooltip && !expanded())} else={node}>
+                {renderEllipsisTooltip}
+              </If>
+            );
+          })()}
         >
-          {() => (
-            <View
-              class={cx(props.rootClass, props.class, sem().classes.root)}
-              testID={props.testID}
-              style={{
-                flexDirection: props.actions?.placement === "start" ? "row-reverse" : "row",
-                alignItems: props.kind === "paragraph" && !expanded() ? "flex-end" : "center",
-                gap: 4,
-                maxWidth: "100%",
-                marginBottom: headingMetrics()?.marginBottom ?? (props.kind === "paragraph" ? token().fontSize : undefined),
-              }}
-            >
+          {() => {
+            const clickable =
+              props.kind === "link" ||
+              Boolean(props.onClick || props.onPress) ||
+              Boolean(editConfig()?.triggerType?.includes("text"));
+            const textNode = (
               <Text
                 role={props.kind === "title" ? "header" : props.kind === "link" ? "link" : undefined}
                 accessibilityLevel={props.kind === "title" ? (props.level ?? 1) : undefined}
                 disabled={props.disabled}
+                focusable={clickable && !props.disabled ? true : undefined}
+                focusVisibleStyle={clickable && !props.disabled ? actionFocusStyle() : undefined}
                 hoverStyle={linkHoverStyle()}
-                onPress={
-                  props.kind === "link" || props.onClick || props.onPress || Boolean(editConfig()?.triggerType?.includes("text"))
-                    ? handleTextPress
+                onKeyDown={
+                  !props.disabled && editConfig()?.triggerType?.includes("text")
+                    ? (e) => { if (e.key === "Enter" || e.key === " ") startEdit(); }
                     : undefined
                 }
+                onPress={clickable ? handleTextPress : undefined}
                 style={mergeStyles(
                   textStyle(),
                   { marginBottom: 0, flexShrink: 1 },
@@ -436,9 +565,37 @@ function TypographyBase(props: InternalBaseProps): JSX.Element {
                 {props.children}
                 <If when={ellipsisConfig()?.suffix}>{ellipsisConfig()?.suffix}</If>
               </Text>
-              {renderActions()}
-            </View>
-          )}
+            );
+            const renderEllipsisTooltip = () => {
+              const tt = ellipsisConfig()?.tooltip;
+              if (!tt) return textNode;
+              if (tt === true) {
+                return <Tooltip title={nodeToText(props.children)}>{textNode}</Tooltip>;
+              }
+              if (typeof tt === "object" && tt !== null && !Array.isArray(tt) && "title" in tt) {
+                return <Tooltip {...(tt as TooltipProps)}>{textNode}</Tooltip>;
+              }
+              return <Tooltip title={tt as JSX.Element}>{textNode}</Tooltip>;
+            };
+            return (
+              <View
+                class={cx(props.rootClass, props.class, sem().classes.root)}
+                testID={props.testID}
+                style={{
+                  flexDirection: props.actions?.placement === "start" ? "row-reverse" : "row",
+                  alignItems: props.kind === "paragraph" && !expanded() ? "flex-end" : "center",
+                  gap: 4,
+                  maxWidth: "100%",
+                  marginBottom: headingMetrics()?.marginBottom ?? (props.kind === "paragraph" ? token().fontSize : undefined),
+                }}
+              >
+                <If when={Boolean(ellipsisConfig()?.tooltip && !expanded())} else={textNode}>
+                  {renderEllipsisTooltip}
+                </If>
+                {renderActions()}
+              </View>
+            );
+          }}
         </If>
       )}
     </If>

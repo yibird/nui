@@ -275,6 +275,8 @@ export interface MenuContextProps {
   selectedKeySet?: () => Set<string>;
   openKeys: () => string[];
   openKeySet?: () => Set<string>;
+  isControlledOpen?: () => boolean;
+  registerSubMenuChildKey?: (key: string) => () => void;
   colors?: () => MenuColors;
   selectable: () => boolean;
   multiple: () => boolean;
@@ -292,7 +294,10 @@ export interface MenuContextProps {
   styles: () => MenuStylesSchema;
   onItemClick: (info: MenuInfo) => void;
   onSubMenuToggle: (key: string, open: boolean) => void;
+  animateInlineLayout?: (duration?: number) => void;
   closeAllPopups: () => void;
+  cancelParentClose?: () => void;
+  scheduleParentClose?: () => void;
   labelRender?: (item: RenderItem) => JSX.Element;
   extraRender?: (item: RenderItem) => JSX.Element;
   iconRender?: (item: RenderItem) => JSX.Element;

@@ -73,6 +73,7 @@ export interface PaginationProps extends PaginationEmitsProps {
   hideOnSinglePage?: boolean;
   align?: "start" | "center" | "end";
   showTitle?: boolean;
+  responsive?: boolean;
   itemRender?: ItemRenderFn;
   prevIcon?: JSX.Element;
   nextIcon?: JSX.Element;

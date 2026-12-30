@@ -1,10 +1,15 @@
-import { Canvas, computed, signal, Text, View } from "nsh";
+import { Animated, Canvas, cleanup, computed, createAnimatedValue, effect, signal, Text, View } from "nsh";
 import type { JSX } from "nsh";
+import { EASE_OUT } from "../_constant/motion";
+import { useBreakpoint } from "../_hooks";
+import { motionDuration } from "../_internal";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
-import { useToken } from "../../theme";
-import { Check, Close, Right } from "../_icons";
+import { getAlphaColor, useToken } from "../../theme";
+import { useConfig } from "../config-provider";
+import { Check, Close, Left, renderTintedNode, Right } from "../_icons";
+import { Tooltip } from "../tooltip";
 import type { StepStatus, StepsDirection, StepsVariant, StepItem, ProgressDotRender, StepsProps } from "./types";
 
 export type { StepStatus, StepsType, StepsDirection, StepsVariant, StepsSemanticClassNames, StepsSemanticStyles, StepsClassNamesType, StepsStylesType, StepItem, ProgressDotRender, IconRenderType, StepsEmits, StepsEmitsProps, BaseStepsProps, StepsProps } from "./types";
@@ -19,15 +24,17 @@ interface DisplayStep {
 function buildDisplaySteps(
   items: StepItem[],
   current: number,
+  initial: number,
   globalStatus: StepStatus,
   maxCount?: number,
   ellipsis?: boolean,
 ): DisplayStep[] {
   const mapped: DisplayStep[] = items.map((item, idx) => {
+    const absIdx = initial + idx;
     let status: StepStatus;
     if (item.status) status = item.status;
-    else if (idx < current) status = "finish";
-    else if (idx === current) status = globalStatus;
+    else if (absIdx < current) status = "finish";
+    else if (absIdx === current) status = globalStatus;
     else status = "wait";
     return { item, originalIndex: idx, status };
   });
@@ -45,7 +52,12 @@ function buildDisplaySteps(
     {
       item: { title: "…", disabled: true },
       originalIndex: -1,
-      status: current >= keepStart && current < mapped.length - keepEnd ? "process" : current >= mapped.length - keepEnd ? "finish" : "wait",
+      status:
+        current >= initial + keepStart && current < initial + mapped.length - keepEnd
+          ? "process"
+          : current >= initial + mapped.length - keepEnd
+            ? "finish"
+            : "wait",
       isEllipsis: true,
     },
     ...end,
@@ -58,6 +70,43 @@ function ProgressRing(props: {
   trackColor: string;
   strokeColor: string;
 }) {
+  const { token } = useToken();
+  const displayPct = signal(Math.max(0, Math.min(100, props.percent)));
+  let rafHandle: ReturnType<typeof setTimeout> | null = null;
+  let lastTarget = Math.max(0, Math.min(100, props.percent));
+
+  cleanup(() => {
+    if (rafHandle !== null) clearTimeout(rafHandle);
+  });
+
+  effect(() => {
+    const target = Math.max(0, Math.min(100, props.percent));
+    if (rafHandle !== null) {
+      clearTimeout(rafHandle);
+      rafHandle = null;
+    }
+    if (token().motion === false || Math.abs(target - lastTarget) < 0.5) {
+      lastTarget = target;
+      displayPct.set(target);
+      return;
+    }
+    const startVal = displayPct();
+    lastTarget = target;
+    const startTs = performance.now();
+    const dur = 300;
+    const tick = () => {
+      const p = Math.min(1, (performance.now() - startTs) / dur);
+      const eased = 1 - Math.pow(1 - p, 3);
+      displayPct.set(startVal + (target - startVal) * eased);
+      if (p < 1) {
+        rafHandle = setTimeout(tick, 16);
+      } else {
+        rafHandle = null;
+      }
+    };
+    tick();
+  });
+
   return (
     <Canvas
       style={{
@@ -72,10 +121,11 @@ function ProgressRing(props: {
         const w = size.width;
         const h = size.height;
         if (w <= 0 || h <= 0) return;
+        cx.clearRect(0, 0, w, h);
         const r = Math.min(w, h) / 2 - 1;
         const centerX = w / 2;
         const centerY = h / 2;
-        const pct = Math.max(0, Math.min(100, props.percent));
+        const pct = Math.max(0, Math.min(100, displayPct()));
 
         cx.lineWidth = 2;
         cx.strokeStyle = props.trackColor;
@@ -95,7 +145,7 @@ function ProgressRing(props: {
   );
 }
 
-function PanelChevron(props: { color: string; bgColor?: string }) {
+function PanelChevron(props: { color: string; bgColor?: string; rtl?: boolean }) {
   return (
     <Canvas
       style={{
@@ -108,12 +158,15 @@ function PanelChevron(props: { color: string; bgColor?: string }) {
         const w = size.width;
         const h = size.height;
         if (w <= 0 || h <= 0) return;
+        cx.clearRect(0, 0, w, h);
+        const tipX = props.rtl ? 1 : w - 1;
+        const baseX = props.rtl ? w : 0;
         if (props.bgColor && props.bgColor !== "transparent") {
           cx.fillStyle = props.bgColor;
           cx.beginPath();
-          cx.moveTo(0, 0);
-          cx.lineTo(w - 1, h / 2);
-          cx.lineTo(0, h);
+          cx.moveTo(baseX, 0);
+          cx.lineTo(tipX, h / 2);
+          cx.lineTo(baseX, h);
           cx.closePath();
           cx.fill();
         }
@@ -121,9 +174,9 @@ function PanelChevron(props: { color: string; bgColor?: string }) {
         cx.lineWidth = 2;
         cx.lineJoin = "miter";
         cx.beginPath();
-        cx.moveTo(0, 0);
-        cx.lineTo(w - 1, h / 2);
-        cx.lineTo(0, h);
+        cx.moveTo(baseX, 0);
+        cx.lineTo(tipX, h / 2);
+        cx.lineTo(baseX, h);
         cx.stroke();
       }}
     />
@@ -132,29 +185,42 @@ function PanelChevron(props: { color: string; bgColor?: string }) {
 
 export function Steps(props: StepsProps): JSX.Element {
   const { token } = useToken();
+  const cfg = useConfig();
+  const isRtl = () => cfg.direction() === "rtl";
+  const screens = useBreakpoint();
 
   const semantic = computed(() => resolveSemantic(props, props.classes, props.styles));
   const isSmall = () => props.size === "small";
-  const direction = (): StepsDirection => props.orientation ?? props.direction ?? "horizontal";
-  const isVertical = () => direction() === "vertical";
-  const titlePlacement = (): StepsDirection =>
-    props.titlePlacement ?? props.labelPlacement ?? (isDot() ? "vertical" : "horizontal");
-  const isLabelVertical = () => !isVertical() && titlePlacement() === "vertical";
   const isDot = () => Boolean(props.type === "dot" || props.progressDot || props.dot);
   const isNav = () => props.type === "navigation";
   const isInline = () => props.type === "inline";
   const isPanel = () => props.type === "panel";
+  const direction = (): StepsDirection =>
+    props.responsive !== false && !screens().sm && !isInline() && !isPanel()
+      ? "vertical"
+      : (props.orientation ?? props.direction ?? "horizontal");
+  const isVertical = () => !isInline() && !isPanel() && direction() === "vertical";
+  const titlePlacement = (): StepsDirection =>
+    props.titlePlacement ?? props.labelPlacement ?? (isDot() ? "vertical" : "horizontal");
+  const isLabelVertical = () => !isVertical() && titlePlacement() === "vertical";
   const variant = (): StepsVariant => props.variant ?? "filled";
   const iconSize = () => (isSmall() ? 24 : 32);
 
   const current = () => props.current ?? 0;
   const initial = () => props.initial ?? 0;
   const globalStatus = (): StepStatus => props.status ?? "process";
+  const focusRingStyle = () => ({
+    outlineWidth: 2,
+    outlineOffset: 1,
+    outlineColor: token().colorPrimaryBorder,
+    outlineStyle: "solid" as const,
+  });
 
   const displaySteps = computed(() =>
     buildDisplaySteps(
       props.items ?? [],
       current(),
+      initial(),
       globalStatus(),
       props.maxCount,
       props.ellipsis,
@@ -173,11 +239,26 @@ export function Steps(props: StepsProps): JSX.Element {
     const status = () => step().status;
     const item = () => step().item;
     const originalIndex = () => step().originalIndex;
-    const isActiveStep = () => !isNav() && originalIndex() === current();
+    const absIndex = () => initial() + originalIndex();
+    const isActiveStep = () => absIndex() === current();
     const isHoverActive = () => getHovered() && getClickable();
 
     if (isDot() || isInline()) {
-      const dotSize = () => (isInline() ? 6 : originalIndex() === current() || status() === "process" ? 10 : 8);
+      const boxSize = () => (isInline() ? 6 : 10);
+      const isLargeDot = () => !isInline() && (absIndex() === current() || status() === "process");
+      const dotScale = createAnimatedValue(isInline() || isLargeDot() ? 1 : 0.8);
+      let dotAnim: { start: () => void; stop: () => void } | null = null;
+      effect(() => {
+        const target = isInline() || isLargeDot() ? 1 : 0.8;
+        dotAnim?.stop();
+        if (t().motion === false) {
+          dotScale.set(target);
+          return;
+        }
+        dotAnim = Animated.timing(dotScale, { toValue: target, duration: 200, easing: EASE_OUT });
+        dotAnim.start();
+      });
+      cleanup(() => dotAnim?.stop());
       const v = () => variant();
       const dotColor = () => {
         const tk = t();
@@ -190,14 +271,15 @@ export function Steps(props: StepsProps): JSX.Element {
       const dotEl = (
         <View
           style={{
-            width: dotSize(),
-            height: dotSize(),
-            borderRadius: dotSize() / 2,
+            width: boxSize(),
+            height: boxSize(),
+            borderRadius: boxSize() / 2,
             backgroundColor: v() === "outlined" && !isInline() ? t().colorBgContainer : dotColor(),
             borderWidth: v() === "outlined" && !isInline() ? 2 : 0,
             borderColor: dotColor(),
-            transitionProperty: "all",
-            transitionDuration: 300,
+            transform: [{ scale: dotScale }],
+            transitionProperty: "background-color, border-color",
+            transitionDuration: motionDuration(t(), 300),
           }}
         />
       );
@@ -207,7 +289,7 @@ export function Steps(props: StepsProps): JSX.Element {
           customDot({
             iconDot: dotEl,
             info: {
-              index: originalIndex(),
+              index: absIndex(),
               status: status(),
               title: item().title,
               description: item().content ?? item().description,
@@ -226,7 +308,7 @@ export function Steps(props: StepsProps): JSX.Element {
       const sm = isSmall();
       const active = isActiveStep();
       const hov = isHoverActive();
-      const label = step().isEllipsis ? "…" : String(initial() + originalIndex() + 1);
+      const label = step().isEllipsis ? "…" : String(absIndex() + 1);
 
       if (it.icon !== undefined) {
         const fg =
@@ -242,7 +324,7 @@ export function Steps(props: StepsProps): JSX.Element {
         return {
           bg: "transparent",
           border: "transparent",
-          inner: renderNode(it.icon, { color: fg, fontSize: sm ? 18 : 24 }),
+          inner: renderTintedNode(it.icon, () => fg, { color: fg, fontSize: sm ? 18 : 24 }),
         };
       }
 
@@ -276,7 +358,7 @@ export function Steps(props: StepsProps): JSX.Element {
         }
         const fg = hov ? tk.colorPrimaryHover : tk.colorTextQuaternary;
         return {
-          bg: active ? tk.colorFillTertiary : tk.colorBgContainer,
+          bg: tk.colorBgContainer,
           border: fg,
           inner: contentNode(fg),
         };
@@ -285,6 +367,13 @@ export function Steps(props: StepsProps): JSX.Element {
       // filled (default)
       if (st === "error") {
         if (active) {
+          if (isPanel()) {
+            return {
+              bg: tk.colorTextLightSolid,
+              border: "transparent",
+              inner: contentNode(tk.colorError),
+            };
+          }
           return {
             bg: tk.colorError,
             border: "transparent",
@@ -299,6 +388,13 @@ export function Steps(props: StepsProps): JSX.Element {
       }
       if (st === "process" || st === "finish") {
         if (active) {
+          if (isPanel()) {
+            return {
+              bg: tk.colorTextLightSolid,
+              border: "transparent",
+              inner: contentNode(tk.colorPrimary),
+            };
+          }
           return {
             bg: tk.colorPrimary,
             border: "transparent",
@@ -311,13 +407,6 @@ export function Steps(props: StepsProps): JSX.Element {
           inner: contentNode(tk.colorPrimary),
         };
       }
-      if (active) {
-        return {
-          bg: tk.colorPrimary,
-          border: "transparent",
-          inner: contentNode(tk.colorTextLightSolid),
-        };
-      }
       return {
         bg: hov ? tk.colorPrimaryBgHover : tk.colorFillTertiary,
         border: "transparent",
@@ -327,6 +416,7 @@ export function Steps(props: StepsProps): JSX.Element {
 
     const showRing = () =>
       props.percent !== undefined &&
+      absIndex() === current() &&
       status() === "process" &&
       item().icon === undefined;
 
@@ -345,8 +435,8 @@ export function Steps(props: StepsProps): JSX.Element {
             alignItems: "center",
             justifyContent: "center",
             flexShrink: 0,
-            transitionProperty: "all",
-            transitionDuration: 300,
+            transitionProperty: "background-color, border-color, color",
+            transitionDuration: motionDuration(t(), 300),
           },
           semantic().styles.itemIcon,
           item().styles?.itemIcon,
@@ -369,8 +459,8 @@ export function Steps(props: StepsProps): JSX.Element {
           props.iconRender!({
             oriNode,
             info: {
-              index: originalIndex(),
-              active: originalIndex() === current(),
+              index: absIndex(),
+              active: absIndex() === current(),
               item: item(),
               status: status(),
             },
@@ -385,15 +475,15 @@ export function Steps(props: StepsProps): JSX.Element {
     const item = () => step().item;
     const status = () => step().status;
     const originalIndex = () => step().originalIndex;
+    const absIndex = () => initial() + originalIndex();
     const idx = () => getIdx();
     const isLast = () => idx() === getTotalCount() - 1;
     const clickable = () => Boolean(props.onChange && !item().disabled && !step().isEllipsis);
     const contentNode = () => item().content ?? item().description;
     const railColor = (st: StepStatus = status()) => {
       const tk = t();
-      if (st === "error") return tk.colorError;
       if (st === "finish") return tk.colorPrimary;
-      return tk.colorTextQuaternary;
+      return tk.colorSplit;
     };
 
     const railSize = () => (isDot() ? 2 : 1);
@@ -414,7 +504,7 @@ export function Steps(props: StepsProps): JSX.Element {
       const st = status();
       if (item().disabled) return tk.colorTextDisabled;
       if (st === "error") return tk.colorError;
-      if (originalIndex() === current()) return tk.colorText;
+      if (absIndex() === current() && st !== "wait") return tk.colorText;
       return tk.colorTextDescription;
     };
 
@@ -423,17 +513,18 @@ export function Steps(props: StepsProps): JSX.Element {
       item().onClick?.();
       item().onPress?.();
       if (clickable()) {
-        props.onChange?.(originalIndex());
+        props.onChange?.(absIndex());
       }
     };
 
     if (isPanel()) {
-      const active = () => originalIndex() === current();
+      const active = () => absIndex() === current();
       const filled = () => variant() === "filled";
       const isError = () => status() === "error";
+      const isWait = () => status() === "wait";
       const panelBg = () => {
         const tk = t();
-        if (active()) {
+        if (active() && !isWait()) {
           if (isError()) return filled() ? tk.colorError : tk.colorErrorBg;
           return filled() ? tk.colorPrimary : tk.colorPrimaryBg;
         }
@@ -442,24 +533,27 @@ export function Steps(props: StepsProps): JSX.Element {
       };
       const panelTitleColor = () => {
         const tk = t();
-        if (active() && filled()) return tk.colorTextLightSolid;
-        if (active()) return isError() ? tk.colorError : tk.colorPrimary;
+        if (active() && !isWait() && filled()) return tk.colorTextLightSolid;
+        if (active() && !isWait()) return isError() ? tk.colorError : tk.colorPrimary;
         return titleColor();
       };
       const panelDescColor = () => {
         const tk = t();
-        if (active() && filled()) return "rgba(255,255,255,0.85)";
+        if (active() && !isWait() && filled()) return getAlphaColor(tk.colorTextLightSolid, 0.85);
         return contentColor();
       };
       const dividerColor = () => {
         const tk = t();
-        if (active()) return isError() ? tk.colorError : tk.colorPrimary;
+        if (active() && !isWait()) return isError() ? tk.colorError : tk.colorPrimary;
         return tk.colorBorderSecondary;
       };
       return (
         <View
           role={clickable() ? "button" : undefined}
+          focusable={clickable() ? true : undefined}
+          focusVisibleStyle={clickable() ? focusRingStyle() : undefined}
           onPress={handlePress}
+          onKeyDown={clickable() ? (e) => { if (e.key === "Enter" || e.key === " ") handlePress(); } : undefined}
           onMouseEnter={() => hovered.set(true)}
           onMouseLeave={() => hovered.set(false)}
           class={cx(
@@ -474,8 +568,8 @@ export function Steps(props: StepsProps): JSX.Element {
               alignItems: "stretch",
               backgroundColor: panelBg(),
               cursor: clickable() ? "pointer" : undefined,
-              transitionProperty: "all",
-              transitionDuration: 200,
+              transitionProperty: "background-color, border-color, color",
+              transitionDuration: motionDuration(t(), 200),
             },
             semantic().styles.item,
             item().styles?.item,
@@ -486,37 +580,44 @@ export function Steps(props: StepsProps): JSX.Element {
             style={{
               flex: 1,
               minWidth: 0,
-              justifyContent: "center",
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
               padding: isSmall() ? 8 : 12,
             }}
           >
-            <View style={{ flexDirection: "row", alignItems: "center" }}>
-              {renderNode(item().title, {
-                color: panelTitleColor(),
-                fontSize: isSmall() ? t().fontSize : t().fontSizeLG,
-                lineHeight: isSmall() ? 22 : 24,
-                fontWeight: 400,
-                transitionProperty: "all",
-                transitionDuration: 300,
-              })}
-              <If when={item().subTitle !== undefined}>
-                <View style={{ marginLeft: 8 }}>
-                  {renderNode(item().subTitle, {
-                    color: active() && filled() ? "rgba(255,255,255,0.75)" : t().colorTextDescription,
+            {renderStatusIcon(getStep, hovered, clickable)}
+            <View style={{ flex: 1, minWidth: 0, justifyContent: "center" }}>
+              <View style={{ flexDirection: "row", alignItems: "center" }}>
+                {renderTintedNode(item().title, panelTitleColor, {
+                  color: panelTitleColor(),
+                  fontSize: isSmall() ? t().fontSize : t().fontSizeLG,
+                  lineHeight: isSmall() ? 22 : 24,
+                  fontWeight: 400,
+                })}
+                <If when={item().subTitle !== undefined}>
+                  <View style={{ marginLeft: 8 }}>
+                    {renderTintedNode(
+                      item().subTitle,
+                      () => (active() && !isWait() && filled() ? getAlphaColor(t().colorTextLightSolid, 0.75) : t().colorTextDescription),
+                      {
+                        color: active() && !isWait() && filled() ? getAlphaColor(t().colorTextLightSolid, 0.75) : t().colorTextDescription,
+                        fontSize: t().fontSize,
+                      },
+                    )}
+                  </View>
+                </If>
+              </View>
+              <If when={contentNode() !== undefined}>
+                <View style={{ marginTop: 2 }}>
+                  {renderTintedNode(contentNode(), panelDescColor, {
+                    color: panelDescColor(),
                     fontSize: t().fontSize,
+                    lineHeight: 22,
                   })}
                 </View>
               </If>
             </View>
-            <If when={contentNode() !== undefined}>
-              <View style={{ marginTop: 2 }}>
-                {renderNode(contentNode(), {
-                  color: panelDescColor(),
-                  fontSize: t().fontSize,
-                  lineHeight: 22,
-                })}
-              </View>
-            </If>
           </View>
           <If when={!isLast()}>
             <View
@@ -524,7 +625,9 @@ export function Steps(props: StepsProps): JSX.Element {
                 width: 14,
                 alignSelf: "stretch",
                 backgroundColor:
-                  idx() + 1 < getTotalCount() && displaySteps()[idx() + 1]?.originalIndex === current()
+                  idx() + 1 < getTotalCount() &&
+                  initial() + (displaySteps()[idx() + 1]?.originalIndex ?? -9999) === current() &&
+                  displaySteps()[idx() + 1]?.status !== "wait"
                     ? filled()
                       ? displaySteps()[idx() + 1]?.status === "error"
                         ? t().colorError
@@ -535,7 +638,7 @@ export function Steps(props: StepsProps): JSX.Element {
                     : t().colorBgContainer,
               }}
             >
-              <PanelChevron color={dividerColor()} bgColor={panelBg()} />
+              <PanelChevron color={dividerColor()} bgColor={panelBg()} rtl={isRtl()} />
             </View>
           </If>
         </View>
@@ -543,11 +646,14 @@ export function Steps(props: StepsProps): JSX.Element {
     }
 
     if (isNav()) {
-      const active = () => originalIndex() === current();
+      const active = () => absIndex() === current();
       return (
         <View
           role={clickable() ? "button" : undefined}
+          focusable={clickable() ? true : undefined}
+          focusVisibleStyle={clickable() ? focusRingStyle() : undefined}
           onPress={handlePress}
+          onKeyDown={clickable() ? (e) => { if (e.key === "Enter" || e.key === " ") handlePress(); } : undefined}
           onMouseEnter={() => hovered.set(true)}
           onMouseLeave={() => hovered.set(false)}
           class={cx(
@@ -557,18 +663,20 @@ export function Steps(props: StepsProps): JSX.Element {
           )}
           style={mergeStyles(
             {
-              flex: 1,
+              position: "relative",
+              flex: isVertical() ? undefined : 1,
               flexDirection: "row",
               alignItems: "center",
               justifyContent: "center",
-              paddingHorizontal: 12,
+              paddingHorizontal: 16,
               paddingVertical: isSmall() ? 8 : 12,
               borderBottomWidth: 2,
+              marginBottom: isVertical() ? 0 : -1,
               borderColor: active() ? t().colorPrimary : "transparent",
               gap: 8,
               cursor: clickable() ? "pointer" : undefined,
-              transitionProperty: "all",
-              transitionDuration: 300,
+              transitionProperty: "background-color, border-color, color",
+              transitionDuration: motionDuration(t(), 300),
               transitionTimingFunction: "cubic-bezier(0.215, 0.61, 0.355, 1)",
             },
             semantic().styles.item,
@@ -579,24 +687,38 @@ export function Steps(props: StepsProps): JSX.Element {
           {renderStatusIcon(getStep, hovered, clickable)}
           <View style={{ minWidth: 0 }}>
             <View style={{ flexDirection: "row", alignItems: "center" }}>
-              {renderNode(item().title, {
-                color: active() ? t().colorPrimary : titleColor(),
-                fontSize: isSmall() ? t().fontSize : t().fontSizeLG,
-                lineHeight: isSmall() ? 22 : 24,
-                fontWeight: 400,
-                transitionProperty: "all",
-                transitionDuration: 300,
-              })}
+              {renderTintedNode(
+                item().title,
+                () => (active() ? t().colorPrimary : titleColor()),
+                {
+                  color: active() ? t().colorPrimary : titleColor(),
+                  fontSize: isSmall() ? t().fontSize : t().fontSizeLG,
+                  lineHeight: isSmall() ? 22 : 24,
+                  fontWeight: 400,
+                },
+              )}
               <If when={item().subTitle !== undefined}>
                 <View style={{ marginLeft: 8 }}>
-                  {renderNode(item().subTitle, { color: t().colorTextDescription, fontSize: t().fontSize })}
+                  {renderTintedNode(item().subTitle, () => t().colorTextDescription, {
+                    color: t().colorTextDescription,
+                    fontSize: t().fontSize,
+                  })}
                 </View>
               </If>
             </View>
+            <If when={contentNode() !== undefined}>
+              <View style={{ marginTop: 2 }}>
+                {renderTintedNode(contentNode(), contentColor, {
+                  color: contentColor(),
+                  fontSize: t().fontSize,
+                  lineHeight: 22,
+                })}
+              </View>
+            </If>
           </View>
-          <If when={!isLast()}>
-            <View style={{ marginLeft: "auto" }}>
-              <Right size={12} color={t().colorTextQuaternary} />
+          <If when={!isLast() && !isVertical()}>
+            <View style={{ position: "absolute", ...(isRtl() ? { left: 0 } : { right: 0 }), pointerEvents: "none" }}>
+              {isRtl() ? <Left size={12} color={t().colorTextQuaternary} /> : <Right size={12} color={t().colorTextQuaternary} />}
             </View>
           </If>
         </View>
@@ -604,10 +726,13 @@ export function Steps(props: StepsProps): JSX.Element {
     }
 
     if (isInline()) {
-      return (
+      const inlineEl = (
         <View
           role={clickable() ? "button" : undefined}
+          focusable={clickable() ? true : undefined}
+          focusVisibleStyle={clickable() ? focusRingStyle() : undefined}
           onPress={handlePress}
+          onKeyDown={clickable() ? (e) => { if (e.key === "Enter" || e.key === " ") handlePress(); } : undefined}
           onMouseEnter={() => hovered.set(true)}
           onMouseLeave={() => hovered.set(false)}
           class={cx(
@@ -625,23 +750,26 @@ export function Steps(props: StepsProps): JSX.Element {
               backgroundColor: hovered() && clickable() ? t().colorFillTertiary : "transparent",
               gap: 4,
               cursor: clickable() ? "pointer" : undefined,
-              transitionProperty: "all",
-              transitionDuration: 200,
+              transitionProperty: "background-color, border-color, color",
+              transitionDuration: motionDuration(t(), 200),
             },
             semantic().styles.item,
             item().styles?.item,
             item().style,
           )}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", width: "100%" }}>
+          <View style={{ flexDirection: "row", alignItems: "center", width: "100%", height: 8 }}>
             <View
               style={{
                 flex: 1,
                 height: idx() === 0 ? 0 : 1,
-                backgroundColor: idx() === 0 ? "transparent" : t().colorSplit,
+                backgroundColor:
+                  idx() === 0
+                    ? "transparent"
+                    : railColor(displaySteps()[idx() - 1]?.status ?? "wait"),
               }}
             />
-            <View style={{ paddingHorizontal: 4, alignItems: "center", justifyContent: "center" }}>
+            <View style={{ height: 8, paddingHorizontal: 4, alignItems: "center", justifyContent: "center" }}>
               {renderStatusIcon(getStep, hovered, clickable)}
             </View>
             <View
@@ -650,26 +778,24 @@ export function Steps(props: StepsProps): JSX.Element {
                 {
                   flex: 1,
                   height: isLast() ? 0 : 1,
-                  backgroundColor: isLast() ? "transparent" : t().colorSplit,
-                  transitionProperty: "all",
-                  transitionDuration: 300,
+                  backgroundColor: isLast() ? "transparent" : railColor(),
+                  transitionProperty: "background-color",
+                  transitionDuration: motionDuration(t(), 300),
                 },
                 semantic().styles.itemRail,
               )}
             />
           </View>
           <View style={{ paddingHorizontal: 4, flexDirection: "row", alignItems: "center" }}>
-            {renderNode(item().title, {
+            {renderTintedNode(item().title, titleColor, {
               color: titleColor(),
               fontSize: t().fontSizeSM,
               lineHeight: 20,
               fontWeight: 400,
-              transitionProperty: "all",
-              transitionDuration: 300,
             })}
             <If when={item().subTitle !== undefined}>
               <View style={{ marginLeft: 4 }}>
-                {renderNode(item().subTitle, {
+                {renderTintedNode(item().subTitle, () => t().colorTextQuaternary, {
                   color: t().colorTextQuaternary,
                   fontSize: t().fontSizeSM,
                   lineHeight: 20,
@@ -679,13 +805,21 @@ export function Steps(props: StepsProps): JSX.Element {
           </View>
         </View>
       );
+      return contentNode() !== undefined ? (
+        <Tooltip title={contentNode()}>{inlineEl}</Tooltip>
+      ) : (
+        inlineEl
+      );
     }
 
     if (isVertical()) {
       return (
         <View
           role={clickable() ? "button" : undefined}
+          focusable={clickable() ? true : undefined}
+          focusVisibleStyle={clickable() ? focusRingStyle() : undefined}
           onPress={handlePress}
+          onKeyDown={clickable() ? (e) => { if (e.key === "Enter" || e.key === " ") handlePress(); } : undefined}
           onMouseEnter={() => hovered.set(true)}
           onMouseLeave={() => hovered.set(false)}
           class={cx(
@@ -713,7 +847,7 @@ export function Steps(props: StepsProps): JSX.Element {
               semantic().styles.itemWrapper,
             )}
           >
-            <View style={{ paddingVertical: isDot() ? 6 : 0, alignItems: "center", justifyContent: "center" }}>
+            <View style={{ paddingTop: isDot() ? (isSmall() ? 6 : 7) : 0, alignItems: "center", justifyContent: "center" }}>
               {renderStatusIcon(getStep, hovered, clickable)}
             </View>
             <If when={!isLast()}>
@@ -724,10 +858,10 @@ export function Steps(props: StepsProps): JSX.Element {
                     width: railSize(),
                     flex: 1,
                     minHeight: isSmall() ? 16 : 24,
-                    marginVertical: 6,
+                    marginVertical: isDot() ? 2 : 6,
                     backgroundColor: railColor(),
-                    transitionProperty: "all",
-                    transitionDuration: 300,
+                    transitionProperty: "background-color",
+                    transitionDuration: motionDuration(t(), 300),
                   },
                   semantic().styles.itemRail,
                 )}
@@ -759,23 +893,19 @@ export function Steps(props: StepsProps): JSX.Element {
               )}
             >
               <View class={semantic().classes.itemTitle} style={semantic().styles.itemTitle}>
-                {renderNode(item().title, {
+                {renderTintedNode(item().title, titleColor, {
                   color: titleColor(),
                   fontSize: isSmall() ? t().fontSize : t().fontSizeLG,
                   lineHeight: isSmall() ? 22 : 24,
                   fontWeight: 400,
-                  transitionProperty: "all",
-                  transitionDuration: 300,
                 })}
               </View>
               <If when={item().subTitle !== undefined}>
                 <View class={semantic().classes.itemSubtitle} style={mergeStyles({ marginLeft: 8 }, semantic().styles.itemSubtitle)}>
-                  {renderNode(item().subTitle, {
+                  {renderTintedNode(item().subTitle, () => t().colorTextDescription, {
                     color: t().colorTextDescription,
                     fontSize: t().fontSize,
                     lineHeight: 22,
-                    transitionProperty: "all",
-                    transitionDuration: 300,
                   })}
                 </View>
               </If>
@@ -785,12 +915,10 @@ export function Steps(props: StepsProps): JSX.Element {
                 class={semantic().classes.itemContent}
                 style={mergeStyles({ marginTop: 2 }, semantic().styles.itemContent)}
               >
-                {renderNode(contentNode(), {
+                {renderTintedNode(contentNode(), contentColor, {
                   color: contentColor(),
                   fontSize: t().fontSize,
                   lineHeight: 22,
-                  transitionProperty: "all",
-                  transitionDuration: 300,
                 })}
               </View>
             </If>
@@ -803,7 +931,10 @@ export function Steps(props: StepsProps): JSX.Element {
       return (
         <View
           role={clickable() ? "button" : undefined}
+          focusable={clickable() ? true : undefined}
+          focusVisibleStyle={clickable() ? focusRingStyle() : undefined}
           onPress={handlePress}
+          onKeyDown={clickable() ? (e) => { if (e.key === "Enter" || e.key === " ") handlePress(); } : undefined}
           onMouseEnter={() => hovered.set(true)}
           onMouseLeave={() => hovered.set(false)}
           class={cx(
@@ -822,7 +953,7 @@ export function Steps(props: StepsProps): JSX.Element {
             item().style,
           )}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", width: "100%" }}>
+          <View style={{ flexDirection: "row", alignItems: "center", width: "100%", height: isDot() ? 10 : iconSize() }}>
             <View
               style={{
                 flex: 1,
@@ -831,11 +962,11 @@ export function Steps(props: StepsProps): JSX.Element {
                   idx() > 0
                     ? railColor(displaySteps()[idx() - 1]?.status ?? "wait")
                     : "transparent",
-                transitionProperty: "all",
-                transitionDuration: 300,
+                transitionProperty: "background-color",
+                transitionDuration: motionDuration(t(), 300),
               }}
             />
-            <View style={{ paddingHorizontal: 8, alignItems: "center", justifyContent: "center" }}>
+            <View style={{ height: isDot() ? 10 : iconSize(), paddingHorizontal: 8, alignItems: "center", justifyContent: "center" }}>
               {renderStatusIcon(getStep, hovered, clickable)}
             </View>
             <View
@@ -845,8 +976,8 @@ export function Steps(props: StepsProps): JSX.Element {
                   flex: 1,
                   height: isLast() ? 0 : railSize(),
                   backgroundColor: isLast() ? "transparent" : railColor(),
-                  transitionProperty: "all",
-                  transitionDuration: 300,
+                  transitionProperty: "background-color",
+                  transitionDuration: motionDuration(t(), 300),
                 },
                 semantic().styles.itemRail,
               )}
@@ -861,17 +992,15 @@ export function Steps(props: StepsProps): JSX.Element {
             )}
           >
             <View style={{ alignItems: "center" }}>
-              {renderNode(item().title, {
+              {renderTintedNode(item().title, titleColor, {
                 color: titleColor(),
                 fontSize: isSmall() ? t().fontSize : t().fontSizeLG,
                 lineHeight: isSmall() ? 22 : 24,
                 fontWeight: 400,
                 textAlign: "center",
-                transitionProperty: "all",
-                transitionDuration: 300,
               })}
               <If when={item().subTitle !== undefined}>
-                {renderNode(item().subTitle, {
+                {renderTintedNode(item().subTitle, () => t().colorTextDescription, {
                   color: t().colorTextDescription,
                   fontSize: t().fontSize,
                   lineHeight: 22,
@@ -881,13 +1010,11 @@ export function Steps(props: StepsProps): JSX.Element {
             </View>
             <If when={contentNode() !== undefined}>
               <View style={{ marginTop: 2 }}>
-                {renderNode(contentNode(), {
+                {renderTintedNode(contentNode(), contentColor, {
                   color: contentColor(),
                   fontSize: t().fontSize,
                   lineHeight: 22,
                   textAlign: "center",
-                  transitionProperty: "all",
-                  transitionDuration: 300,
                 })}
               </View>
             </If>
@@ -900,7 +1027,10 @@ export function Steps(props: StepsProps): JSX.Element {
     return (
       <View
         role={clickable() ? "button" : undefined}
+        focusable={clickable() ? true : undefined}
+        focusVisibleStyle={clickable() ? focusRingStyle() : undefined}
         onPress={handlePress}
+        onKeyDown={clickable() ? (e) => { if (e.key === "Enter" || e.key === " ") handlePress(); } : undefined}
         onMouseEnter={() => hovered.set(true)}
         onMouseLeave={() => hovered.set(false)}
         class={cx(
@@ -921,7 +1051,9 @@ export function Steps(props: StepsProps): JSX.Element {
           item().style,
         )}
       >
-        {renderStatusIcon(getStep, hovered, clickable)}
+        <View style={isDot() ? { height: isSmall() ? 22 : 24, justifyContent: "center", alignItems: "center" } : undefined}>
+          {renderStatusIcon(getStep, hovered, clickable)}
+        </View>
 
         <View
           class={semantic().classes.itemSection}
@@ -939,29 +1071,25 @@ export function Steps(props: StepsProps): JSX.Element {
               {
                 flexDirection: "row",
                 alignItems: "center",
-                minHeight: iconSize(),
+                minHeight: isDot() ? (isSmall() ? 22 : 24) : iconSize(),
               },
               semantic().styles.itemHeader,
             )}
           >
             <View class={semantic().classes.itemTitle} style={semantic().styles.itemTitle}>
-              {renderNode(item().title, {
+              {renderTintedNode(item().title, titleColor, {
                 color: titleColor(),
                 fontSize: isSmall() ? t().fontSize : t().fontSizeLG,
                 lineHeight: isSmall() ? 22 : 24,
                 fontWeight: 400,
-                transitionProperty: "all",
-                transitionDuration: 300,
               })}
             </View>
             <If when={item().subTitle !== undefined}>
-              <View class={semantic().classes.itemSubtitle} style={mergeStyles({ marginLeft: 8 }, semantic().styles.itemSubtitle)}>
-                {renderNode(item().subTitle, {
+              <View class={semantic().classes.itemSubtitle} style={mergeStyles(isRtl() ? { marginRight: 8 } : { marginLeft: 8 }, semantic().styles.itemSubtitle)}>
+                {renderTintedNode(item().subTitle, () => t().colorTextDescription, {
                   color: t().colorTextDescription,
                   fontSize: t().fontSize,
                   lineHeight: 22,
-                  transitionProperty: "all",
-                  transitionDuration: 300,
                 })}
               </View>
             </If>
@@ -973,10 +1101,10 @@ export function Steps(props: StepsProps): JSX.Element {
                     flex: 1,
                     height: railSize(),
                     minWidth: 16,
-                    marginLeft: isSmall() ? 8 : 16,
+                    ...(isRtl() ? { marginRight: isSmall() ? 8 : 16 } : { marginLeft: isSmall() ? 8 : 16 }),
                     backgroundColor: railColor(),
-                    transitionProperty: "all",
-                    transitionDuration: 300,
+                    transitionProperty: "background-color",
+                    transitionDuration: motionDuration(t(), 300),
                   },
                   semantic().styles.itemRail,
                 )}
@@ -986,14 +1114,18 @@ export function Steps(props: StepsProps): JSX.Element {
           <If when={contentNode() !== undefined}>
             <View
               class={semantic().classes.itemContent}
-              style={mergeStyles({ marginTop: 2, paddingRight: isLast() ? 0 : 16 }, semantic().styles.itemContent)}
+              style={mergeStyles(
+                {
+                  marginTop: 2,
+                  ...(isRtl() ? { paddingLeft: isLast() ? 0 : 16 } : { paddingRight: isLast() ? 0 : 16 }),
+                },
+                semantic().styles.itemContent,
+              )}
             >
-              {renderNode(contentNode(), {
+              {renderTintedNode(contentNode(), contentColor, {
                 color: contentColor(),
                 fontSize: t().fontSize,
                 lineHeight: 22,
-                transitionProperty: "all",
-                transitionDuration: 300,
               })}
             </View>
           </If>

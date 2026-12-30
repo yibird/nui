@@ -2,6 +2,7 @@ import { Animated, cleanup, computed, createAnimatedValue, effect, Scroll, signa
 import type { JSX, ViewRef, ViewStyle } from "nsh";
 import { computeMasonryPlacements, cullVirtualMasonryItems } from "../_components";
 import { useBreakpoint, useThrottle } from "../_hooks";
+import { motionDuration } from "../_internal";
 import { EASE_OUT } from "../_constant/motion";
 import { isArray, isFiniteNumber, isNumber } from "../_utils/is";
 import { renderNode } from "../_utils/render";
@@ -9,6 +10,7 @@ import { resolveResponsiveValue } from "../_utils/responsive";
 import { resolveSemantic } from "../_utils/semantic";
 import { clamp, cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
+import { useConfig } from "../config-provider";
 import type { MasonryKey, MasonryItemType, MasonryProps } from "./types";
 
 export type { MasonryKey, MasonrySemanticName, MasonryItemType, MasonrySemanticClassNames, MasonrySemanticStyles, MasonryClassNamesType, MasonryStylesType, MasonryProps } from "./types";
@@ -60,6 +62,8 @@ function MasonryItemMotion(props: {
 
 export function Masonry<T = unknown>(props: MasonryProps<T>): JSX.Element {
   const { token } = useToken();
+  const cfg = useConfig();
+  const isRtl = () => cfg.direction() === "rtl";
   const screens = useBreakpoint();
   const measuredHeights = signal<Record<string, number>>({});
   const containerWidth = signal(0);
@@ -278,7 +282,7 @@ export function Masonry<T = unknown>(props: MasonryProps<T>): JSX.Element {
                   {
                     position: "absolute",
                     top: placed().top,
-                    left: placed().left,
+                    ...(isRtl() ? { right: placed().left } : { left: placed().left }),
                     width: placed().width > 0 ? placed().width : undefined,
                   },
                   sem().styles.item,
@@ -335,10 +339,10 @@ export function Masonry<T = unknown>(props: MasonryProps<T>): JSX.Element {
                   {
                     position: "absolute",
                     top: placed().top,
-                    left: placed().left,
+                    ...(isRtl() ? { right: placed().left } : { left: placed().left }),
                     width: placed().width,
                     transitionProperty: "all",
-                    transitionDuration: 300,
+                    transitionDuration: motionDuration(token(), 300),
                     transitionTimingFunction: "cubic-bezier(0.215, 0.61, 0.355, 1)",
                   },
                 ) as ViewStyle

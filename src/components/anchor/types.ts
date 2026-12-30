@@ -115,4 +115,5 @@ export interface AnchorContextType {
   onClick: (e: AnchorClickEvent, link: AnchorLinkInfo) => void;
   reportLayout: (href: string, rect: { x: number; y: number; width: number; height: number }) => void;
   depth: number;
+  parentY?: () => number;
 }

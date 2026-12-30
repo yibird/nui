@@ -1,12 +1,13 @@
-import { computed, context, openUrl, signal, View } from "nsh";
+import { cleanup, computed, context, openUrl, signal, View } from "nsh";
 import type { JSX } from "nsh";
-import { renderNode } from "../_utils/render";
+import { genUid, renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
+import { motionDuration, TriggerActionContext } from "../_internal";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { useConfig } from "../config-provider";
 import { Dropdown } from "../dropdown";
-import { Down } from "../_icons";
+import { Down, renderTintedNode } from "../_icons";
 import type { ItemType as MenuItemTypeUnion } from "../menu";
 import type { BreadcrumbSemanticClassNames, BreadcrumbSemanticStyles, BreadcrumbProps, BreadcrumbItemProps, BreadcrumbSeparatorProps } from "./types";
 
@@ -15,9 +16,13 @@ export type { BreadcrumbMenuItem, BreadcrumbMenuProps, BreadcrumbItemType, Bread
 interface BreadcrumbContextValue {
   prefixCls: () => string;
   separator: () => JSX.Element;
-  dropdownIcon: () => JSX.Element;
+  dropdownIcon: () => JSX.Element | undefined;
   classes: () => BreadcrumbSemanticClassNames;
   styles: () => BreadcrumbSemanticStyles;
+  registerItem?: (id: string) => () => void;
+  isLastItem?: (id: string) => boolean;
+  registerExplicitSeparator?: () => () => void;
+  hasExplicitSeparator?: () => boolean;
 }
 
 export const BreadcrumbContext = context<BreadcrumbContextValue | undefined>(undefined);
@@ -32,12 +37,18 @@ function replacePathParams(path: string, params: Record<string, unknown>): strin
   });
 }
 
-export function BreadcrumbSeparator(props: BreadcrumbSeparatorProps): JSX.Element {
+export function BreadcrumbSeparator(props: BreadcrumbSeparatorProps & { _auto?: boolean }): JSX.Element {
   const ctx = BreadcrumbContext();
   const { token } = useToken();
 
+  if (!props._auto && ctx?.registerExplicitSeparator) {
+    cleanup(ctx.registerExplicitSeparator());
+  }
+
   return (
     <View
+      accessibilityElementsHidden
+      importantForAccessibility="no"
       class={cx(ctx?.classes().separator, props.class)}
       style={mergeStyles(
         {
@@ -49,7 +60,7 @@ export function BreadcrumbSeparator(props: BreadcrumbSeparatorProps): JSX.Elemen
         props.style,
       )}
     >
-      {renderNode(props.children ?? ctx?.separator() ?? "/", {
+      {renderTintedNode(props.children ?? ctx?.separator() ?? "/", () => token().colorTextDescription, {
         color: token().colorTextDescription,
         fontSize: token().fontSize,
         lineHeight: Math.round(token().fontSize * token().lineHeight),
@@ -58,79 +69,132 @@ export function BreadcrumbSeparator(props: BreadcrumbSeparatorProps): JSX.Elemen
   );
 }
 
-export function BreadcrumbItem(props: BreadcrumbItemProps): JSX.Element {
+export function BreadcrumbItem(props: BreadcrumbItemProps & { _isLink?: boolean }): JSX.Element {
   const ctx = BreadcrumbContext();
   const { token } = useToken();
   const hovered = signal(false);
 
-  const isClickable = () => Boolean(props.href || props.onClick || props.onPress || props.menu);
+  const itemId = genUid("bc-item");
+  if (props.isLast === undefined && ctx?.registerItem) {
+    cleanup(ctx.registerItem(itemId));
+  }
+
+  const resolvedIsLast = () => (props.isLast !== undefined ? props.isLast : Boolean(ctx?.isLastItem?.(itemId)));
+  const isClickable = () => Boolean(props._isLink || props.href || props.onClick || props.onPress || props.menu);
+  const hasDirectAction = () => Boolean(props.href || props.onClick || props.onPress);
+  const hasMenu = () => Boolean(props.menu && props.menu.items && props.menu.items.length > 0);
 
   const textColor = () => {
-    if (props.isLast) return token().colorText;
+    if (resolvedIsLast()) return token().colorText;
     if (hovered() && isClickable()) return token().colorText;
     return token().colorTextDescription;
   };
 
-  const labelNode = (
-    <View
-      role={isClickable() ? "link" : undefined}
-      onPress={
-        props.onClick || props.onPress || props.href
-          ? () => {
-              props.onClick?.();
-              props.onPress?.();
-              if (props.href) {
-                openUrl(props.href).catch(() => {});
-              }
-            }
-          : undefined
+  const renderLabelNode = () => {
+    const triggerCtx = TriggerActionContext();
+    const handleActivate = () => {
+      const hadHandler = Boolean(props.onClick || props.onPress);
+      props.onClick?.();
+      props.onPress?.();
+      if (props.href && !(hadHandler && props.href.startsWith("#"))) {
+        openUrl(props.href).catch(() => {});
       }
-      onMouseEnter={() => hovered.set(true)}
-      onMouseLeave={() => hovered.set(false)}
-      class={cx(
-        ctx?.classes().item,
-        props.class,
-      )}
-      style={mergeStyles(
-        {
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 4,
-          paddingHorizontal: isClickable() ? 4 : 0,
-          marginHorizontal: isClickable() ? -4 : 0,
-          height: 22,
-          borderRadius: token().borderRadiusSM,
-          backgroundColor: hovered() && isClickable() ? token().colorBgTextHover : "transparent",
-          cursor: isClickable() ? "pointer" : undefined,
-          transitionProperty: "color, background-color",
-          transitionDuration: 200,
-        },
-        ctx?.styles().item,
-        props.style,
-      )}
-    >
-      {renderNode(props.children, {
-        color: textColor(),
-        fontSize: token().fontSize,
-        lineHeight: Math.round(token().fontSize * token().lineHeight),
-      })}
-      <If when={props.menu && props.menu.items && props.menu.items.length > 0}>
-        <View style={{ marginLeft: 2 }}>
-          {renderNode(props.dropdownIcon ?? ctx?.dropdownIcon() ?? <Down size={12} color={textColor()} />)}
-        </View>
-      </If>
-    </View>
-  );
+      if (hasMenu()) {
+        triggerCtx?.onTriggerPress?.();
+      }
+    };
+
+    return (
+      <View
+        role={isClickable() ? "link" : undefined}
+        focusable={isClickable() ? true : undefined}
+        focusVisibleStyle={
+          isClickable()
+            ? {
+                outlineWidth: 2,
+                outlineOffset: 1,
+                outlineColor: token().colorPrimaryBorder,
+                outlineStyle: "solid",
+              }
+            : undefined
+        }
+        onKeyDown={
+          hasMenu()
+            ? (e) => {
+                if (e.key === "ArrowDown") {
+                  triggerCtx?.onTriggerPress?.();
+                }
+              }
+            : undefined
+        }
+        onPress={hasDirectAction() || hasMenu() ? handleActivate : undefined}
+        onMouseEnter={() => hovered.set(true)}
+        onMouseLeave={() => hovered.set(false)}
+        class={cx(
+          ctx?.classes().item,
+          props.class,
+        )}
+        style={mergeStyles(
+          {
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 4,
+            paddingHorizontal: isClickable() ? 4 : 0,
+            marginHorizontal: isClickable() ? -4 : 0,
+            minHeight: Math.round(token().fontSize * token().lineHeight),
+            borderRadius: token().borderRadiusSM,
+            backgroundColor: hovered() && isClickable() ? token().colorBgTextHover : "transparent",
+            cursor: isClickable() ? "pointer" : undefined,
+            transitionProperty: "color, background-color",
+            transitionDuration: motionDuration(token(), 200),
+          },
+          ctx?.styles().item,
+          props.style,
+        )}
+      >
+        {renderTintedNode(props.children, textColor, {
+          color: textColor(),
+          fontSize: token().fontSize,
+          lineHeight: Math.round(token().fontSize * token().lineHeight),
+        })}
+        <If when={hasMenu()}>
+          {() => renderTintedNode(props.dropdownIcon ?? ctx?.dropdownIcon() ?? <Down size={12} />, textColor)}
+        </If>
+      </View>
+    );
+  };
 
   const renderContent = () => {
-    if (props.menu && props.menu.items && props.menu.items.length > 0) {
-      const menuItems: MenuItemTypeUnion[] = props.menu.items.map((mi, idx) => ({
-        key: mi.key ?? idx,
-        label: mi.label ?? mi.title,
-        disabled: mi.disabled,
-        danger: mi.danger,
-        onClick: mi.onClick,
-      }));
+    if (hasMenu() && props.menu?.items) {
+      const mapItem = (mi: (typeof props.menu.items)[number], idx: number): MenuItemTypeUnion => {
+        const raw = mi as unknown as Record<string, unknown>;
+        if (raw.type === "divider") {
+          return { type: "divider", key: (raw.key as string | number) ?? `div-${idx}`, dashed: Boolean(raw.dashed) };
+        }
+        if (raw.type === "group" || Array.isArray(raw.children)) {
+          return {
+            ...(raw as unknown as MenuItemTypeUnion),
+            key: mi.key ?? idx,
+            label: mi.label ?? mi.title,
+            children: Array.isArray(raw.children)
+              ? (raw.children as (typeof props.menu.items)[number][]).map((c, ci) => mapItem(c, ci))
+              : undefined,
+          } as MenuItemTypeUnion;
+        }
+        return {
+          key: mi.key ?? idx,
+          label: mi.label ?? mi.title,
+          icon: mi.icon,
+          extra: mi.extra,
+          disabled: mi.disabled,
+          danger: mi.danger,
+          onClick: () => {
+            mi.onClick?.();
+            if (mi.href) openUrl(mi.href).catch(() => {});
+          },
+        };
+      };
+      const menuItems: MenuItemTypeUnion[] = props.menu.items.map(mapItem);
       return (
         <Dropdown
           placement="bottomLeft"
@@ -142,18 +206,25 @@ export function BreadcrumbItem(props: BreadcrumbItemProps): JSX.Element {
             ...props.dropdownProps?.menu,
           }}
         >
-          {labelNode}
+          {() => renderLabelNode()}
         </Dropdown>
       );
     }
-    return labelNode;
+    return renderLabelNode();
+  };
+
+  const effectiveSep = () => {
+    if (props.isLast !== undefined) return props.separator;
+    if (props.separator === undefined && ctx?.hasExplicitSeparator?.()) return undefined;
+    const raw = props.separator !== undefined ? props.separator : ctx?.separator();
+    return raw !== null && raw !== false && raw !== "" ? raw : undefined;
   };
 
   return (
     <View style={{ flexDirection: "row", alignItems: "center" }}>
       {renderContent()}
-      <If when={props.separator !== undefined && !props.isLast}>
-        <BreadcrumbSeparator>{props.separator}</BreadcrumbSeparator>
+      <If when={effectiveSep() !== undefined && !resolvedIsLast()}>
+        <BreadcrumbSeparator _auto>{effectiveSep()}</BreadcrumbSeparator>
       </If>
     </View>
   );
@@ -163,17 +234,35 @@ function BreadcrumbComponent<T extends Record<string, unknown> = Record<string, 
   props: BreadcrumbProps<T>,
 ): JSX.Element {
   const { getPrefixCls } = useConfig();
-  const { token } = useToken();
 
   const prefixCls = () => getPrefixCls("breadcrumb", props.prefixCls);
   const semantic = computed(() => resolveSemantic(props, props.classes, props.styles));
+  const registeredItems = signal<string[]>([]);
+  const explicitSepCount = signal(0);
 
   const ctxValue: BreadcrumbContextValue = {
     prefixCls,
-    separator: () => props.separator ?? "/",
-    dropdownIcon: () => props.dropdownIcon ?? <Down size={12} color={token().colorTextDescription} />,
+    separator: () => (props.separator === undefined ? "/" : props.separator),
+    dropdownIcon: () => props.dropdownIcon,
     classes: () => semantic().classes,
     styles: () => semantic().styles,
+    registerItem: (id) => {
+      registeredItems.update((prev) => (prev.includes(id) ? prev : [...prev, id]));
+      return () => {
+        registeredItems.update((prev) => prev.filter((item) => item !== id));
+      };
+    },
+    isLastItem: (id) => {
+      const list = registeredItems();
+      return list.length > 0 && list[list.length - 1] === id;
+    },
+    registerExplicitSeparator: () => {
+      explicitSepCount.update((c) => c + 1);
+      return () => {
+        explicitSepCount.update((c) => Math.max(0, c - 1));
+      };
+    },
+    hasExplicitSeparator: () => explicitSepCount() > 0,
   };
 
   const renderItems = () => {
@@ -186,19 +275,39 @@ function BreadcrumbComponent<T extends Record<string, unknown> = Record<string, 
         return <BreadcrumbSeparator>{route.separator ?? props.separator ?? "/"}</BreadcrumbSeparator>;
       }
 
-      if (route.path !== undefined) {
-        const seg = replacePathParams(route.path, params).replace(LEADING_SLASH_RE, "");
+      const rawPath = route.path;
+      const interpolatedPath = rawPath !== undefined ? replacePathParams(rawPath, params) : undefined;
+      if (interpolatedPath !== undefined) {
+        const seg = interpolatedPath.replace(LEADING_SLASH_RE, "");
         if (seg) paths.push(seg);
       }
 
       const isLast = index === items.length - 1;
       const nextIsSeparator = index + 1 < items.length && items[index + 1]?.type === "separator";
 
+      const rawTitle = route.title ?? (route as { label?: JSX.Element }).label;
+      const interpolatedTitle = typeof rawTitle === "string" ? replacePathParams(rawTitle, params) : rawTitle;
+      const interpolatedHref = route.href !== undefined ? replacePathParams(route.href, params) : undefined;
+      const synthesizedHref =
+        interpolatedHref ??
+        (!isLast && rawPath !== undefined
+          ? paths.length > 0
+            ? `#/${paths.join("/")}`
+            : "#/"
+          : undefined);
+
+      const resolvedRoute = {
+        ...route,
+        ...(interpolatedPath !== undefined ? { path: interpolatedPath } : {}),
+        ...(interpolatedHref !== undefined ? { href: interpolatedHref } : {}),
+        title: interpolatedTitle,
+      };
+
       const titleContent = props.titleRender
-        ? props.titleRender({ item: route, index })
+        ? props.titleRender({ item: resolvedRoute, index })
         : props.itemRender
-          ? props.itemRender(route, params, items, [...paths])
-          : route.title;
+          ? props.itemRender(resolvedRoute, params, items, [...paths])
+          : interpolatedTitle;
 
       const mappedMenu = route.menu?.items
         ? {
@@ -206,26 +315,37 @@ function BreadcrumbComponent<T extends Record<string, unknown> = Record<string, 
             items: route.menu.items.map((m) => ({
               ...m,
               label: props.menuLabelRender
-                ? props.menuLabelRender({ item: route, index, menu: m })
+                ? props.menuLabelRender({ item: resolvedRoute, index, menu: m })
                 : (m.label ?? m.title),
+              extra: props.menuExtraRender
+                ? props.menuExtraRender({ item: resolvedRoute, index, menu: m })
+                : m.extra,
             })),
           }
         : undefined;
 
+      const hasClick = Boolean(route.onClick || (props.onClickItem && !isLast));
+
+      const resolvedSep = props.separator === undefined ? "/" : props.separator;
       return (
         <BreadcrumbItem
-          href={route.href ?? (paths.length > 0 && route.path !== undefined ? `#/${paths.join("/")}` : undefined)}
+          _isLink={Boolean(!isLast && (rawPath !== undefined || route.href !== undefined))}
+          href={props.itemRender ? undefined : synthesizedHref}
           menu={mappedMenu}
           dropdownProps={route.dropdownProps}
           dropdownIcon={props.dropdownIcon}
           isLast={isLast}
-          separator={!isLast && !nextIsSeparator ? (props.separator ?? "/") : undefined}
+          separator={!isLast && !nextIsSeparator && resolvedSep !== null && resolvedSep !== false && resolvedSep !== "" ? resolvedSep : undefined}
           class={route.class}
           style={route.style}
-          onClick={() => {
-            route.onClick?.();
-            props.onClickItem?.(route);
-          }}
+          onClick={
+            hasClick
+              ? () => {
+                  route.onClick?.();
+                  props.onClickItem?.(resolvedRoute);
+                }
+              : undefined
+          }
           onPress={route.onPress}
         >
           {titleContent}

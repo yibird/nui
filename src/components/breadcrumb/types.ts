@@ -6,6 +6,8 @@ export interface BreadcrumbMenuItem {
   key?: string | number;
   title?: JSX.Element;
   label?: JSX.Element;
+  icon?: JSX.Element;
+  extra?: JSX.Element;
   path?: string;
   href?: string;
   disabled?: boolean;

@@ -1,11 +1,13 @@
 import { batch, cleanup, computed, context, PanResponder, signal, View } from "nsh";
-import type { JSX, ViewStyle } from "nsh";
+import type { JSX, ViewRef, ViewStyle } from "nsh";
 import { useThrottle } from "../_hooks";
+import { motionDuration } from "../_internal";
 import { genUid, isEmptyNode, renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { clamp, cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
-import { Down, Left, Right, Up } from "../_icons";
+import { useConfig } from "../config-provider";
+import { Down, Left, renderTintedNode, Right, Up } from "../_icons";
 import type { SplitterOrientation, SplitterPanelProps, SplitterProps, SplitterContextValue } from "./types";
 
 export type { SplitterOrientation, SplitterSemanticName, SplitterCollapsibleConfig, SplitterPanelProps, PanelProps, SplitterProps, SplitterContextValue } from "./types";
@@ -62,6 +64,7 @@ function SplitterComponent(props: SplitterProps): JSX.Element {
   let dragStartSizes: number[] = [];
   let cachedBeforeCollapse: Record<number, number> = {};
   let collapseTimer: ReturnType<typeof setTimeout> | null = null;
+  let rootRef: ViewRef | null = null;
 
   cleanup(() => {
     if (collapseTimer !== null) {
@@ -89,22 +92,53 @@ function SplitterComponent(props: SplitterProps): JSX.Element {
     const avail = getAvailable();
     if (avail <= 0) return [];
 
-    const out: Array<number | undefined> = list.map((p) => {
-      const pp = p.getProps();
-      return resolveMetric(pp.size ?? pp.defaultSize, avail);
-    });
+    const mins = list.map((p) => resolveMetric(p.getProps().min, avail) ?? 0);
+    const maxs = list.map((p, i) => Math.max(mins[i]!, resolveMetric(p.getProps().max, avail) ?? avail));
+    const result: Array<number | undefined> = new Array(n).fill(undefined);
 
     let used = 0;
-    let flexCount = 0;
-    for (const v of out) {
-      if (v !== undefined) used += v;
-      else flexCount += 1;
+    const flexIndices: number[] = [];
+    for (let i = 0; i < n; i += 1) {
+      const pp = list[i]!.getProps();
+      const raw = resolveMetric(pp.size ?? pp.defaultSize, avail);
+      if (raw !== undefined) {
+        const allowZero = raw === 0 && Boolean(pp.collapsible);
+        const v = allowZero ? 0 : clamp(raw, mins[i]!, maxs[i]!);
+        result[i] = v;
+        used += v;
+      } else {
+        flexIndices.push(i);
+      }
     }
 
-    const remaining = Math.max(0, avail - used);
-    const each = flexCount > 0 ? remaining / flexCount : 0;
+    // Iteratively distribute remaining space across unclamped flex panels
+    let remaining = Math.max(0, avail - used);
+    let open = flexIndices.slice();
+    while (open.length > 0) {
+      const share = remaining / open.length;
+      const nextOpen: number[] = [];
+      let clampedAny = false;
+      for (const idx of open) {
+        if (share < mins[idx]!) {
+          result[idx] = mins[idx]!;
+          remaining = Math.max(0, remaining - mins[idx]!);
+          clampedAny = true;
+        } else if (share > maxs[idx]!) {
+          result[idx] = maxs[idx]!;
+          remaining = Math.max(0, remaining - maxs[idx]!);
+          clampedAny = true;
+        } else {
+          nextOpen.push(idx);
+        }
+      }
+      if (!clampedAny) {
+        for (const idx of nextOpen) result[idx] = share;
+        break;
+      }
+      open = nextOpen;
+    }
 
-    return out.map((v) => (v !== undefined ? v : each));
+    return result.map((v, i) => v ?? clamp(0, mins[i]!, maxs[i]!));
   };
 
   const ensureSizes = (): number[] => {
@@ -167,6 +201,7 @@ function SplitterComponent(props: SplitterProps): JSX.Element {
     if (!enabled) return;
     if (collapseTimer !== null) clearTimeout(collapseTimer);
     isAnimatingCollapse.set(true);
+    rootRef?.animateLayout({ type: "bezier", bezier: [0.645, 0.045, 0.355, 1], duration: 300 });
     collapseTimer = setTimeout(() => {
       collapseTimer = null;
       isAnimatingCollapse.set(false);
@@ -214,12 +249,15 @@ function SplitterComponent(props: SplitterProps): JSX.Element {
     },
     endDrag(barIndex, delta) {
       const next = applyDelta(dragStartSizes, barIndex, delta);
+      const changed = next.some((v, i) => Math.abs(v - (dragStartSizes[i] ?? 0)) > 0.01);
       batch(() => {
         sizes.set(next);
         draggingBar.set(null);
         lazyOffset.set(0);
       });
-      props.onResize?.(next);
+      if (props.lazy && changed) {
+        props.onResize?.(next);
+      }
       props.onResizeEnd?.(next);
     },
     resetBar(barIndex) {
@@ -272,12 +310,22 @@ function SplitterComponent(props: SplitterProps): JSX.Element {
       const list = panels();
       const cur = ensureSizes().slice();
       if (cur.length !== list.length || list.length < 2) return;
-      const neighbor = panelIndex === list.length - 1 ? panelIndex - 1 : panelIndex + 1;
+      const preferred = panelIndex === list.length - 1 ? panelIndex - 1 : panelIndex + 1;
+      let neighbor = preferred;
+      if (cur[neighbor] <= 0.5) {
+        const alt = cur.findIndex((sz, idx) => idx !== panelIndex && sz > 0.5);
+        if (alt !== -1) neighbor = alt;
+      }
       const isCollapsed = cur[panelIndex] <= 0.5;
 
       if (isCollapsed) {
+        if (cur[neighbor] <= 0.5) return;
+        const avail = containerSize() || cur.reduce((a, b) => a + b, 0);
+        const neighborMin = resolveMetric(list[neighbor]!.getProps().min, avail) ?? 0;
+        const maxTake = Math.max(0, cur[neighbor] - neighborMin);
         const restore = cachedBeforeCollapse[panelIndex] ?? cur[neighbor] / 2;
-        const delta = Math.min(restore, cur[neighbor]);
+        const delta = Math.min(restore, maxTake);
+        if (delta <= 0) return;
         cur[panelIndex] = delta;
         cur[neighbor] = Math.max(0, cur[neighbor] - delta);
       } else {
@@ -298,20 +346,24 @@ function SplitterComponent(props: SplitterProps): JSX.Element {
   return (
     <SplitterContext.Provider value={ctxValue}>
       <View
+        ref={(r) => {
+          rootRef = r;
+        }}
         class={cx(props.rootClass, props.class, sem().classes.root)}
         testID={props.testID}
         onLayout={(e) => {
           const next = isVertical() ? e.bounds.size.height : e.bounds.size.width;
+          if (next <= 0) return;
           if (Math.abs(next - containerSize()) > 1) {
             const prevAvail = containerSize();
             containerSize.set(next);
             const cur = sizes();
-            if (cur.length === panels().length && prevAvail > 0 && cur.length > 0) {
+            if (cur.length === panels().length && prevAvail > 0 && cur.length > 0 && cur.some((v) => v > 0.5)) {
               const ratio = next / prevAvail;
               sizes.set(cur.map((v) => v * ratio));
             } else {
               const init = computeInitialSizes();
-              if (init.length > 0 && sizes().length !== init.length) {
+              if (init.length > 0 && (sizes().length !== init.length || cur.every((v) => v <= 0.5))) {
                 sizes.set(init);
               }
             }
@@ -343,6 +395,8 @@ interface SplitBarProps {
 
 function SplitBar(props: SplitBarProps): JSX.Element {
   const { token } = useToken();
+  const cfg = useConfig();
+  const isRtl = () => cfg.direction() === "rtl";
   const ctx = SplitterContext()!;
   const hovered = signal(false);
   const prevBtnHover = signal(false);
@@ -388,6 +442,8 @@ function SplitBar(props: SplitBarProps): JSX.Element {
     { leading: true, trailing: true },
   );
 
+  const dragDeltaOf = (dx: number, dy: number) => (isVert() ? dy : isRtl() ? -dx : dx);
+
   const pan = PanResponder.create({
     onStartShouldSetPanResponder: () => resizable(),
     onMoveShouldSetPanResponder: () => resizable(),
@@ -395,11 +451,11 @@ function SplitBar(props: SplitBarProps): JSX.Element {
       if (resizable()) ctx.startDrag(props.barIndex);
     },
     onPanResponderMove: (_e, g) => {
-      if (resizable()) throttledUpdateDrag(isVert() ? g.dy : g.dx);
+      if (resizable()) throttledUpdateDrag(dragDeltaOf(g.dx, g.dy));
     },
     onPanResponderRelease: (_e, g) => {
       throttledUpdateDrag.cancel();
-      const delta = isVert() ? g.dy : g.dx;
+      const delta = dragDeltaOf(g.dx, g.dy);
       if (resizable()) ctx.endDrag(props.barIndex, delta);
       if (Math.abs(delta) < 3) {
         const now = Date.now();
@@ -413,7 +469,7 @@ function SplitBar(props: SplitBarProps): JSX.Element {
     },
     onPanResponderTerminate: (_e, g) => {
       throttledUpdateDrag.cancel();
-      if (resizable()) ctx.endDrag(props.barIndex, isVert() ? g.dy : g.dx);
+      if (resizable()) ctx.endDrag(props.barIndex, dragDeltaOf(g.dx, g.dy));
     },
   });
 
@@ -431,7 +487,8 @@ function SplitBar(props: SplitBarProps): JSX.Element {
         ? { top: BAR_TRIGGER_SIZE / 2, left: "50%", marginLeft: -12 }
         : { bottom: BAR_TRIGGER_SIZE / 2, left: "50%", marginLeft: -12 };
     }
-    return prevCollapsed()
+    const onLeft = isRtl() ? !prevCollapsed() : prevCollapsed();
+    return onLeft
       ? { left: BAR_TRIGGER_SIZE / 2, top: "50%", marginTop: -12 }
       : { right: BAR_TRIGGER_SIZE / 2, top: "50%", marginTop: -12 };
   };
@@ -442,7 +499,8 @@ function SplitBar(props: SplitBarProps): JSX.Element {
         ? { bottom: BAR_TRIGGER_SIZE / 2, left: "50%", marginLeft: -12 }
         : { top: BAR_TRIGGER_SIZE / 2, left: "50%", marginLeft: -12 };
     }
-    return nextCollapsed()
+    const onRight = isRtl() ? !nextCollapsed() : nextCollapsed();
+    return onRight
       ? { right: BAR_TRIGGER_SIZE / 2, top: "50%", marginTop: -12 }
       : { left: BAR_TRIGGER_SIZE / 2, top: "50%", marginTop: -12 };
   };
@@ -461,6 +519,26 @@ function SplitBar(props: SplitBarProps): JSX.Element {
     >
       {/* Centered 6px interactive dragger hit zone matching antdv-next */}
       <View
+        role="adjustable"
+        focusable={resizable()}
+        focusVisibleStyle={{
+          outlineWidth: 2,
+          outlineOffset: 1,
+          outlineColor: token().colorPrimaryBorder,
+          outlineStyle: "solid",
+        }}
+        onKeyDown={
+          resizable()
+            ? (e) => {
+                const decKey = isVert() ? "ArrowUp" : isRtl() ? "ArrowRight" : "ArrowLeft";
+                const incKey = isVert() ? "ArrowDown" : isRtl() ? "ArrowLeft" : "ArrowRight";
+                if (e.key !== decKey && e.key !== incKey) return;
+                const delta = e.key === decKey ? -20 : 20;
+                ctx.startDrag(props.barIndex);
+                ctx.endDrag(props.barIndex, delta);
+              }
+            : undefined
+        }
         class={ctx.draggerClass()}
         style={mergeStyles(
           {
@@ -486,7 +564,7 @@ function SplitBar(props: SplitBarProps): JSX.Element {
             backgroundColor: barLineColor(),
             pointerEvents: "none",
             transitionProperty: "background-color",
-            transitionDuration: 200,
+            transitionDuration: motionDuration(token(), 200),
           }}
         />
         {/* Centered 20px grip indicator (::after) or custom draggerIcon */}
@@ -500,15 +578,17 @@ function SplitBar(props: SplitBarProps): JSX.Element {
               backgroundColor: dragging() ? token().colorPrimary : token().colorFill,
               pointerEvents: "none",
               transitionProperty: "background-color",
-              transitionDuration: 200,
+              transitionDuration: motionDuration(token(), 200),
             }}
           />
         </If>
         <If when={resizable() && !isEmptyNode(ctx.draggerIcon())}>
           <View style={{ position: "absolute", pointerEvents: "none" }}>
-            {renderNode(ctx.draggerIcon(), {
-              color: dragging() ? token().colorPrimary : token().colorFill,
-            })}
+            {renderTintedNode(
+              ctx.draggerIcon(),
+              () => (dragging() ? token().colorPrimary : token().colorFill),
+              { color: dragging() ? token().colorPrimary : token().colorFill },
+            )}
           </View>
         </If>
       </View>
@@ -537,6 +617,13 @@ function SplitBar(props: SplitBarProps): JSX.Element {
       <If when={showStartBtn()}>
         <View
           role="button"
+          focusable
+          focusVisibleStyle={{
+            outlineWidth: 2,
+            outlineOffset: 1,
+            outlineColor: token().colorPrimaryBorder,
+            outlineStyle: "solid",
+          }}
           accessibilityLabel="Toggle start panel"
           onPress={() => ctx.toggleCollapse(props.barIndex - 1)}
           onMouseEnter={() => prevBtnHover.set(true)}
@@ -552,18 +639,19 @@ function SplitBar(props: SplitBarProps): JSX.Element {
               justifyContent: "center",
               cursor: "pointer",
               opacity: startBtnOpacity(),
+              pointerEvents: startBtnOpacity() === 0 ? "none" : "auto",
               zIndex: 1000,
               transitionProperty: "opacity, background-color",
-              transitionDuration: 200,
+              transitionDuration: motionDuration(token(), 200),
             },
             startBtnPos(),
           )}
         >
           {!isEmptyNode(ctx.collapsibleIcon()?.start)
-            ? renderNode(ctx.collapsibleIcon()?.start)
+            ? renderTintedNode(ctx.collapsibleIcon()?.start, () => token().colorText)
             : isVert()
               ? (prevCollapsed() ? <Down size={10} color={token().colorText} /> : <Up size={10} color={token().colorText} />)
-              : (prevCollapsed() ? <Right size={10} color={token().colorText} /> : <Left size={10} color={token().colorText} />)}
+              : ((isRtl() ? !prevCollapsed() : prevCollapsed()) ? <Right size={10} color={token().colorText} /> : <Left size={10} color={token().colorText} />)}
         </View>
       </If>
 
@@ -571,6 +659,13 @@ function SplitBar(props: SplitBarProps): JSX.Element {
       <If when={showEndBtn()}>
         <View
           role="button"
+          focusable
+          focusVisibleStyle={{
+            outlineWidth: 2,
+            outlineOffset: 1,
+            outlineColor: token().colorPrimaryBorder,
+            outlineStyle: "solid",
+          }}
           accessibilityLabel="Toggle end panel"
           onPress={() => ctx.toggleCollapse(props.barIndex)}
           onMouseEnter={() => nextBtnHover.set(true)}
@@ -586,18 +681,19 @@ function SplitBar(props: SplitBarProps): JSX.Element {
               justifyContent: "center",
               cursor: "pointer",
               opacity: endBtnOpacity(),
+              pointerEvents: endBtnOpacity() === 0 ? "none" : "auto",
               zIndex: 1000,
               transitionProperty: "opacity, background-color",
-              transitionDuration: 200,
+              transitionDuration: motionDuration(token(), 200),
             },
             endBtnPos(),
           )}
         >
           {!isEmptyNode(ctx.collapsibleIcon()?.end)
-            ? renderNode(ctx.collapsibleIcon()?.end)
+            ? renderTintedNode(ctx.collapsibleIcon()?.end, () => token().colorText)
             : isVert()
               ? (nextCollapsed() ? <Up size={10} color={token().colorText} /> : <Down size={10} color={token().colorText} />)
-              : (nextCollapsed() ? <Left size={10} color={token().colorText} /> : <Right size={10} color={token().colorText} />)}
+              : ((isRtl() ? !nextCollapsed() : nextCollapsed()) ? <Left size={10} color={token().colorText} /> : <Right size={10} color={token().colorText} />)}
         </View>
       </If>
     </View>
@@ -620,14 +716,7 @@ export function SplitterPanel(props: SplitterPanelProps): JSX.Element {
   const isCollapsed = () => computedSize() === 0;
   const destroyHidden = () => Boolean(props.destroyOnHidden ?? ctx?.destroyOnHidden());
 
-  const motionStyle = (): ViewStyle | undefined => {
-    if (!ctx?.isAnimatingCollapse()) return undefined;
-    return {
-      transitionProperty: "all",
-      transitionDuration: 300,
-      transitionTimingFunction: "cubic-bezier(0.645, 0.045, 0.355, 1)",
-    };
-  };
+  const motionStyle = (): ViewStyle | undefined => undefined;
 
   const panelStyle = computed<ViewStyle>(() => {
     const sz = computedSize();

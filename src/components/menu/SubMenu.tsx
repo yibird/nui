@@ -1,12 +1,13 @@
 import { Animated, cleanup, computed, createAnimatedValue, effect, signal, View } from "nsh";
 import type { JSX, ViewRef } from "nsh";
-import { PopupOverlay, type AntdPlacement } from "../_internal";
+import { motionDuration, PopupOverlay, type AntdPlacement } from "../_internal";
 import { EASE_IN_OUT } from "../_constant/motion";
 import { isFunc } from "../_utils/is";
 import { renderNode } from "../_utils/render";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
-import { Down, IconColorContext, Right } from "../_icons";
+import { useConfig } from "../config-provider";
+import { Left, IconColorContext, renderTintedNode, Right } from "../_icons";
 import { getPopupClassName, getPopupStyle, makeAutoKey, MenuContext, MenuInlineMotion, renderMenuIcon, resolveMenuColors } from "./context";
 import type { MenuContextProps, SubMenuProps } from "./types";
 
@@ -17,8 +18,11 @@ interface SubMenuInternalProps extends SubMenuProps {
 export function SubMenu(props: SubMenuInternalProps): JSX.Element {
   const ctx = MenuContext();
   const { token } = useToken();
+  const cfg = useConfig();
+  const isRtl = () => cfg.direction() === "rtl";
   const hovered = signal(false);
   const popupOpenLocal = signal(false);
+  const jsxDescendantKeys = signal<string[]>([]);
   let anchorRef: ViewRef | null = null;
   let openTimer: ReturnType<typeof setTimeout> | null = null;
   let leaveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -41,30 +45,53 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
   const isKeyOpen = () =>
     ctx?.openKeySet ? ctx.openKeySet().has(subKey) : Boolean(ctx?.openKeys().includes(subKey));
 
+  const isControlledTop = () => Boolean(ctx?.isControlledOpen?.() && !inPopup && !isCollapsedTop());
+
   const isOpen = () => {
-    if (isInline()) return isKeyOpen();
+    if (isInline() || isControlledTop()) return isKeyOpen();
     return popupOpenLocal() || (isKeyOpen() && !inPopup && !isCollapsedTop());
   };
 
-  const arrowAngle = createAnimatedValue(isOpen() ? 180 : 0);
+  effect(() => {
+    const keyOpen = isKeyOpen();
+    const inline = isInline();
+    if (inline || (!keyOpen && !inPopup && !isCollapsedTop())) {
+      popupOpenLocal.set(false);
+    }
+  });
+
+  const arrowSize = () => (token().fontSize / 7) * 5;
+  const arrowOffset = () => arrowSize() * 0.25;
+  const arrowBarW = () => arrowSize() * 0.6;
+  const arrowBarH = () => arrowSize() * 0.15;
+  const arrowShiftY = () => arrowOffset() * Math.SQRT1_2;
+
+  const arrowProgress = createAnimatedValue(isOpen() ? 1 : 0);
   let activeArrowAnim: { stop: () => void } | null = null;
   cleanup(() => {
     activeArrowAnim?.stop();
     activeArrowAnim = null;
   });
 
+  let prevInline = isInline();
   effect(() => {
     const open = isOpen();
-    if (!isInline()) return;
-    activeArrowAnim?.stop();
-    if (token().motion === false) {
-      activeArrowAnim = null;
-      arrowAngle.set(open ? 180 : 0);
+    const inline = isInline();
+    if (!inline) {
+      prevInline = false;
       return;
     }
-    const anim = Animated.timing(arrowAngle, {
-      toValue: open ? 180 : 0,
-      duration: 300,
+    const modeChanged = !prevInline;
+    prevInline = true;
+    activeArrowAnim?.stop();
+    if (modeChanged || token().motion === false) {
+      activeArrowAnim = null;
+      arrowProgress.set(open ? 1 : 0);
+      return;
+    }
+    const anim = Animated.timing(arrowProgress, {
+      toValue: open ? 1 : 0,
+      duration: motionDuration(token(), 300),
       easing: EASE_IN_OUT,
     });
     activeArrowAnim = anim;
@@ -73,7 +100,11 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
 
   const hasSelectedChild = () => {
     if (props.descendantKeys && props.descendantKeys.length > 0) {
-      return Boolean(ctx?.subMenuSelectedKeys(props.descendantKeys));
+      if (ctx?.subMenuSelectedKeys(props.descendantKeys)) return true;
+    }
+    const jsxKeys = jsxDescendantKeys();
+    if (jsxKeys.length > 0) {
+      return Boolean(ctx?.subMenuSelectedKeys(jsxKeys));
     }
     return false;
   };
@@ -92,7 +123,9 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
 
   const openPopup = () => {
     clearTimers();
-    popupOpenLocal.set(true);
+    if (!isControlledTop()) {
+      popupOpenLocal.set(true);
+    }
     if (!isKeyOpen()) {
       ctx?.onSubMenuToggle(subKey, true);
     }
@@ -134,7 +167,7 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
     if (isInline()) {
       ctx?.onSubMenuToggle(subKey, !isKeyOpen());
     } else if (useClick()) {
-      if (popupOpenLocal()) closePopup();
+      if (isOpen()) closePopup();
       else openPopup();
     }
   };
@@ -159,7 +192,8 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
   };
 
   const iconSize = () => (isCollapsedTop() ? 16 : isDropdown ? 12 : 14);
-  const placement = (): AntdPlacement => (isHorizontalTop() ? "bottomLeft" : "rightTop");
+  const placement = (): AntdPlacement =>
+    isHorizontalTop() ? (isRtl() ? "bottomRight" : "bottomLeft") : (isRtl() ? "leftTop" : "rightTop");
 
   const renderExpandIcon = () => {
     if (isCollapsedTop() || isHorizontalTop()) return null;
@@ -170,20 +204,94 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
         : custom;
     }
     if (isInline()) {
+      const sz = arrowSize();
+      const off = arrowOffset();
+      const barW = arrowBarW();
+      const barH = arrowBarH();
+      const shiftY = arrowShiftY();
+      const barBaseTop = (sz - barH) / 2;
+      const barBaseLeft = (sz - barW) / 2;
       return (
         <View
           style={{
+            position: "relative",
+            width: sz,
+            height: sz,
             flexShrink: 0,
-            alignItems: "center",
-            justifyContent: "center",
-            transform: [{ rotate: arrowAngle.interpolate({ inputRange: [0, 180], outputRange: ["0deg", "180deg"] }) }],
+            transform: [
+              {
+                translateY: arrowProgress.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [shiftY, -shiftY],
+                }),
+              },
+            ],
           }}
         >
-          <Down size={11} color={titleColor()} />
+          <View
+            style={{
+              position: "absolute",
+              top: barBaseTop,
+              left: barBaseLeft,
+              width: barW,
+              height: barH,
+              borderRadius: token().borderRadius,
+              backgroundColor: titleColor(),
+              transitionProperty: "background-color",
+              transitionDuration: motionDuration(token(), 300),
+              transitionTimingFunction: "cubic-bezier(0.645, 0.045, 0.355, 1)",
+              transform: [
+                {
+                  rotate: arrowProgress.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: ["-45deg", "45deg"],
+                  }),
+                },
+                { translateX: off },
+              ],
+            }}
+          />
+          <View
+            style={{
+              position: "absolute",
+              top: barBaseTop,
+              left: barBaseLeft,
+              width: barW,
+              height: barH,
+              borderRadius: token().borderRadius,
+              backgroundColor: titleColor(),
+              transitionProperty: "background-color",
+              transitionDuration: motionDuration(token(), 300),
+              transitionTimingFunction: "cubic-bezier(0.645, 0.045, 0.355, 1)",
+              transform: [
+                {
+                  rotate: arrowProgress.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: ["45deg", "-45deg"],
+                  }),
+                },
+                { translateX: -off },
+              ],
+            }}
+          />
         </View>
       );
     }
-    return <Right size={11} color={isDropdown ? token().colorIcon : titleColor()} />;
+    const arrowCol = props.disabled
+      ? colors().disabledText
+      : isDropdown && theme() !== "dark"
+        ? token().colorIcon
+        : titleColor();
+    return isRtl() ? <Left size={11} color={arrowCol} /> : <Right size={11} color={arrowCol} />;
+  };
+
+  const registerDescendantKey = (key: string) => {
+    jsxDescendantKeys.update((prev) => (prev.includes(key) ? prev : [...prev, key]));
+    const parentUnreg = ctx?.registerSubMenuChildKey?.(key);
+    return () => {
+      jsxDescendantKeys.update((prev) => prev.filter((k) => k !== key));
+      parentUnreg?.();
+    };
   };
 
   const childCtx: MenuContextProps | undefined = ctx
@@ -195,6 +303,7 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
         keyPath: [subKey, ...ctx.keyPath],
         inPopup: !isInline(),
         inGroup: false,
+        registerSubMenuChildKey: registerDescendantKey,
         onItemClick: (info) => {
           if (!isInline()) {
             closePopup();
@@ -204,6 +313,14 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
         closeAllPopups: () => {
           closePopup();
           ctx.closeAllPopups();
+        },
+        cancelParentClose: () => {
+          clearTimers();
+          ctx.cancelParentClose?.();
+        },
+        scheduleParentClose: () => {
+          scheduleClose();
+          ctx.scheduleParentClose?.();
         },
       }
     : undefined;
@@ -237,8 +354,22 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
         }}
         role="menuitem"
         disabled={props.disabled}
+        focusable={!props.disabled}
+        focusVisibleStyle={{
+          outlineWidth: 2,
+          outlineOffset: -2,
+          outlineColor: token().colorPrimaryBorder,
+          outlineStyle: "solid",
+        }}
         accessibilityState={{ expanded: isOpen(), disabled: props.disabled }}
         onPress={handleTitlePress}
+        onKeyDown={
+          props.disabled
+            ? undefined
+            : (e) => {
+                if (e.key === "Enter" || e.key === " ") handleTitlePress();
+              }
+        }
         class={ctx?.classes().subMenu?.itemTitle}
         style={mergeStyles(
           isHorizontalTop()
@@ -258,7 +389,7 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
                     : "transparent",
                 cursor: props.disabled ? "not-allowed" : "pointer",
                 transitionProperty: "background-color, color",
-                transitionDuration: 200,
+                transitionDuration: motionDuration(token(), 200),
                 transitionTimingFunction: "cubic-bezier(0.645, 0.045, 0.355, 1)",
               }
             : {
@@ -269,20 +400,20 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
                 height: isDropdown ? undefined : token().controlHeightLG,
                 marginHorizontal: isDropdown ? 0 : 4,
                 marginBottom: isDropdown ? 0 : 4,
-                paddingLeft: paddingLeft(),
-                paddingRight: isCollapsedTop() ? 0 : isDropdown ? 8 : token().padding,
+                paddingLeft: isRtl() ? (isCollapsedTop() ? 0 : isDropdown ? 8 : token().padding) : paddingLeft(),
+                paddingRight: isRtl() ? paddingLeft() : (isCollapsedTop() ? 0 : isDropdown ? 8 : token().padding),
                 paddingVertical: isDropdown ? 5 : 0,
-                borderRadius: isDropdown || inPopup ? token().borderRadiusSM : token().borderRadiusLG,
+                borderRadius: isDropdown ? token().borderRadiusSM : token().borderRadiusLG,
                 gap: isCollapsedTop() ? 0 : isDropdown ? 8 : 10,
                 backgroundColor:
-                  isCollapsedTop() && theme() === "dark" && hasSelectedChild()
-                    ? token().colorPrimary
+                  isCollapsedTop() && hasSelectedChild()
+                    ? colors().selectedBg
                     : hovered() && !props.disabled
                       ? colors().hoverBg
                       : "transparent",
                 cursor: props.disabled ? "not-allowed" : "pointer",
                 transitionProperty: "background-color, color",
-                transitionDuration: isDropdown ? 200 : 300,
+                transitionDuration: motionDuration(token(), isDropdown ? 200 : 300),
                 transitionTimingFunction: "cubic-bezier(0.645, 0.045, 0.355, 1)",
               },
           ctx?.styles().subMenu?.itemTitle,
@@ -308,7 +439,7 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
                 ctx?.styles().subMenu?.itemContent,
               )}
             >
-              {renderNode(props.title, {
+              {renderTintedNode(props.title, titleColor, {
                 color: titleColor(),
                 fontSize: token().fontSize,
                 lineHeight: Math.round(token().fontSize * token().lineHeight),
@@ -317,6 +448,10 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
               })}
             </View>
           </IconColorContext.Provider>
+        </If>
+
+        <If when={!isCollapsedTop() && ctx?.itemIcon}>
+          {() => ctx!.itemIcon!({ isSelected: hasSelectedChild(), isOpen: isOpen(), isSubMenu: true, disabled: props.disabled })}
         </If>
 
         {renderExpandIcon()}
@@ -334,29 +469,29 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
                 ? token().colorPrimary
                 : "transparent",
               transitionProperty: "background-color",
-              transitionDuration: 300,
+              transitionDuration: motionDuration(token(), 300),
               transitionTimingFunction: "cubic-bezier(0.645, 0.045, 0.355, 1)",
             }}
           />
         </If>
       </View>
 
-      <If when={isInline() && isOpen()}>
-        <MenuContext.Provider value={childCtx}>
-          <MenuInlineMotion
-            class={ctx?.classes().subMenu?.list}
-            style={mergeStyles(
-              {
-                backgroundColor: colors().subBg,
-                paddingVertical: 2,
-              },
-              ctx?.styles().subMenu?.list,
-            )}
-          >
-            {props.children}
-          </MenuInlineMotion>
-        </MenuContext.Provider>
-      </If>
+      <MenuContext.Provider value={childCtx}>
+        <MenuInlineMotion
+          open={isInline() && isOpen()}
+          onLayoutAnimate={(dur) => ctx?.animateInlineLayout?.(dur)}
+          class={ctx?.classes().subMenu?.list}
+          style={mergeStyles(
+            {
+              backgroundColor: colors().subBg,
+              paddingVertical: 2,
+            },
+            ctx?.styles().subMenu?.list,
+          )}
+        >
+          {props.children}
+        </MenuInlineMotion>
+      </MenuContext.Provider>
 
       <If when={!isInline()}>
         <PopupOverlay
@@ -365,14 +500,20 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
           placement={placement()}
           motion="zoom"
           duration={200}
-          offset={props.popupOffset ? props.popupOffset[0] : 4}
+          offset={props.popupOffset ? (isHorizontalTop() ? props.popupOffset[1] : props.popupOffset[0]) : 4}
           onPressOutside={closePopup}
           onCancel={closePopup}
           onMouseEnter={() => {
-            if (!useClick()) clearTimers();
+            if (!useClick()) {
+              clearTimers();
+              ctx?.cancelParentClose?.();
+            }
           }}
           onMouseLeave={() => {
-            if (!useClick()) scheduleClose();
+            if (!useClick()) {
+              scheduleClose();
+              ctx?.scheduleParentClose?.();
+            }
           }}
           style={mergeStyles(
             {
@@ -380,8 +521,11 @@ export function SubMenu(props: SubMenuInternalProps): JSX.Element {
               backgroundColor: colors().popupBg,
               borderRadius: token().borderRadiusLG,
               padding: isDropdown ? 4 : 0,
-              paddingVertical: 4,
+              paddingTop: 4,
+              paddingBottom: isDropdown ? 4 : 0,
               boxShadow: token().boxShadowSecondary,
+              ...(isHorizontalTop() && props.popupOffset?.[0] ? { marginLeft: props.popupOffset[0] } : {}),
+              ...(!isHorizontalTop() && props.popupOffset?.[1] ? { marginTop: props.popupOffset[1] } : {}),
             },
             ctx ? getPopupStyle(ctx.styles()) : undefined,
             props.popupStyle,

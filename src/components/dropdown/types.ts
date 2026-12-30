@@ -1,5 +1,6 @@
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 import type { SemanticClassNamesType, SemanticStylesType } from "../_utils/semantic";
+import type { ButtonHTMLType, ButtonLoadingConfig } from "../button/types";
 import type { SizeType } from "../config-provider";
 import type { MenuInfo, MenuProps } from "../menu";
 
@@ -88,7 +89,10 @@ export interface DropdownButtonProps extends DropdownProps {
   type?: "primary" | "default" | "dashed" | "text" | "link";
   size?: SizeType;
   danger?: boolean;
-  loading?: boolean;
+  ghost?: boolean;
+  htmlType?: ButtonHTMLType;
+  href?: string;
+  loading?: boolean | ButtonLoadingConfig;
   icon?: JSX.Element;
   onClick?: () => void;
   onPress?: () => void;
