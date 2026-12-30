@@ -1,11 +1,12 @@
-import { Animated, Canvas, cleanup, computed, createAnimatedValue, effect, View } from "nsh";
-import type { JSX, StyleProp, TextStyle } from "nsh";
+import { Animated, Canvas, cleanup, computed, createAnimatedValue, effect, signal, View } from "nsh";
+import type { JSX, StyleProp, TextStyle, ViewRef } from "nsh";
 import { EASE_OUT_QUINT } from "../_constant/motion";
 import { isArray, isFunc, isNumber, isObject, isPlainObject, isString } from "../_utils/is";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { clamp, cx, mergeStyles, parseSize } from "../_utils/style";
 import { useToken } from "../../theme";
+import { useConfig } from "../config-provider";
 import { CheckCircleFilled, Check, CloseCircleFilled, Close } from "../_icons";
 import type { ProgressType, ProgressStatus, GapPosition, ProgressGradient, ProgressSemanticClassNames, ProgressSemanticStyles, ProgressProps } from "./types";
 
@@ -58,10 +59,10 @@ function getSolidStrokeColor(
   return token.colorInfo;
 }
 
-function resolveGapPosition(props: ProgressProps): GapPosition {
+function resolveGapPosition(props: ProgressProps, isRtl = false): GapPosition {
   if (props.gapPosition) return props.gapPosition;
-  if (props.gapPlacement === "start") return "left";
-  if (props.gapPlacement === "end") return "right";
+  if (props.gapPlacement === "start") return isRtl ? "right" : "left";
+  if (props.gapPlacement === "end") return isRtl ? "left" : "right";
   if (props.gapPlacement === "top") return "top";
   if (props.gapPlacement === "bottom") return "bottom";
   return props.type === "dashboard" ? "bottom" : "top";
@@ -69,6 +70,7 @@ function resolveGapPosition(props: ProgressProps): GapPosition {
 
 export function Progress(props: ProgressProps): JSX.Element {
   const { token } = useToken();
+  const cfg = useConfig();
   const sem = computed((): { classes: ProgressSemanticClassNames; styles: ProgressSemanticStyles } => ({
     classes: resolveSemantic(props, props.classes).classes,
     styles: isFunc(props.styles) ? props.styles({ props }) : (props.styles ?? {}),
@@ -77,10 +79,51 @@ export function Progress(props: ProgressProps): JSX.Element {
   const type = (): ProgressType => props.type ?? "line";
   const rawPercent = () => clamp(props.percent ?? 0, 0, 100);
   const successPercent = () => (props.success?.percent !== undefined ? clamp(props.success.percent, 0, 100) : 0);
+  const trackWrapRef = signal<ViewRef | null>(null);
+  const displayPercent = signal(rawPercent());
+  let prevPct = rawPercent();
+  let pctMounted = false;
+  let arcRaf: number | null = null;
+  effect(() => {
+    const next = rawPercent();
+    if (arcRaf !== null) {
+      cancelAnimationFrame(arcRaf);
+      arcRaf = null;
+    }
+    if (!pctMounted || token().motion === false || Math.abs(next - prevPct) < 0.01) {
+      pctMounted = true;
+      prevPct = next;
+      displayPercent.set(next);
+      return;
+    }
+    trackWrapRef()?.animateLayout?.({
+      type: "bezier",
+      bezier: [0.78, 0.14, 0.15, 0.86],
+      duration: 300,
+    });
+    const startVal = prevPct;
+    prevPct = next;
+    const startTs = performance.now();
+    const tick = (now: number) => {
+      const t = clamp((now - startTs) / 300, 0, 1);
+      const eased = 1 - Math.pow(1 - t, 3);
+      displayPercent.set(startVal + (next - startVal) * eased);
+      if (t < 1) {
+        arcRaf = requestAnimationFrame(tick);
+      } else {
+        arcRaf = null;
+        displayPercent.set(next);
+      }
+    };
+    arcRaf = requestAnimationFrame(tick);
+  });
+  cleanup(() => {
+    if (arcRaf !== null) cancelAnimationFrame(arcRaf);
+  });
 
   const status = (): ProgressStatus => {
     if (props.status) return props.status;
-    if (rawPercent() >= 100) return "success";
+    if (rawPercent() >= 100 || successPercent() >= 100) return "success";
     return "normal";
   };
 
@@ -219,15 +262,26 @@ export function Progress(props: ProgressProps): JSX.Element {
       return railColor();
     };
 
+    const stepItemWidth = () => {
+      if (isArray(props.size) && props.size[0] !== undefined) {
+        return parseSize(props.size[0], isSmall() ? 2 : 14);
+      }
+      if (isPlainObject(props.size) && props.size.width !== undefined) {
+        return parseSize(props.size.width, isSmall() ? 2 : 14);
+      }
+      return isSmall() ? 2 : 14;
+    };
+
     return (
       <View
+        role="progressbar"
+        accessibilityValue={{ min: 0, max: 100, now: Math.round(rawPercent()) }}
         class={cx(props.class, props.rootClass, sem().classes.root)}
         style={mergeStyles(
           {
             flexDirection: "row",
             alignItems: "center",
             gap: token().marginXS,
-            width: resolvedLineSize().width,
           },
           sem().styles.root,
           props.style,
@@ -240,7 +294,6 @@ export function Progress(props: ProgressProps): JSX.Element {
               flexDirection: "row",
               alignItems: "center",
               gap: gap(),
-              flex: 1,
             },
             sem().styles.body,
           )}
@@ -251,13 +304,12 @@ export function Progress(props: ProgressProps): JSX.Element {
                 class={sem().classes.rail}
                 style={mergeStyles(
                   {
-                    width: isSmall() ? 2 : 14,
-                    flex: 1,
+                    width: stepItemWidth(),
                     height: h(),
-                    borderRadius: lineCap() === "round" ? h() / 2 : 0,
+                    borderRadius: 0,
                     backgroundColor: stepColor(idx()),
                     transitionProperty: "background-color",
-                    transitionDuration: 300,
+                    transitionDuration: token().motion === false ? 0 : 300,
                   },
                   sem().styles.rail,
                 )}
@@ -290,6 +342,7 @@ export function Progress(props: ProgressProps): JSX.Element {
 
     const trackContent = (
       <View
+        ref={(el) => trackWrapRef.set(el)}
         class={sem().classes.rail}
         style={mergeStyles(
           {
@@ -319,7 +372,6 @@ export function Progress(props: ProgressProps): JSX.Element {
           />
         </If>
 
-        <If when={pct() > 0}>
           <View
             class={sem().classes.track}
             style={mergeStyles(
@@ -330,14 +382,14 @@ export function Progress(props: ProgressProps): JSX.Element {
                 left: 0,
                 width: `${pct()}%`,
                 borderRadius: barRadius(),
-                backgroundColor: hasGradient() ? undefined : solidColor(),
+                backgroundColor: pct() > 0 ? (hasGradient() ? undefined : solidColor()) : "transparent",
                 overflow: "hidden",
                 justifyContent: "center",
                 alignItems:
                   posAlign() === "start" ? "flex-start" : posAlign() === "center" ? "center" : "flex-end",
-                paddingHorizontal: isInner() ? 6 : 0,
-                transitionProperty: "all",
-                transitionDuration: 300,
+                paddingHorizontal: isInner() && pct() > 0 ? 6 : 0,
+                transitionProperty: "background-color",
+                transitionDuration: token().motion === false ? 0 : 300,
                 transitionTimingFunction: "cubic-bezier(0.78, 0.14, 0.15, 0.86)",
               },
               sem().styles.track,
@@ -355,8 +407,25 @@ export function Progress(props: ProgressProps): JSX.Element {
                 }}
                 draw={(cx, sz) => {
                   if (sz.width <= 0 || sz.height <= 0) return;
-                  const stops = parseGradientStops(props.strokeColor as ProgressGradient);
-                  const grad = cx.createLinearGradient(0, 0, sz.width, 0);
+                  const g = props.strokeColor as ProgressGradient;
+                  const stops = parseGradientStops(g);
+                  const dir = (g.direction ?? "to right").trim().toLowerCase();
+                  let x0 = 0;
+                  let y0 = 0;
+                  let x1 = sz.width;
+                  let y1 = 0;
+                  if (dir === "to left" || dir === "270deg" || dir === "-90deg") {
+                    x0 = sz.width;
+                    x1 = 0;
+                  } else if (dir === "to bottom" || dir === "180deg") {
+                    x1 = 0;
+                    y1 = sz.height;
+                  } else if (dir === "to top" || dir === "0deg") {
+                    x1 = 0;
+                    y0 = sz.height;
+                    y1 = 0;
+                  }
+                  const grad = cx.createLinearGradient(x0, y0, x1, y1);
                   for (const stop of stops) {
                     grad.addColorStop(stop.offset, stop.color);
                   }
@@ -379,7 +448,7 @@ export function Progress(props: ProgressProps): JSX.Element {
                 }}
               />
             </If>
-            <If when={status() === "active"}>
+            <If when={status() === "active" && pct() > 0 && token().motion !== false}>
               <View
                 style={{
                   position: "absolute",
@@ -405,9 +474,13 @@ export function Progress(props: ProgressProps): JSX.Element {
                 }}
               />
             </If>
-            <If when={isInner() && showInfo()}>
+            <If when={isInner() && showInfo() && pct() > 0}>
               {renderInfoNode(false, true)}
             </If>
+          </View>
+        <If when={isInner() && showInfo() && pct() === 0}>
+          <View style={{ paddingHorizontal: 6, alignItems: "flex-start" }}>
+            {renderInfoNode(false, false)}
           </View>
         </If>
       </View>
@@ -418,6 +491,8 @@ export function Progress(props: ProgressProps): JSX.Element {
 
     return (
       <View
+        role="progressbar"
+        accessibilityValue={{ min: 0, max: 100, now: Math.round(rawPercent()) }}
         class={cx(
           props.class,
           props.rootClass,
@@ -465,12 +540,15 @@ export function Progress(props: ProgressProps): JSX.Element {
   // Circle & Dashboard Progress via anti-aliased Canvas
   const renderCircular = (): JSX.Element => {
     const dim = () => resolvedCircleSize();
-    const lw = () => props.strokeWidth ?? Math.max(4, Math.round(dim() * 0.06));
+    const lw = () =>
+      props.strokeWidth ??
+      (isArray(props.size) && isNumber(props.size[1]) ? props.size[1] : undefined) ??
+      Math.max(4, Math.round(dim() * 0.06));
     const isDashboard = () => type() === "dashboard";
     const gapDeg = () => clamp(props.gapDegree ?? (isDashboard() ? 75 : 0), 0, 295);
     const gapRad = () => (gapDeg() * Math.PI) / 180;
     const baseAngle = () => {
-      const gapPos = resolveGapPosition(props);
+      const gapPos = resolveGapPosition(props, cfg.direction() === "rtl");
       return gapPos === "bottom"
         ? Math.PI / 2
         : gapPos === "left"
@@ -486,6 +564,8 @@ export function Progress(props: ProgressProps): JSX.Element {
 
     return (
       <View
+        role="progressbar"
+        accessibilityValue={{ min: 0, max: 100, now: Math.round(rawPercent()) }}
         class={cx(
           props.class,
           props.rootClass,
@@ -516,7 +596,7 @@ export function Progress(props: ProgressProps): JSX.Element {
             const cxMid = w / 2;
             const cyMid = h / 2;
             const r = Math.max(2, Math.min(w, h) / 2 - curLw / 2 - 1);
-            const pct = rawPercent();
+            const pct = displayPercent();
             const sPct = successPercent();
             const cap = lineCap();
 

@@ -90,7 +90,7 @@ export function Popconfirm(props: PopconfirmProps): JSX.Element {
       </View>
 
       <PopupOverlay
-        open={floating.open()}
+        open={floating.open() && !props.disabled}
         anchor={floating.anchor()}
         placement={props.placement ?? "top"}
         motion="zoom"
@@ -98,8 +98,10 @@ export function Popconfirm(props: PopconfirmProps): JSX.Element {
         easing="outCirc"
         arrow={Boolean(props.arrow !== false)}
         arrowColor={token().colorBgElevated}
+        arrowPointAtCenter={typeof props.arrow === "object" ? props.arrow.pointAtCenter : undefined}
         offset={props.arrow !== false ? 10 : 6}
         zIndex={props.zIndex ?? token().zIndexPopupBase + 60}
+        destroyOnHidden={props.destroyOnHidden}
         onPressOutside={floating.floatingHandlers.onPressOutside}
         onCancel={floating.floatingHandlers.onCancel}
         onMouseEnter={floating.floatingHandlers.onMouseEnter}
@@ -123,7 +125,7 @@ export function Popconfirm(props: PopconfirmProps): JSX.Element {
           )}
         >
           <View style={{ flexDirection: "row", alignItems: "flex-start", gap: token().marginXS, marginBottom: token().marginXS }}>
-            <If when={props.icon !== null}>
+            <If when={props.icon !== null && props.icon !== false}>
               <View
                 class={sem().classes.icon}
                 style={mergeStyles(

@@ -5,7 +5,8 @@ import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useLocale } from "../config-provider";
-import { CheckCircleFilled, Loading, Reload } from "../_icons";
+import { CheckCircleFilled, Reload } from "../_icons";
+import { Spin } from "../spin";
 import { useToken } from "../../theme";
 import type { QRStatus, QRCodeProps } from "./types";
 
@@ -40,7 +41,7 @@ export function QRCode(props: QRCodeProps): JSX.Element {
   const semantic = computed(() => resolveSemantic(props, props.classes, props.styles));
   const qrSize = () => props.size ?? 160;
   const bordered = () => props.bordered !== false;
-  const pad = () => (bordered() ? 12 : 0);
+  const pad = () => 12;
   const innerSize = () => Math.max(40, qrSize() - pad() * 2 - (bordered() ? 2 : 0));
   const fgColor = () => props.color ?? (token().isDark ? "#ffffff" : "#000000");
   const bgColor = () => props.bgColor ?? "transparent";
@@ -82,7 +83,7 @@ export function QRCode(props: QRCodeProps): JSX.Element {
       );
     }
     if (st === "loading") {
-      return <Loading size={28} color={token().colorPrimary} spin />;
+      return <Spin spinning />;
     }
     if (st === "scanned") {
       return (
@@ -110,6 +111,14 @@ export function QRCode(props: QRCodeProps): JSX.Element {
         <If when={Boolean(props.onRefresh)}>
           <View
             role="button"
+            focusable
+            focusVisibleStyle={{
+              outlineWidth: 2,
+              outlineOffset: 1,
+              outlineColor: token().colorPrimaryBorder,
+              outlineStyle: "solid",
+            }}
+            hoverStyle={{ backgroundColor: token().colorBgTextHover }}
             onPress={() => props.onRefresh?.()}
             style={{
               flexDirection: "row",
@@ -119,6 +128,8 @@ export function QRCode(props: QRCodeProps): JSX.Element {
               paddingHorizontal: 15,
               borderRadius: token().borderRadiusSM,
               cursor: "pointer",
+              transitionProperty: "background-color",
+              transitionDuration: token().motion === false ? 0 : 200,
             }}
           >
             <Reload size={14} color={token().colorPrimary} />
@@ -143,7 +154,7 @@ export function QRCode(props: QRCodeProps): JSX.Element {
           alignItems: "center",
           justifyContent: "center",
           overflow: "hidden",
-          borderRadius: bordered() ? token().borderRadiusLG : 0,
+          borderRadius: token().borderRadiusLG,
           backgroundColor: bgColor() === "transparent" ? token().colorBgContainer : bgColor(),
           borderWidth: bordered() ? 1 : 0,
           borderColor: bordered() ? token().colorSplit : "transparent",
@@ -166,6 +177,7 @@ export function QRCode(props: QRCodeProps): JSX.Element {
               const h = size.height;
               if (w <= 0 || h <= 0 || n === 0) return;
 
+              ctx.clearRect(0, 0, w, h);
               if (bgColor() && bgColor() !== "transparent") {
                 ctx.fillStyle = bgColor();
                 ctx.fillRect(0, 0, w, h);
@@ -236,7 +248,7 @@ export function QRCode(props: QRCodeProps): JSX.Element {
             semantic().styles.cover,
           )}
         >
-          {renderStatusOverlay()}
+          {() => renderStatusOverlay()}
         </View>
       </If>
     </View>

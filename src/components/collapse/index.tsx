@@ -1,5 +1,5 @@
 import { Animated, batch, cleanup, computed, context, createAnimatedValue, effect, signal, View } from "nsh";
-import type { JSX, StyleProp, ViewStyle } from "nsh";
+import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import { useMergedState } from "../_hooks";
 import { EASE_IN_OUT } from "../_constant/motion";
@@ -72,28 +72,55 @@ function CollapseItemView(props: {
   const mergedCollapsible = () => props.collapsible ?? ctx.collapsible();
   const isDisabled = () => mergedCollapsible() === "disabled";
   const isIconOnly = () => mergedCollapsible() === "icon";
+  const isHeaderOnly = () => mergedCollapsible() === "header";
   const showArrow = () => props.showArrow !== false;
   const iconPlacement = () => ctx.expandIconPlacement();
 
   const hasOpened = signal(active());
   const bodyVisible = signal(active());
+  const itemRef = signal<ViewRef | null>(null);
+  let hasMounted = false;
   const rotateAnim = createAnimatedValue(active() ? 90 : 0);
   const contentOpacity = createAnimatedValue(active() ? 1 : 0);
   const contentSlideY = createAnimatedValue(active() ? 0 : -6);
   let animGen = 0;
   let activeAnim: { stop: () => void } | null = null;
+  let activeRotAnim: { stop: () => void } | null = null;
 
   cleanup(() => {
     animGen += 1;
     activeAnim?.stop();
     activeAnim = null;
+    activeRotAnim?.stop();
+    activeRotAnim = null;
   });
 
   effect(() => {
     const open = active();
     const gen = ++animGen;
     activeAnim?.stop();
+    activeRotAnim?.stop();
+    activeRotAnim = null;
     const useMotion = token().motion !== false;
+    if (!hasMounted) {
+      hasMounted = true;
+      batch(() => {
+        if (open) hasOpened.set(true);
+        bodyVisible.set(open);
+        rotateAnim.set(open ? 90 : 0);
+        contentOpacity.set(open ? 1 : 0);
+        contentSlideY.set(open ? 0 : -6);
+      });
+      activeAnim = null;
+      return;
+    }
+    if (useMotion && open) {
+      itemRef()?.animateLayout?.({
+        type: "bezier",
+        bezier: [0.645, 0.045, 0.355, 1],
+        duration: 200,
+      });
+    }
     if (open) {
       hasOpened.set(true);
       bodyVisible.set(true);
@@ -124,15 +151,24 @@ function CollapseItemView(props: {
         activeAnim = null;
         return;
       }
+      const rotAnim = Animated.timing(rotateAnim, { toValue: 0, duration: 240, easing: EASE_IN_OUT });
+      activeRotAnim = rotAnim;
+      rotAnim.start(({ finished }) => {
+        if (finished && activeRotAnim === rotAnim) activeRotAnim = null;
+      });
       const anim = Animated.parallel([
-        Animated.timing(rotateAnim, { toValue: 0, duration: 300, easing: EASE_IN_OUT }),
-        Animated.timing(contentOpacity, { toValue: 0, duration: 200, easing: EASE_IN_OUT }),
-        Animated.timing(contentSlideY, { toValue: -6, duration: 200, easing: EASE_IN_OUT }),
+        Animated.timing(contentOpacity, { toValue: 0, duration: 180, easing: EASE_IN_OUT }),
+        Animated.timing(contentSlideY, { toValue: -6, duration: 180, easing: EASE_IN_OUT }),
       ]);
       activeAnim = anim;
       anim.start(({ finished }) => {
         if (finished && gen === animGen && !active()) {
           activeAnim = null;
+          itemRef()?.animateLayout?.({
+            type: "bezier",
+            bezier: [0.645, 0.045, 0.355, 1],
+            duration: 180,
+          });
           bodyVisible.set(false);
         }
       });
@@ -268,6 +304,7 @@ function CollapseItemView(props: {
 
   return (
     <View
+      ref={(el) => itemRef.set(el)}
       class={props.class}
       style={mergeStyles(
         {
@@ -278,8 +315,22 @@ function CollapseItemView(props: {
       )}
     >
       <View
-        role="button"
-        onPress={handleHeaderPress}
+        role={isIconOnly() || isHeaderOnly() ? undefined : "button"}
+        focusable={!isDisabled() && !isIconOnly() && !isHeaderOnly()}
+        focusVisibleStyle={{
+          outlineWidth: 2,
+          outlineOffset: 1,
+          outlineColor: token().colorPrimaryBorder,
+          outlineStyle: "solid",
+        }}
+        onKeyDown={
+          isDisabled() || isIconOnly() || isHeaderOnly()
+            ? undefined
+            : (e) => {
+                if (e.key === "Enter" || e.key === " ") handleHeaderPress();
+              }
+        }
+        onPress={isHeaderOnly() ? undefined : handleHeaderPress}
         class={cx(
           ctx.classes().header,
           props.classes?.header,
@@ -290,28 +341,57 @@ function CollapseItemView(props: {
             flexDirection: "row",
             alignItems: "flex-start",
             ...headerPad(),
-            cursor: isDisabled() ? "not-allowed" : isIconOnly() ? "default" : "pointer",
+            cursor: isDisabled() ? "not-allowed" : isIconOnly() || isHeaderOnly() ? "default" : "pointer",
             backgroundColor: ctx.ghost() || !ctx.bordered() ? "transparent" : token().colorFillAlter,
             transitionProperty: "background-color",
-            transitionDuration: 300,
+            transitionDuration: token().motion === false ? 0 : 300,
           },
           ctx.styles().header,
           props.styles?.header,
         )}
       >
         <If when={iconPlacement() === "start"}>{renderIcon}</If>
-        <View
-          class={cx(ctx.classes().title, props.classes?.title)}
-          style={mergeStyles({ flex: 1, flexShrink: 1 }, ctx.styles().title, props.styles?.title)}
-        >
-          {() =>
-            renderNode(props.label, {
-              fontSize: ctx.size() === "large" ? token().fontSizeLG : token().fontSize,
-              lineHeight: ctx.size() === "large" ? 24 : 22,
-              color: isDisabled() ? token().colorTextDisabled : token().colorTextHeading,
-              fontWeight: "400",
-            })
-          }
+        <View style={{ flex: 1, flexShrink: 1, minWidth: 0, alignItems: isHeaderOnly() ? "flex-start" : "stretch" }}>
+          <View
+            role={isHeaderOnly() ? "button" : undefined}
+            focusable={isHeaderOnly() && !isDisabled() ? true : undefined}
+            focusVisibleStyle={
+              isHeaderOnly()
+                ? {
+                    outlineWidth: 2,
+                    outlineOffset: 1,
+                    outlineColor: token().colorPrimaryBorder,
+                    outlineStyle: "solid",
+                  }
+                : undefined
+            }
+            onKeyDown={
+              isHeaderOnly() && !isDisabled()
+                ? (e) => {
+                    if (e.key === "Enter" || e.key === " ") ctx.toggle(props.panelKey);
+                  }
+                : undefined
+            }
+            onPress={isHeaderOnly() && !isDisabled() ? () => ctx.toggle(props.panelKey) : undefined}
+            class={cx(ctx.classes().title, props.classes?.title)}
+            style={mergeStyles(
+              {
+                alignSelf: isHeaderOnly() ? "flex-start" : undefined,
+                cursor: isHeaderOnly() && !isDisabled() ? "pointer" : undefined,
+              },
+              ctx.styles().title,
+              props.styles?.title,
+            )}
+          >
+            {() =>
+              renderNode(props.label, {
+                fontSize: ctx.size() === "large" ? token().fontSizeLG : token().fontSize,
+                lineHeight: ctx.size() === "large" ? 24 : 22,
+                color: isDisabled() ? token().colorTextDisabled : token().colorTextHeading,
+                fontWeight: "400",
+              })
+            }
+          </View>
         </View>
         <If when={props.extra !== undefined && props.extra !== null && props.extra !== false}>
           <View style={{ marginLeft: 8, flexShrink: 0 }}>

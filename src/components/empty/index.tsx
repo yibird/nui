@@ -77,7 +77,27 @@ function buildSimpleEmptySvg(
   );
 }
 
-function DefaultEmptyImage(): JSX.Element {
+function extractNumericHeight(style: unknown): number | undefined {
+  if (!style) return undefined;
+  if (Array.isArray(style)) {
+    for (let i = style.length - 1; i >= 0; i -= 1) {
+      const h = extractNumericHeight(style[i]);
+      if (h !== undefined) return h;
+    }
+    return undefined;
+  }
+  if (typeof style === "object" && "height" in style) {
+    const raw = (style as { height?: unknown }).height;
+    if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) return raw;
+    if (typeof raw === "string") {
+      const n = parseFloat(raw);
+      if (Number.isFinite(n) && n > 0 && !raw.includes("%")) return n;
+    }
+  }
+  return undefined;
+}
+
+function DefaultEmptyImage(props?: { height?: number }): JSX.Element {
   const { token } = useToken();
   const src = computed(() => {
     const t = token();
@@ -89,19 +109,21 @@ function DefaultEmptyImage(): JSX.Element {
       t.colorBgContainer,
     );
   });
+  const h = () => props?.height ?? 100;
+  const w = () => (props?.height !== undefined ? Math.round(props.height * (184 / 152)) : 120);
   return (
     <Image
       src={src()}
       style={{
-        width: 120,
-        height: 100,
+        width: w(),
+        height: h(),
         objectFit: "contain",
       }}
     />
   );
 }
 
-function SimpleEmptyImage(): JSX.Element {
+function SimpleEmptyImage(props?: { height?: number }): JSX.Element {
   const { token } = useToken();
   const src = computed(() => {
     const t = token();
@@ -111,12 +133,14 @@ function SimpleEmptyImage(): JSX.Element {
       blendOverBg(t.colorFillQuaternary, t.colorBgContainer),
     );
   });
+  const h = () => props?.height ?? 40;
+  const w = () => (props?.height !== undefined ? Math.round(props.height * (64 / 41)) : 64);
   return (
     <Image
       src={src()}
       style={{
-        width: 64,
-        height: 40,
+        width: w(),
+        height: h(),
         objectFit: "contain",
       }}
     />
@@ -142,7 +166,13 @@ function EmptyBase(props: EmptyProps): JSX.Element {
   const renderImage = (): JSX.Element => {
     const img = props.image;
     if (img === null || img === false) return null;
-    if (img === undefined) return PRESENTED_IMAGE_DEFAULT;
+    const customH = extractNumericHeight(props.imageStyle) ?? extractNumericHeight(sem().styles.image);
+    if (img === undefined || img === PRESENTED_IMAGE_DEFAULT) {
+      return customH !== undefined ? <DefaultEmptyImage height={customH} /> : PRESENTED_IMAGE_DEFAULT;
+    }
+    if (img === PRESENTED_IMAGE_SIMPLE) {
+      return customH !== undefined ? <SimpleEmptyImage height={customH} /> : PRESENTED_IMAGE_SIMPLE;
+    }
     if (typeof img === "string") {
       return (
         <Image
@@ -153,6 +183,7 @@ function EmptyBase(props: EmptyProps): JSX.Element {
               height: 100,
               objectFit: "contain",
             },
+            sem().styles.image as StyleProp<ImageStyle>,
             props.imageStyle as StyleProp<ImageStyle>,
           )}
         />
@@ -172,7 +203,7 @@ function EmptyBase(props: EmptyProps): JSX.Element {
         {
           alignItems: "center",
           justifyContent: "center",
-          paddingVertical: isSimple() ? token().marginXL : token().marginXL,
+          paddingVertical: isSimple() ? token().marginXS : token().marginXL,
           paddingHorizontal: token().padding,
           gap: 8,
         },
@@ -190,7 +221,7 @@ function EmptyBase(props: EmptyProps): JSX.Element {
               marginBottom: isSimple() ? 4 : 8,
             },
             sem().styles.image,
-            props.imageStyle as StyleProp<ViewStyle>,
+            typeof props.image === "string" ? undefined : (props.imageStyle as StyleProp<ViewStyle>),
           )}
         >
           {renderImage}

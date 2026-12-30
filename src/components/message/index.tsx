@@ -6,8 +6,8 @@ import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles, toNumber } from "../_utils/style";
 import { useToken } from "../../theme";
-import { appOverlayHooks } from "../app";
-import { CheckCircleFilled, CloseCircleFilled, ExclamationCircleFilled, InfoCircleFilled, Loading } from "../_icons";
+import { appOverlayHooks } from "../app/overlayHooks";
+import { CheckCircleFilled, CloseCircleFilled, ExclamationCircleFilled, InfoCircleFilled, Loading, renderTintedNode } from "../_icons";
 import type { NoticeType, MessageSemanticClassNames, MessageSemanticStyles, ConfigOptions, ArgsProps, JointContent, MessageType, TypeOpen, MessageInstance } from "./types";
 
 export type { NoticeType, MessageSemanticClassNames, MessageSemanticStyles, ArgsClassNamesType, ArgsStylesType, ConfigOptions, ArgsProps, JointContent, MessageType, TypeOpen, MessageInstance } from "./types";
@@ -23,6 +23,7 @@ interface MessageStore {
   items: Signal<InternalMessageItem[]>;
   config: Signal<ConfigOptions>;
   seed: number;
+  getMotion?: () => boolean;
 }
 
 function createMessageStore(initialConfig: ConfigOptions = {}): MessageStore {
@@ -87,6 +88,10 @@ function createMessageController(store: MessageStore): MessageInstance {
     const list = store.items();
     const target = list.find((it) => it._key === key);
     if (!target || target._closing) return;
+    if (store.getMotion && !store.getMotion()) {
+      removeItemImmediate(key);
+      return;
+    }
     const version = target._version;
     store.items.set(list.map((it) => (it._key === key ? { ...it, _closing: true } : it)));
     setTimeout(() => removeItemImmediate(key, version), 200);
@@ -111,25 +116,34 @@ function createMessageController(store: MessageStore): MessageInstance {
       _closing: false,
       _resolve: resolveFn,
       _version: existingIdx >= 0 ? list[existingIdx]!._version + 1 : 1,
-      duration: args.duration !== undefined ? args.duration : (cfg.duration ?? 3),
+      duration: args.duration !== undefined ? args.duration : (cfg.duration !== undefined ? cfg.duration : 3),
       pauseOnHover: args.pauseOnHover !== undefined ? args.pauseOnHover : (cfg.pauseOnHover ?? true),
     };
 
     if (existingIdx >= 0) {
       const prev = list[existingIdx]!;
-      prev._resolve?.(true);
+      const prevResolve = prev._resolve;
+      item._resolve = (v: boolean) => {
+        prevResolve?.(v);
+        resolveFn(v);
+      };
       const next = list.slice();
       next[existingIdx] = item;
       store.items.set(next);
     } else {
       let next = [...list, item];
-      if (cfg.maxCount && cfg.maxCount > 0 && next.length > cfg.maxCount) {
-        const overflow = next.slice(0, next.length - cfg.maxCount);
-        for (const old of overflow) {
-          old.onClose?.();
-          old._resolve?.(true);
+      if (cfg.maxCount && cfg.maxCount > 0) {
+        const activeItems = next.filter((it) => !it._closing);
+        const excess = activeItems.length - cfg.maxCount;
+        if (excess > 0) {
+          const evicted = activeItems.slice(0, excess);
+          const evictedKeys = new Set(evicted.map((it) => it._key));
+          for (const old of evicted) {
+            old.onClose?.();
+            old._resolve?.(true);
+          }
+          next = next.filter((it) => !evictedKeys.has(it._key));
         }
-        next = next.slice(next.length - cfg.maxCount);
       }
       store.items.set(next);
     }
@@ -202,7 +216,8 @@ function MessageToastItem(props: {
   });
 
   let timer: number | undefined;
-  let remainingMs = (props.item().duration ?? 3) * 1000;
+  const initDur = props.item().duration;
+  let remainingMs = (initDur === null || initDur === false || initDur === 0 ? 0 : (initDur ?? 3)) * 1000;
   let startTs = 0;
   let hovered = false;
   let trackedVersion = 0;
@@ -243,8 +258,23 @@ function MessageToastItem(props: {
       return;
     }
     if (it._version !== trackedVersion) {
+      const wasClosing = exitAnim !== null;
       trackedVersion = it._version;
-      const durSec = it.duration ?? 3;
+      if (wasClosing) {
+        exitAnim?.stop();
+        exitAnim = null;
+        if (token().motion === false) {
+          opacity.set(1);
+          translateY.set(0);
+        } else {
+          const anim = Animated.parallel([
+            Animated.timing(opacity, { toValue: 1, duration: 200, easing: EASE_IN_OUT }),
+            Animated.timing(translateY, { toValue: 0, duration: 200, easing: EASE_IN_OUT }),
+          ]);
+          anim.start();
+        }
+      }
+      const durSec = it.duration === null || it.duration === false || it.duration === 0 ? 0 : (it.duration ?? 3);
       remainingMs = durSec > 0 ? durSec * 1000 : 0;
       if (remainingMs > 0 && !hovered) {
         startTimer(remainingMs);
@@ -333,7 +363,7 @@ function MessageToastItem(props: {
           style={mergeStyles({ flexShrink: 0, alignItems: "center", justifyContent: "center" }, sem().styles.icon)}
         >
           {props.item().icon !== undefined ? (
-            renderNode(props.item().icon, { fontSize: token().fontSizeLG, color: iconMeta().color })
+            renderTintedNode(props.item().icon, () => iconMeta().color, { fontSize: token().fontSizeLG, color: iconMeta().color })
           ) : (
             (() => {
               const m = iconMeta();
@@ -372,6 +402,7 @@ function MessageToastItem(props: {
 
 function ScopedMessageContainer(props: { store: MessageStore }): JSX.Element {
   const { token } = useToken();
+  props.store.getMotion = () => token().motion !== false;
   const closeByKey = (key: string) => {
     const list = props.store.items();
     const target = list.find((it) => it._key === key);
@@ -462,5 +493,6 @@ export const message: MessageInstance & {
 // Register global renderer/API on App overlay hooks so `<App>` mounts inside current theme.
 appOverlayHooks.messageRenderer.set(() => <MessageContainer />);
 appOverlayHooks.messageApi = message;
+appOverlayHooks.createScopedMessage = (config) => useMessage(config as ConfigOptions);
 
 export default message;

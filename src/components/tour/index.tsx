@@ -1,6 +1,8 @@
-import { cleanup, computed, effect, Overlay, signal, View, windowSize } from "nsh";
+import { Animated, cleanup, computed, createAnimatedValue, effect, Overlay, signal, View, windowSize } from "nsh";
 import type { JSX, ViewRef } from "nsh";
+import { EASE_OUT } from "../_constant/motion";
 import { useMergedState } from "../_hooks";
+import { Button as NuiButton } from "../button";
 import { renderNode } from "../_utils/render";
 import { computeFloatingPosition, type AntdPlacement } from "../_utils/floating";
 import { resolveSemantic } from "../_utils/semantic";
@@ -36,6 +38,12 @@ export function Tour(props: TourProps): JSX.Element {
   });
 
   const rect = signal<SpotlightRect | null>(null);
+  const measuredCard = signal<{ width: number; height: number } | null>(null);
+  const maskWrapRef = signal<ViewRef | null>(null);
+  const cardOpacity = createAnimatedValue(0);
+  const cardScale = createAnimatedValue(0.96);
+  let cardAnim: { start: () => void; stop: () => void } | null = null;
+  let hasSpotlightOnce = false;
   let measureSeq = 0;
 
   const steps = () => props.steps ?? [];
@@ -47,9 +55,30 @@ export function Tour(props: TourProps): JSX.Element {
 
   cleanup(() => {
     measureSeq += 1;
+    cardAnim?.stop();
   });
 
   effect(() => {
+    const open = isOpen();
+    void stepIndex();
+    cardAnim?.stop();
+    if (!open) return;
+    if (token().motion === false) {
+      cardOpacity.set(1);
+      cardScale.set(1);
+      return;
+    }
+    cardOpacity.set(0);
+    cardScale.set(0.96);
+    cardAnim = Animated.parallel([
+      Animated.timing(cardOpacity, { toValue: 1, duration: 200, easing: EASE_OUT }),
+      Animated.timing(cardScale, { toValue: 1, duration: 200, easing: EASE_OUT }),
+    ]);
+    cardAnim.start();
+  });
+
+  effect(() => {
+    void windowSize();
     if (!isOpen()) {
       rect.set(null);
       return;
@@ -73,6 +102,14 @@ export function Tour(props: TourProps): JSX.Element {
           rect.set(null);
           return;
         }
+        if (hasSpotlightOnce && token().motion !== false) {
+          maskWrapRef()?.animateLayout?.({
+            type: "bezier",
+            bezier: [0.215, 0.61, 0.355, 1],
+            duration: 300,
+          });
+        }
+        hasSpotlightOnce = true;
         rect.set({
           x: Math.max(0, m.pagePosition.x - gx),
           y: Math.max(0, m.pagePosition.y - gy),
@@ -112,7 +149,8 @@ export function Tour(props: TourProps): JSX.Element {
         const vw = () => windowSize().width || 800;
         const vh = () => windowSize().height || 600;
         const cardWidth = () => Math.min(340, Math.max(240, vw() - 24));
-        const estCardHeight = 176;
+        const estCardWidth = () => measuredCard()?.width ?? cardWidth();
+        const estCardHeight = () => measuredCard()?.height ?? 176;
         const step = () => activeStep() ?? {};
         const effectiveType = () => step().type ?? props.type ?? "default";
         const isPrimary = () => effectiveType() === "primary";
@@ -133,15 +171,21 @@ export function Tour(props: TourProps): JSX.Element {
 
         const cardPos = () => {
           const r = rect();
-          const cw = cardWidth();
+          const cw = estCardWidth();
+          const ch = estCardHeight();
           const W = vw();
           const H = vh();
           if (!r) {
-            return { left: Math.max(12, (W - cw) / 2), top: Math.max(24, (H - estCardHeight) / 2) };
+            return {
+              left: Math.max(12, (W - cw) / 2),
+              top: Math.max(24, (H - ch) / 2),
+              side: placement().startsWith("top") ? "top" : placement().startsWith("left") ? "left" : placement().startsWith("right") ? "right" : "bottom",
+              arrowOffset: undefined as number | undefined,
+            };
           }
           const pos = computeFloatingPosition({
             reference: r,
-            floating: { width: cw, height: estCardHeight },
+            floating: { width: cw, height: ch },
             viewport: { width: W, height: H },
             placement: placement(),
             offset: 12,
@@ -149,7 +193,7 @@ export function Tour(props: TourProps): JSX.Element {
             flip: true,
             shift: true,
           });
-          return { left: pos.x, top: pos.y };
+          return { left: pos.x, top: pos.y, side: pos.side, arrowOffset: pos.arrowOffset };
         };
 
         const defaultActions = (
@@ -158,28 +202,24 @@ export function Tour(props: TourProps): JSX.Element {
             style={mergeStyles({ flexDirection: "row", alignItems: "center", gap: 8 }, semantic().styles.actions, step().styles?.actions)}
           >
             <If when={stepIndex() > 0}>
-              <View
-                role="button"
+              <NuiButton
+                size="small"
+                type="default"
+                ghost={isPrimary()}
                 class={step().prevButtonProps?.class}
                 onPress={handlePrev}
-                hoverStyle={{
-                  backgroundColor: isPrimary() ? "rgba(255,255,255,0.15)" : token().colorBgContainer,
-                  borderColor: isPrimary() ? "transparent" : token().colorPrimaryHover,
-                }}
                 style={mergeStyles(
-                  {
-                    height: 24,
-                    paddingHorizontal: 8,
-                    borderRadius: token().borderRadiusSM,
-                    borderWidth: 1,
-                    borderColor: isPrimary() ? "rgba(255,255,255,0.15)" : token().colorBorder,
-                    backgroundColor: isPrimary() ? token().colorPrimary : token().colorBgContainer,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    cursor: "pointer",
-                    transitionProperty: "all",
-                    transitionDuration: 200,
-                  },
+                  isPrimary()
+                    ? {
+                        height: 24,
+                        paddingHorizontal: 8,
+                        borderColor: "rgba(255,255,255,0.35)",
+                        backgroundColor: "transparent",
+                      }
+                    : {
+                        height: 24,
+                        paddingHorizontal: 8,
+                      },
                   step().prevButtonProps?.style,
                 )}
               >
@@ -187,27 +227,25 @@ export function Tour(props: TourProps): JSX.Element {
                   fontSize: token().fontSizeSM,
                   color: isPrimary() ? token().colorTextLightSolid : token().colorText,
                 })}
-              </View>
+              </NuiButton>
             </If>
-            <View
-              role="button"
+            <NuiButton
+              size="small"
+              type={isPrimary() ? "default" : "primary"}
               class={step().nextButtonProps?.class}
               onPress={handleNext}
-              hoverStyle={{
-                backgroundColor: isPrimary() ? "rgb(240,240,240)" : token().colorPrimaryHover,
-              }}
               style={mergeStyles(
-                {
-                  height: 24,
-                  paddingHorizontal: 8,
-                  borderRadius: token().borderRadiusSM,
-                  backgroundColor: isPrimary() ? token().colorWhite : token().colorPrimary,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  cursor: "pointer",
-                  transitionProperty: "all",
-                  transitionDuration: 200,
-                },
+                isPrimary()
+                  ? {
+                      height: 24,
+                      paddingHorizontal: 8,
+                      borderColor: "transparent",
+                      backgroundColor: token().colorWhite,
+                    }
+                  : {
+                      height: 24,
+                      paddingHorizontal: 8,
+                    },
                 step().nextButtonProps?.style,
               )}
             >
@@ -220,13 +258,20 @@ export function Tour(props: TourProps): JSX.Element {
                   color: isPrimary() ? token().colorPrimary : token().colorTextLightSolid,
                 },
               )}
-            </View>
+            </NuiButton>
           </View>
         );
 
+        const maskStyleProp = () => {
+          const m = maskCfg();
+          return typeof m === "object" && m ? m.style : undefined;
+        };
+
         return (
           <Overlay
-            onCancel={handleClose}
+            onCancel={() => {
+              if (showClosable()) handleClose();
+            }}
             style={{
               top: 0,
               left: 0,
@@ -236,6 +281,30 @@ export function Tour(props: TourProps): JSX.Element {
               pointerEvents: "box-none",
             }}
           >
+            <View
+              ref={(el) => {
+                maskWrapRef.set(el);
+                el?.focus?.();
+              }}
+              focusable
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  if (showClosable()) handleClose();
+                } else if (e.key === "ArrowLeft" && stepIndex() > 0) {
+                  handlePrev();
+                } else if (e.key === "ArrowRight" && stepIndex() < total() - 1) {
+                  handleNext();
+                }
+              }}
+              style={{
+                position: "absolute",
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                pointerEvents: "box-none",
+              }}
+            >
             {/* Spotlight mask panels */}
             <If when={showMask()}>
               <If
@@ -252,6 +321,7 @@ export function Tour(props: TourProps): JSX.Element {
                         bottom: 0,
                         backgroundColor: maskColor(),
                       },
+                      maskStyleProp(),
                       semantic().styles.mask,
                       step().styles?.mask,
                     )}
@@ -262,47 +332,71 @@ export function Tour(props: TourProps): JSX.Element {
                   <>
                     {/* Top panel */}
                     <View
-                      style={{
-                        position: "absolute",
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        height: r().y,
-                        backgroundColor: maskColor(),
-                      }}
+                      class={cx(semantic().classes.mask, step().classes?.mask)}
+                      style={mergeStyles(
+                        { backgroundColor: maskColor() },
+                        maskStyleProp(),
+                        semantic().styles.mask,
+                        step().styles?.mask,
+                        {
+                          position: "absolute",
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          height: r().y,
+                        },
+                      )}
                     />
                     {/* Bottom panel */}
                     <View
-                      style={{
-                        position: "absolute",
-                        top: r().y + r().height,
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        backgroundColor: maskColor(),
-                      }}
+                      class={cx(semantic().classes.mask, step().classes?.mask)}
+                      style={mergeStyles(
+                        { backgroundColor: maskColor() },
+                        maskStyleProp(),
+                        semantic().styles.mask,
+                        step().styles?.mask,
+                        {
+                          position: "absolute",
+                          top: r().y + r().height,
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                        },
+                      )}
                     />
                     {/* Left panel */}
                     <View
-                      style={{
-                        position: "absolute",
-                        top: r().y,
-                        left: 0,
-                        width: r().x,
-                        height: r().height,
-                        backgroundColor: maskColor(),
-                      }}
+                      class={cx(semantic().classes.mask, step().classes?.mask)}
+                      style={mergeStyles(
+                        { backgroundColor: maskColor() },
+                        maskStyleProp(),
+                        semantic().styles.mask,
+                        step().styles?.mask,
+                        {
+                          position: "absolute",
+                          top: r().y,
+                          left: 0,
+                          width: r().x,
+                          height: r().height,
+                        },
+                      )}
                     />
                     {/* Right panel */}
                     <View
-                      style={{
-                        position: "absolute",
-                        top: r().y,
-                        left: r().x + r().width,
-                        right: 0,
-                        height: r().height,
-                        backgroundColor: maskColor(),
-                      }}
+                      class={cx(semantic().classes.mask, step().classes?.mask)}
+                      style={mergeStyles(
+                        { backgroundColor: maskColor() },
+                        maskStyleProp(),
+                        semantic().styles.mask,
+                        step().styles?.mask,
+                        {
+                          position: "absolute",
+                          top: r().y,
+                          left: r().x + r().width,
+                          right: 0,
+                          height: r().height,
+                        },
+                      )}
                     />
                     {/* Highlight cutout area */}
                     <View
@@ -314,8 +408,6 @@ export function Tour(props: TourProps): JSX.Element {
                         height: r().height,
                         borderRadius: props.gap?.radius ?? 2,
                         pointerEvents: props.disabledInteraction ? "auto" : "none",
-                        transitionProperty: "all",
-                        transitionDuration: 300,
                       }}
                     />
                   </>
@@ -325,6 +417,12 @@ export function Tour(props: TourProps): JSX.Element {
 
             {/* Step card */}
             <View
+              onLayout={(e) => {
+                const { width, height } = e.bounds.size;
+                if (width > 0 && height > 0) {
+                  measuredCard.set({ width, height });
+                }
+              }}
               class={cx(
                 props.rootClass,
                 props.class,
@@ -341,10 +439,12 @@ export function Tour(props: TourProps): JSX.Element {
                   width: cardWidth(),
                   borderRadius: isPrimary() ? token().borderRadius : token().borderRadiusLG,
                   backgroundColor: cardBg(),
-                  boxShadow: token().boxShadowTertiary,
+                  boxShadow: token().boxShadowSecondary,
                   padding: 16,
                   borderWidth: !isPrimary() && token().isDark ? 1 : 0,
                   borderColor: token().colorBorderSecondary,
+                  opacity: cardOpacity,
+                  transform: [{ scale: cardScale }],
                 },
                 semantic().styles.root,
                 semantic().styles.section,
@@ -363,15 +463,93 @@ export function Tour(props: TourProps): JSX.Element {
                     backgroundColor: cardBg(),
                     transform: [{ rotate: "45deg" }],
                     pointerEvents: "none",
-                    ...(placement().startsWith("top")
-                      ? { bottom: -5, left: "50%", marginLeft: -5 }
-                      : placement().startsWith("left")
-                        ? { right: -5, top: 24 }
-                        : placement().startsWith("right")
-                          ? { left: -5, top: 24 }
-                          : { top: -5, left: "50%", marginLeft: -5 }),
+                    ...(() => {
+                      const s = cardPos().side;
+                      const off = cardPos().arrowOffset;
+                      if (s === "top") {
+                        return off !== undefined
+                          ? { bottom: -5, left: off - 5 }
+                          : { bottom: -5, left: "50%", marginLeft: -5 };
+                      }
+                      if (s === "left") {
+                        return off !== undefined
+                          ? { right: -5, top: off - 5 }
+                          : { right: -5, top: 24 };
+                      }
+                      if (s === "right") {
+                        return off !== undefined
+                          ? { left: -5, top: off - 5 }
+                          : { left: -5, top: 24 };
+                      }
+                      return off !== undefined
+                        ? { top: -5, left: off - 5 }
+                        : { top: -5, left: "50%", marginLeft: -5 };
+                    })(),
                   }}
                 />
+              </If>
+
+              <If when={showClosable()}>
+                <View
+                  role="button"
+                  focusable
+                  focusVisibleStyle={{
+                    outlineWidth: 2,
+                    outlineOffset: 1,
+                    outlineColor: token().colorPrimaryBorder,
+                    outlineStyle: "solid",
+                  }}
+                  class={cx(semantic().classes.close, step().classes?.close)}
+                  accessibilityLabel={locale().global.close}
+                  onPress={handleClose}
+                  hoverStyle={{
+                    backgroundColor: isPrimary() ? "rgba(255,255,255,0.15)" : token().colorBgTextHover,
+                  }}
+                  style={mergeStyles(
+                    {
+                      position: "absolute",
+                      top: 12,
+                      right: 12,
+                      zIndex: 2,
+                      width: 22,
+                      height: 22,
+                      borderRadius: token().borderRadiusSM,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      cursor: "pointer",
+                      transitionProperty: "background-color, color",
+                      transitionDuration: token().motion === false ? 0 : 200,
+                    },
+                    semantic().styles.close,
+                    step().styles?.close,
+                  )}
+                >
+                  <If
+                    when={step().closeIcon !== undefined || props.closeIcon !== undefined}
+                    else={<Close size={14} color={isPrimary() ? token().colorTextLightSolid : token().colorIcon} />}
+                  >
+                    {renderNode(step().closeIcon ?? props.closeIcon)}
+                  </If>
+                </View>
+              </If>
+
+              {/* Cover */}
+              <If when={step().cover !== undefined && step().cover !== null && step().cover !== false}>
+                <View
+                  class={cx(semantic().classes.cover, step().classes?.cover)}
+                  style={mergeStyles(
+                    {
+                      marginTop: showClosable() ? 16 : 0,
+                      marginBottom: 10,
+                      borderRadius: token().borderRadiusSM,
+                      overflow: "hidden",
+                    },
+                    semantic().styles.cover,
+                    step().styles?.cover,
+                  )}
+                >
+                  {renderNode(step().cover)}
+                </View>
               </If>
 
               {/* Header */}
@@ -383,7 +561,8 @@ export function Tour(props: TourProps): JSX.Element {
                     alignItems: "flex-start",
                     justifyContent: "space-between",
                     gap: 8,
-                    marginBottom: step().description !== undefined || step().cover !== undefined ? 8 : 12,
+                    paddingRight: showClosable() && (step().cover === undefined || step().cover === null || step().cover === false) ? 28 : 0,
+                    marginBottom: step().description !== undefined ? 8 : 12,
                   },
                   semantic().styles.header,
                   step().styles?.header,
@@ -399,54 +578,7 @@ export function Tour(props: TourProps): JSX.Element {
                     color: headingColor(),
                   })}
                 </View>
-
-                <If when={showClosable()}>
-                  <View
-                    role="button"
-                    class={cx(semantic().classes.close, step().classes?.close)}
-                    accessibilityLabel={locale().global.close}
-                    onPress={handleClose}
-                    hoverStyle={{
-                      backgroundColor: isPrimary() ? "rgba(255,255,255,0.15)" : token().colorBgTextHover,
-                    }}
-                    style={mergeStyles(
-                      {
-                        width: 22,
-                        height: 22,
-                        borderRadius: token().borderRadiusSM,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        cursor: "pointer",
-                        transitionProperty: "all",
-                        transitionDuration: 200,
-                      },
-                      semantic().styles.close,
-                      step().styles?.close,
-                    )}
-                  >
-                    <If
-                      when={step().closeIcon !== undefined || props.closeIcon !== undefined}
-                      else={<Close size={14} color={isPrimary() ? token().colorTextLightSolid : token().colorIcon} />}
-                    >
-                      {renderNode(step().closeIcon ?? props.closeIcon)}
-                    </If>
-                  </View>
-                </If>
               </View>
-
-              {/* Cover */}
-              <If when={step().cover !== undefined && step().cover !== null && step().cover !== false}>
-                <View
-                  class={cx(semantic().classes.cover, step().classes?.cover)}
-                  style={mergeStyles(
-                    { marginBottom: 10, borderRadius: token().borderRadiusSM, overflow: "hidden" },
-                    semantic().styles.cover,
-                    step().styles?.cover,
-                  )}
-                >
-                  {renderNode(step().cover)}
-                </View>
-              </If>
 
               {/* Description */}
               <If when={step().description !== undefined && step().description !== null && step().description !== false}>
@@ -523,6 +655,7 @@ export function Tour(props: TourProps): JSX.Element {
                   ? renderNode(props.actionsRender(defaultActions, { current: stepIndex(), total: total() }))
                   : defaultActions}
               </View>
+            </View>
             </View>
           </Overlay>
         );

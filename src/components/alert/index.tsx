@@ -1,12 +1,12 @@
 import { cleanup, computed, signal, View } from "nsh";
-import type { AccessibilityRole, JSX, StyleProp, TextStyle } from "nsh";
+import type { AccessibilityRole, JSX, StyleProp, TextStyle, ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { useLocale } from "../config-provider";
-import { CheckCircleFilled, CloseCircleFilled, Close, ExclamationCircleFilled, IconColorContext, InfoCircleFilled } from "../_icons";
+import { CheckCircleFilled, CloseCircleFilled, Close, ExclamationCircleFilled, InfoCircleFilled, renderTintedNode } from "../_icons";
 import type { AlertType, AlertVariant, AlertSemanticClassNames, AlertSemanticStyles, AlertProps } from "./types";
 
 export type { AlertType, AlertVariant, AlertSemanticClassNames, AlertSemanticStyles, AlertClassNamesType, AlertStylesType, AlertClosableType, AlertProps } from "./types";
@@ -16,8 +16,8 @@ export function Alert(props: AlertProps): JSX.Element {
   const locale = useLocale();
   const closed = signal(false);
   const closing = signal(false);
-  const measuredH = signal(0);
   const closeHover = signal(false);
+  const rootRef = signal<ViewRef | null>(null);
   let closeTimer: ReturnType<typeof setTimeout> | null = null;
   cleanup(() => {
     if (closeTimer !== null) {
@@ -49,8 +49,10 @@ export function Alert(props: AlertProps): JSX.Element {
   const hasDescription = () => isNotEmpty(props.description);
 
   const isClosable = () => {
-    if (props.closable === true) return true;
-    if (props.closable && typeof props.closable === "object") return true;
+    if (props.closable === true) return props.closeIcon !== null && props.closeIcon !== false;
+    if (props.closable && typeof props.closable === "object") {
+      return props.closable.closeIcon !== null && props.closable.closeIcon !== false && props.closeIcon !== null && props.closeIcon !== false;
+    }
     if (props.closeIcon !== undefined && props.closeIcon !== null && props.closeIcon !== false && props.closable !== false) return true;
     return false;
   };
@@ -96,6 +98,13 @@ export function Alert(props: AlertProps): JSX.Element {
   const handleClose = () => {
     if (closing() || closed()) return;
     if (closableConfig()?.disabled) return;
+    if (token().motion !== false) {
+      rootRef()?.animateLayout?.({
+        type: "bezier",
+        bezier: [0.78, 0.14, 0.15, 0.86],
+        duration: 300,
+      });
+    }
     closing.set(true);
     props.onClose?.();
     closableConfig()?.onClose?.();
@@ -133,6 +142,7 @@ export function Alert(props: AlertProps): JSX.Element {
   return (
     <If when={!closed()}>
       <View
+        ref={(el) => rootRef.set(el)}
         testID={props.id}
         role={(props.role ?? "alert") as AccessibilityRole}
         class={cx(
@@ -140,9 +150,6 @@ export function Alert(props: AlertProps): JSX.Element {
           props.rootClass,
           sem().classes.root,
         )}
-        onLayout={(e) => {
-          if (!closing() && e.bounds.size.height > 0) measuredH.set(e.bounds.size.height);
-        }}
         onPress={props.onClick}
         onMouseEnter={props.onMouseEnter}
         onMouseLeave={props.onMouseLeave}
@@ -152,7 +159,7 @@ export function Alert(props: AlertProps): JSX.Element {
             alignItems: hasDescription() ? "flex-start" : "center",
             backgroundColor: palette().bg,
             borderWidth: props.banner ? 0 : token().lineWidth,
-            borderColor: resolvedVariant() === "filled" ? "transparent" : palette().border,
+            borderColor: closing() || resolvedVariant() === "filled" ? "transparent" : palette().border,
             borderStyle: "solid",
             borderRadius: props.banner ? 0 : token().borderRadiusLG,
             paddingVertical: closing() ? 0 : (hasDescription() ? 20 : token().paddingXS),
@@ -160,10 +167,10 @@ export function Alert(props: AlertProps): JSX.Element {
             gap: hasDescription() ? token().marginSM : token().marginXS,
             overflow: "hidden",
             opacity: closing() ? 0 : 1,
-            maxHeight: closing() ? 0 : undefined,
+            height: closing() ? 0 : undefined,
             pointerEvents: closing() ? "none" : "auto",
-            transitionProperty: "all",
-            transitionDuration: 300,
+            transitionProperty: "opacity",
+            transitionDuration: token().motion === false ? 0 : 300,
             transitionTimingFunction: "cubic-bezier(0.78, 0.14, 0.15, 0.86)",
           },
           sem().styles.root,
@@ -183,22 +190,20 @@ export function Alert(props: AlertProps): JSX.Element {
               sem().styles.icon,
             )}
           >
-            <IconColorContext.Provider value={() => palette().icon}>
-              {props.icon !== undefined ? (
-                renderNode(props.icon, { fontSize: hasDescription() ? 24 : token().fontSize, color: palette().icon })
-              ) : (
-                (() => {
-                  const sz = hasDescription() ? 24 : token().fontSize;
-                  const col = palette().icon;
-                  switch (palette().iconName) {
-                    case "check-circle-filled": return <CheckCircleFilled size={sz} color={col} />;
-                    case "exclamation-circle-filled": return <ExclamationCircleFilled size={sz} color={col} />;
-                    case "close-circle-filled": return <CloseCircleFilled size={sz} color={col} />;
-                    default: return <InfoCircleFilled size={sz} color={col} />;
-                  }
-                })()
-              )}
-            </IconColorContext.Provider>
+            {props.icon !== undefined ? (
+              renderTintedNode(props.icon, () => palette().icon, { fontSize: hasDescription() ? 24 : token().fontSize, color: palette().icon })
+            ) : (
+              (() => {
+                const sz = hasDescription() ? 24 : token().fontSize;
+                const col = palette().icon;
+                switch (palette().iconName) {
+                  case "check-circle-filled": return <CheckCircleFilled size={sz} color={col} />;
+                  case "exclamation-circle-filled": return <ExclamationCircleFilled size={sz} color={col} />;
+                  case "close-circle-filled": return <CloseCircleFilled size={sz} color={col} />;
+                  default: return <InfoCircleFilled size={sz} color={col} />;
+                }
+              })()
+            )}
           </View>
         </If>
 
@@ -219,7 +224,7 @@ export function Alert(props: AlertProps): JSX.Element {
               titleNode(),
               mergeStyles(
                 {
-                  color: token().colorText,
+                  color: hasDescription() ? token().colorTextHeading : token().colorText,
                   fontSize: hasDescription() ? token().fontSizeLG : token().fontSize,
                   lineHeight: hasDescription()
                     ? Math.round(token().fontSizeLG * token().lineHeightLG)
@@ -272,6 +277,12 @@ export function Alert(props: AlertProps): JSX.Element {
             onMouseLeave={() => closeHover.set(false)}
             hitSlop={4}
             class={sem().classes.close}
+            focusVisibleStyle={{
+              outlineWidth: 2,
+              outlineOffset: 1,
+              outlineColor: token().colorPrimaryBorder,
+              outlineStyle: "solid",
+            }}
             disabledStyle={{ cursor: "not-allowed" }}
             style={mergeStyles(
               {
@@ -281,7 +292,7 @@ export function Alert(props: AlertProps): JSX.Element {
                 cursor: "pointer",
                 marginTop: hasDescription() ? 4 : 0,
                 transitionProperty: "color",
-                transitionDuration: 200,
+                transitionDuration: token().motion === false ? 0 : 200,
               },
               sem().styles.close,
             )}

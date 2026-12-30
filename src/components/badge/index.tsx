@@ -6,7 +6,8 @@ import { renderNode } from "../_utils/render";
 import { cachedSvgUri, createSvgUriCache } from "../_utils/svg";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles, toNumber } from "../_utils/style";
-import { darkenHex, useToken } from "../../theme";
+import { darkenHex, mixColors, useToken } from "../../theme";
+import { useConfig } from "../config-provider";
 import type { BadgeStatus, BadgeProps, RibbonPlacement, BadgeRibbonProps } from "./types";
 
 export type { BadgeStatus, BadgeSemanticName, BadgeProps, BadgeRef, RibbonPlacement, RibbonSemanticName, BadgeRibbonProps, RibbonProps, BadgeRibbonRef } from "./types";
@@ -147,7 +148,18 @@ function ScrollNumberContent(props: {
                             transform: [{ translateY: ty }],
                           }}
                         >
-                          <Text style={textStyle}>{col().from || " "}</Text>
+                          <Text style={{ ...textStyle, opacity: 0 }}>{col().to || col().from || " "}</Text>
+                          <Text
+                            style={{
+                              ...textStyle,
+                              position: "absolute",
+                              top: 0,
+                              left: 0,
+                              right: 0,
+                            }}
+                          >
+                            {col().from || " "}
+                          </Text>
                           <Text
                             style={{
                               ...textStyle,
@@ -175,6 +187,8 @@ function ScrollNumberContent(props: {
 
 function BadgeBase(props: BadgeProps): JSX.Element {
   const { token } = useToken();
+  const cfg = useConfig();
+  const isRtl = () => cfg.direction() === "rtl";
 
   const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
 
@@ -191,12 +205,12 @@ function BadgeBase(props: BadgeProps): JSX.Element {
   });
 
   const isHidden = computed(() => {
-    if (props.dot) return false;
     if (isCustomCountNode(props.count)) return false;
+    if (isZero() && !props.showZero) return true;
+    if (props.dot) return false;
     if (props.count === undefined || props.count === null || props.count === "" || props.count === false) {
       return hasChildren() || !hasStatusOrColor();
     }
-    if (isZero() && !props.showZero) return true;
     return false;
   });
 
@@ -235,11 +249,22 @@ function BadgeBase(props: BadgeProps): JSX.Element {
     () => !hasChildren() && hasStatusOrColor() && props.count === undefined && !props.dot,
   );
 
+  // Preserve last non-empty count text during zoom-out so 1 -> 0 does not flash "0"
+  const lastVisibleText = signal(displayCount());
+  effect(() => {
+    const hidden = isHidden();
+    const txt = displayCount();
+    if (!hidden && txt !== "") {
+      lastVisibleText.set(txt);
+    }
+  });
+
   // Zoom in/out animation when indicator shows/hides (matches antZoomBadgeIn / antZoomBadgeOut).
   const initialVisible = !isHidden();
   const renderedVisible = signal(initialVisible);
   const zoomScale = createAnimatedValue(initialVisible ? 1 : 0);
   const zoomOpacity = createAnimatedValue(initialVisible ? 1 : 0);
+  const EASE_IN_BACK = Easing.bezier(0.71, -0.46, 0.88, 0.6);
   let lastHidden = isHidden();
   let zoomSeq = 0;
 
@@ -271,7 +296,7 @@ function BadgeBase(props: BadgeProps): JSX.Element {
       ]).start();
     } else {
       Animated.parallel([
-        Animated.timing(zoomScale, { toValue: 0, duration: BADGE_ZOOM_DURATION, easing: EASE_OUT_BACK }),
+        Animated.timing(zoomScale, { toValue: 0, duration: BADGE_ZOOM_DURATION, easing: EASE_IN_BACK }),
         Animated.timing(zoomOpacity, { toValue: 0, duration: 200, easing: Easing.in(Easing.quad) }),
       ]).start(() => {
         if (seq === zoomSeq && untracked(isHidden)) {
@@ -308,7 +333,16 @@ function BadgeBase(props: BadgeProps): JSX.Element {
     lastText = nextText;
     lastNum = nextNum;
 
-    if (hidden || isDot || token().motion === false || isCustomCountNode(props.count) || prevText === "" || nextText === "") {
+    if (
+      hidden ||
+      isDot ||
+      token().motion === false ||
+      isCustomCountNode(props.count) ||
+      prevText === "" ||
+      nextText === "" ||
+      prevText.includes("+") ||
+      nextText.includes("+")
+    ) {
       clearScrollTimer();
       scrollAnim.set(null);
       return;
@@ -344,7 +378,7 @@ function BadgeBase(props: BadgeProps): JSX.Element {
               ? {
                   position: "absolute",
                   top: offsetY() - 8,
-                  right: -offsetX() - 8,
+                  ...(isRtl() ? { left: -offsetX() - 8 } : { right: -offsetX() - 8 }),
                   zIndex: 1,
                 }
               : undefined,
@@ -376,7 +410,11 @@ function BadgeBase(props: BadgeProps): JSX.Element {
               borderColor: token().colorBgContainer,
               position: hasChildren() ? "absolute" : "relative",
               top: hasChildren() ? offsetY() - d / 2 : undefined,
-              right: hasChildren() ? -offsetX() - d / 2 : undefined,
+              ...(hasChildren()
+                ? isRtl()
+                  ? { left: -offsetX() - d / 2 }
+                  : { right: -offsetX() - d / 2 }
+                : undefined),
               zIndex: hasChildren() ? 1 : undefined,
               opacity: zoomOpacity,
               transform: [{ scale: zoomScale }],
@@ -384,7 +422,7 @@ function BadgeBase(props: BadgeProps): JSX.Element {
             sem().styles.indicator,
           )}
         >
-          <If when={props.status === "processing"}>
+          <If when={props.status === "processing" && token().motion !== false}>
             <View
               style={{
                 position: "absolute",
@@ -409,8 +447,9 @@ function BadgeBase(props: BadgeProps): JSX.Element {
 
     const h = badgeHeight();
     const slotH = hasChildren() ? h - 2 : h;
-    const text = displayCount();
+    const text = isHidden() ? lastVisibleText() : displayCount();
     const isSingle = text.length <= 1;
+    const approxBadgeW = isSingle ? h : Math.max(h, text.length * (isSmall() ? 6 : 7) + (isSmall() ? 8 : 12));
 
     return (
       <View
@@ -430,12 +469,16 @@ function BadgeBase(props: BadgeProps): JSX.Element {
             borderColor: token().colorBorderBg,
             position: hasChildren() ? "absolute" : "relative",
             top: hasChildren() ? offsetY() - h / 2 : undefined,
-            right: hasChildren() ? -offsetX() - (isSingle ? h / 2 : h * 0.65) : undefined,
+            ...(hasChildren()
+              ? isRtl()
+                ? { left: -offsetX() - Math.round(approxBadgeW / 2) }
+                : { right: -offsetX() - Math.round(approxBadgeW / 2) }
+              : undefined),
             zIndex: hasChildren() ? 1 : undefined,
             opacity: zoomOpacity,
             transform: [{ scale: zoomScale }],
             transitionProperty: "background-color",
-            transitionDuration: 200,
+            transitionDuration: token().motion === false ? 0 : 200,
           },
           sem().styles.indicator,
         )}
@@ -530,10 +573,11 @@ function buildCornerSvg(color: string, isStart: boolean): string {
 
 export function BadgeRibbon(props: BadgeRibbonProps): JSX.Element {
   const { token } = useToken();
+  const cfg = useConfig();
   const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
 
   const placement = (): RibbonPlacement => props.placement ?? "end";
-  const isStart = () => placement() === "start";
+  const isStart = () => (cfg.direction() === "rtl" ? placement() !== "start" : placement() === "start");
 
   const bgColor = computed(() => {
     const c = props.color;
@@ -548,7 +592,8 @@ export function BadgeRibbon(props: BadgeRibbonProps): JSX.Element {
 
   const cornerColor = computed(() => {
     const bg = bgColor();
-    return bg.startsWith("#") ? darkenHex(bg, 30) : "rgba(0,0,0,0.28)";
+    if (bg.startsWith("#")) return darkenHex(bg, 25);
+    return mixColors(bg, "#000000", 25);
   });
   const cornerSvgSrc = computed(() => buildCornerSvg(cornerColor(), isStart()));
 

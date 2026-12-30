@@ -11,10 +11,12 @@ import type { Locale } from "../../locale";
 import {
   SummaryContext,
   TableColumn,
+  TableColumnContext,
   TableColumnGroup,
   TableSummary,
   TableSummaryCell,
   TableSummaryRow,
+  type TableColumnCollector,
   type TableSummaryProps,
 } from "./summary";
 import { TableBody, type TableDisplayEntry } from "./TableBody";
@@ -159,8 +161,17 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
     measuredColWidths.clear();
   });
 
+  const childCols = signal<ColumnType<RecordType>[]>([]);
+  const colCollector: TableColumnCollector = {
+    register: (col) => {
+      childCols.update((prev) => [...prev, col as unknown as ColumnType<RecordType>]);
+      return () => {
+        childCols.update((prev) => prev.filter((item) => item !== (col as unknown as ColumnType<RecordType>)));
+      };
+    },
+  };
   const data = () => props.dataSource ?? [];
-  const rawCols = () => props.columns ?? [];
+  const rawCols = () => (props.columns !== undefined ? props.columns : childCols());
 
   // Selected row keys (declared before allFlattened so cache pruning tracks controlled & uncontrolled selection)
   const [selectedRowKeys, setSelectedRowKeys] = useMergedState<Key[]>([], {
@@ -174,6 +185,12 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
     const flat = flattenAllRecords(data(), childrenColName(), props.rowKey);
     if (!props.rowSelection?.preserveSelectedRowKeys) {
       recordCache.clear();
+      const validKeys = new Set<Key>();
+      for (const item of flat) validKeys.add(item.key);
+      const curSel = untracked(() => selectedRowKeys());
+      if (props.rowSelection && props.rowSelection.selectedRowKeys === undefined && curSel.some((k) => !validKeys.has(k))) {
+        queueMicrotask(() => setSelectedRowKeys(curSel.filter((k) => validKeys.has(k))));
+      }
     } else {
       // Prune stale cached records that are neither on screen nor currently selected
       const currentKeys = new Set<Key>();
@@ -563,13 +580,17 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
       props.rowSelection?.onSelect?.(toggledRecord, toggledSelected, selectedRows);
     }
     if (infoType === "all") {
-      const curPageKeys = selectableCurrentKeys();
-      const added = resolveRowsForKeys(curPageKeys.filter((k) => !prevSet.has(k)));
-      props.rowSelection?.onSelectAll?.(true, selectedRows, added);
+      const dedupSet = new Set(dedup);
+      const addedKeys = dedup.filter((k) => !prevSet.has(k));
+      const removedKeys = Array.from(prevSet).filter((k) => !dedupSet.has(k));
+      const isSelectAll = addedKeys.length > 0 || removedKeys.length === 0;
+      const changeRows = resolveRowsForKeys(isSelectAll ? addedKeys : removedKeys);
+      props.rowSelection?.onSelectAll?.(isSelectAll, selectedRows, changeRows);
     } else if (infoType === "none") {
-      const removed = resolveRowsForKeys(Array.from(prevSet));
+      const removedKeys = Array.from(prevSet).filter((k) => !dedup.includes(k));
+      const removed = resolveRowsForKeys(removedKeys);
       props.rowSelection?.onSelectAll?.(false, selectedRows, removed);
-      props.rowSelection?.onSelectNone?.();
+      if (dedup.length === 0) props.rowSelection?.onSelectNone?.();
     } else if (infoType === "invert") {
       props.rowSelection?.onSelectInvert?.(dedup);
     }
@@ -594,6 +615,7 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
   const toggleRowSelection = (record: RecordType, key: Key, isCurrentlySelected: boolean) => {
     if (isRowDisabled(record)) return;
     if ((props.rowSelection?.type ?? "checkbox") === "radio") {
+      if (isCurrentlySelected) return;
       updateSelection([key], "single", record, true);
       return;
     }
@@ -738,24 +760,32 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
 
   const leafFixedStyle = (leaf: InternalLeaf<RecordType>, bgColor: string, zIndex: number): ViewStyle => {
     const insideVerticalScroll = props.scroll?.y !== undefined;
+    const hasHorizScroll = Boolean(props.scroll?.x);
+    const shadowCol = token().isDark ? "rgba(0, 0, 0, 0.45)" : "rgba(5, 5, 5, 0.08)";
     if (leaf.fixed === "left") {
+      if (!hasHorizScroll && !insideVerticalScroll) {
+        return { position: "relative", zIndex, backgroundColor: bgColor };
+      }
       return insideVerticalScroll
         ? {
             position: "relative",
             zIndex,
             backgroundColor: bgColor,
             transform: [{ translateX: scrollX() }],
-            boxShadow: leaf.isLastFixedLeft && showShadowLeft() ? "6px 0 8px -4px rgba(5, 5, 5, 0.08)" : undefined,
+            boxShadow: leaf.isLastFixedLeft && showShadowLeft() ? `6px 0 8px -4px ${shadowCol}` : undefined,
           }
         : {
             position: "sticky",
             left: leaf.fixedLeftOffset ?? 0,
             zIndex,
             backgroundColor: bgColor,
-            boxShadow: leaf.isLastFixedLeft && showShadowLeft() ? "6px 0 8px -4px rgba(5, 5, 5, 0.08)" : undefined,
+            boxShadow: leaf.isLastFixedLeft && showShadowLeft() ? `6px 0 8px -4px ${shadowCol}` : undefined,
           };
     }
     if (leaf.fixed === "right") {
+      if (!hasHorizScroll && !insideVerticalScroll) {
+        return { position: "relative", zIndex, backgroundColor: bgColor };
+      }
       const rightDelta =
         hViewportW() > 0 && hContentW() > hViewportW()
           ? -Math.max(0, hContentW() - hViewportW() - scrollX())
@@ -766,36 +796,40 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
             zIndex,
             backgroundColor: bgColor,
             transform: [{ translateX: rightDelta }],
-            boxShadow: leaf.isFirstFixedRight && showShadowRight() ? "-6px 0 8px -4px rgba(5, 5, 5, 0.08)" : undefined,
+            boxShadow: leaf.isFirstFixedRight && showShadowRight() ? `-6px 0 8px -4px ${shadowCol}` : undefined,
           }
         : {
             position: "sticky",
             right: leaf.fixedRightOffset ?? 0,
             zIndex,
             backgroundColor: bgColor,
-            boxShadow: leaf.isFirstFixedRight && showShadowRight() ? "-6px 0 8px -4px rgba(5, 5, 5, 0.08)" : undefined,
+            boxShadow: leaf.isFirstFixedRight && showShadowRight() ? `-6px 0 8px -4px ${shadowCol}` : undefined,
           };
     }
     return {};
   };
 
   const headerFixedStyle = (hc: HeaderCell<RecordType>, bgColor: string): ViewStyle => {
+    const hasHorizScroll = Boolean(props.scroll?.x);
+    const shadowCol = token().isDark ? "rgba(0, 0, 0, 0.45)" : "rgba(5, 5, 5, 0.08)";
     if (hc.fixed === "left") {
+      if (!hasHorizScroll) return { position: "relative", zIndex: 5, backgroundColor: bgColor };
       return {
         position: "sticky",
         left: hc.fixedLeftOffset ?? 0,
         zIndex: 5,
         backgroundColor: bgColor,
-        boxShadow: hc.isLastFixedLeft && showShadowLeft() ? "6px 0 8px -4px rgba(5, 5, 5, 0.08)" : undefined,
+        boxShadow: hc.isLastFixedLeft && showShadowLeft() ? `6px 0 8px -4px ${shadowCol}` : undefined,
       };
     }
     if (hc.fixed === "right") {
+      if (!hasHorizScroll) return { position: "relative", zIndex: 5, backgroundColor: bgColor };
       return {
         position: "sticky",
         right: hc.fixedRightOffset ?? 0,
         zIndex: 5,
         backgroundColor: bgColor,
-        boxShadow: hc.isFirstFixedRight && showShadowRight() ? "-6px 0 8px -4px rgba(5, 5, 5, 0.08)" : undefined,
+        boxShadow: hc.isFirstFixedRight && showShadowRight() ? `-6px 0 8px -4px ${shadowCol}` : undefined,
       };
     }
     return {};
@@ -860,7 +894,7 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
 
   const renderSummaryBlock = (mode: "top" | "bottom" | "normal") => {
     if (!props.summary) return null;
-    const node = props.summary(processedData());
+    const node = props.summary(pagedRows());
     if (!node) return null;
     const tt = tableTokens();
     return (
@@ -875,6 +909,7 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
           fixed: () => (mode === "normal" ? undefined : mode),
           stickyShadowLeft: showShadowLeft,
           stickyShadowRight: showShadowRight,
+          hasHorizontalScroll: () => Boolean(props.scroll?.x),
           reportFixed: (f) => {
             if (summaryFixed() !== f) summaryFixed.set(f);
           },
@@ -891,8 +926,8 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
     const tt = tableTokens();
     const minTableW = () => {
       const sx = props.scroll?.x;
-      if (typeof sx === "number") return sx;
       if (sx === "max-content" || sx === true) return getEstimatedTotalWidth(layout().leaves, 120);
+      if (typeof sx === "number" || typeof sx === "string") return parseColWidth(sx);
       return undefined;
     };
 
@@ -1090,88 +1125,78 @@ function TableComponent<RecordType extends Record<string, unknown> = Record<stri
         props.style,
       )}
     >
-      <If when={Boolean(getPaginationPlacement("top"))}>
-        {() => renderPaginationBar(getPaginationPlacement("top"))}
+      <If when={props.columns === undefined && props.children !== undefined}>
+        <TableColumnContext.Provider value={colCollector}>
+          <View style={{ display: "none" }}>{props.children}</View>
+        </TableColumnContext.Provider>
       </If>
 
-      <If when={Boolean(props.title)}>
+      <Spin {...(spinProps() ?? {})} spinning={isLoading()}>
+        <If when={Boolean(getPaginationPlacement("top"))}>
+          {() => renderPaginationBar(getPaginationPlacement("top"))}
+        </If>
+
+        <If when={Boolean(props.title)}>
+          <View
+            class={semantic().classes.title}
+            style={mergeStyles(
+              {
+                paddingHorizontal: 16,
+                paddingVertical: 12,
+                borderTopWidth: bordered() ? 1 : 0,
+                borderLeftWidth: bordered() ? 1 : 0,
+                borderRightWidth: bordered() ? 1 : 0,
+                borderColor: tt().borderColor,
+                borderTopLeftRadius: tt().headerBorderRadius,
+                borderTopRightRadius: tt().headerBorderRadius,
+              },
+              semantic().styles.title,
+            )}
+          >
+            {renderNode(props.title!(pagedRows()), {
+              fontSize: cellFontSize(),
+              color: tt().headerColor,
+              fontWeight: "500",
+            })}
+          </View>
+        </If>
+
         <View
-          class={semantic().classes.title}
-          style={mergeStyles(
-            {
-              paddingHorizontal: 16,
-              paddingVertical: 12,
-              borderTopWidth: bordered() ? 1 : 0,
-              borderLeftWidth: bordered() ? 1 : 0,
-              borderRightWidth: bordered() ? 1 : 0,
-              borderColor: tt().borderColor,
-              borderTopLeftRadius: tt().headerBorderRadius,
-              borderTopRightRadius: tt().headerBorderRadius,
-            },
-            semantic().styles.title,
-          )}
+          class={cx(semantic().classes.section, semantic().classes.content)}
+          style={mergeStyles(semantic().styles.section, semantic().styles.content)}
         >
-          {renderNode(props.title!(processedData()), {
-            fontSize: cellFontSize(),
-            color: tt().headerColor,
-            fontWeight: "500",
-          })}
+          {renderTableGrid()}
         </View>
-      </If>
 
-      <View
-        class={cx(semantic().classes.section, semantic().classes.content)}
-        style={mergeStyles(semantic().styles.section, semantic().styles.content)}
-      >
-        {renderTableGrid()}
-      </View>
+        <If when={Boolean(props.footer)}>
+          <View
+            class={semantic().classes.footer}
+            style={mergeStyles(
+              {
+                paddingHorizontal: 16,
+                paddingVertical: 12,
+                backgroundColor: tt().footerBg,
+                borderBottomWidth: 1,
+                borderLeftWidth: bordered() ? 1 : 0,
+                borderRightWidth: bordered() ? 1 : 0,
+                borderColor: tt().borderColor,
+                borderBottomLeftRadius: tt().headerBorderRadius,
+                borderBottomRightRadius: tt().headerBorderRadius,
+              },
+              semantic().styles.footer,
+            )}
+          >
+            {renderNode(props.footer!(pagedRows()), {
+              fontSize: cellFontSize(),
+              color: tt().footerColor,
+            })}
+          </View>
+        </If>
 
-      <If when={Boolean(props.footer)}>
-        <View
-          class={semantic().classes.footer}
-          style={mergeStyles(
-            {
-              paddingHorizontal: 16,
-              paddingVertical: 12,
-              backgroundColor: tt().footerBg,
-              borderBottomWidth: 1,
-              borderLeftWidth: bordered() ? 1 : 0,
-              borderRightWidth: bordered() ? 1 : 0,
-              borderColor: tt().borderColor,
-              borderBottomLeftRadius: tt().headerBorderRadius,
-              borderBottomRightRadius: tt().headerBorderRadius,
-            },
-            semantic().styles.footer,
-          )}
-        >
-          {renderNode(props.footer!(processedData()), {
-            fontSize: cellFontSize(),
-            color: tt().footerColor,
-          })}
-        </View>
-      </If>
-
-      <If when={Boolean(getPaginationPlacement("bottom"))}>
-        {() => renderPaginationBar(getPaginationPlacement("bottom"))}
-      </If>
-
-      <If when={isLoading()}>
-        <View
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: token().isDark ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.65)",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 10,
-          }}
-        >
-          <Spin {...(spinProps() ?? {})} spinning={true} />
-        </View>
-      </If>
+        <If when={Boolean(getPaginationPlacement("bottom"))}>
+          {() => renderPaginationBar(getPaginationPlacement("bottom"))}
+        </If>
+      </Spin>
     </View>
   );
 }

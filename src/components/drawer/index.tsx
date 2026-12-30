@@ -1,8 +1,8 @@
 import { Animated, batch, cleanup, computed, context, createAnimatedValue, effect, Overlay, PanResponder, Scroll, signal, View, windowSize } from "nsh";
-import type { JSX, StyleProp, TextStyle, ViewStyle } from "nsh";
+import type { JSX, StyleProp, TextStyle, ViewRef, ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import { useThrottle } from "../_hooks";
-import { EASE_DRAWER_LEAVE, EASE_OUT_QUINT } from "../_constant/motion";
+import { EASE_DRAWER_LEAVE, EASE_IN_OUT, EASE_OUT_QUINT } from "../_constant/motion";
 import { isFunc, isNumber, isObject, isString } from "../_utils/is";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
@@ -23,23 +23,31 @@ const DrawerContext = context<DrawerContextValue | null>(null);
 
 function LoadingSkeleton(): JSX.Element {
   const { token } = useToken();
-  const pulse: Partial<ViewStyle> = {
+  const op = createAnimatedValue(1);
+  if (token().motion !== false) {
+    const anim = Animated.loop(
+      Animated.sequence([
+        Animated.timing(op, { toValue: 0.45, duration: 750, easing: EASE_IN_OUT }),
+        Animated.timing(op, { toValue: 1, duration: 750, easing: EASE_IN_OUT }),
+      ]),
+    );
+    anim.start();
+    cleanup(() => anim.stop());
+  }
+  const pulse = (): Partial<ViewStyle> => ({
     backgroundColor: token().colorFill,
     borderRadius: token().borderRadiusXS,
     height: 16,
-    animationName: "pulse",
-    animationDuration: 1500,
-    animationTimingFunction: "ease-in-out",
-    animationIterationCount: "infinite",
-  };
+    opacity: op,
+  });
   return (
     <View style={{ gap: token().marginMD }}>
-      <View style={{ ...pulse, width: "38%" }} />
-      <View style={{ ...pulse, width: "100%" }} />
-      <View style={{ ...pulse, width: "100%" }} />
-      <View style={{ ...pulse, width: "61%" }} />
-      <View style={{ ...pulse, width: "100%", marginTop: token().marginSM }} />
-      <View style={{ ...pulse, width: "80%" }} />
+      <View style={{ ...pulse(), width: "38%" }} />
+      <View style={{ ...pulse(), width: "100%" }} />
+      <View style={{ ...pulse(), width: "100%" }} />
+      <View style={{ ...pulse(), width: "61%" }} />
+      <View style={{ ...pulse(), width: "100%", marginTop: token().marginSM }} />
+      <View style={{ ...pulse(), width: "80%" }} />
     </View>
   );
 }
@@ -53,7 +61,7 @@ export function PurePanel(props: DrawerPurePanelProps): JSX.Element {
     props.closable !== undefined && props.closable !== null
       ? props.closable
       : (cfg.components().drawer as { closable?: typeof props.closable } | undefined)?.closable;
-  const isClosable = () => resolvedClosable() !== false && props.closeIcon !== false;
+  const isClosable = () => resolvedClosable() !== false && props.closeIcon !== false && props.closeIcon !== null;
   const closableCfg = () => {
     const c = resolvedClosable();
     return isObject(c) ? c : undefined;
@@ -68,9 +76,18 @@ export function PurePanel(props: DrawerPurePanelProps): JSX.Element {
     <Button
       disabled={closableCfg()?.disabled}
       accessibilityLabel={closableCfg()?.["aria-label"] ?? locale().global.close}
-      onPress={() => props.onClose?.()}
+      onPress={() => {
+        closableCfg()?.onClose?.();
+        props.onClose?.();
+      }}
       hitSlop={6}
       class={props.classes?.close}
+      focusVisibleStyle={{
+        outlineWidth: 2,
+        outlineOffset: 1,
+        outlineColor: token().colorPrimaryBorder,
+        outlineStyle: "solid",
+      }}
       hoverStyle={{ backgroundColor: token().colorBgTextHover }}
       style={mergeStyles(
         {
@@ -81,8 +98,8 @@ export function PurePanel(props: DrawerPurePanelProps): JSX.Element {
           justifyContent: "center",
           cursor: "pointer",
           flexShrink: 0,
-          transitionProperty: "all",
-          transitionDuration: 200,
+          transitionProperty: "background-color, color",
+          transitionDuration: token().motion === false ? 0 : 200,
         },
         props.styles?.close,
       )}
@@ -164,8 +181,8 @@ export function PurePanel(props: DrawerPurePanelProps): JSX.Element {
 
       <Scroll
         class={props.classes?.body}
-        style={mergeStyles({ flex: 1, minHeight: 0 }, props.bodyStyle, props.styles?.body)}
-        contentStyle={{ padding: token().paddingLG }}
+        style={{ flex: 1, minHeight: 0 }}
+        contentStyle={mergeStyles({ padding: token().paddingLG }, props.bodyStyle, props.styles?.body)}
       >
         <If when={props.loading} else={renderNode(props.children, { fontSize: token().fontSize, color: token().colorText })}>
           <LoadingSkeleton />
@@ -206,9 +223,12 @@ function DrawerComponent(props: DrawerProps): JSX.Element {
   const isHorizontal = () => placement() === "left" || placement() === "right";
 
   const mounted = signal(Boolean(props.open));
-  const pushed = signal(false);
+  const hasOpenedOnce = signal(Boolean(props.open));
+  let pushCount = 0;
+  let wrapperRef: ViewRef | null = null;
   const resizedSize = signal<number | undefined>(undefined);
   const isDragging = signal(false);
+  const keepAlive = () => props.destroyOnHidden !== true && props.destroyOnClose !== true;
 
   const maskOpacity = createAnimatedValue(props.open ? 1 : 0);
   const slideOffset = createAnimatedValue(props.open ? 0 : 1);
@@ -284,14 +304,16 @@ function DrawerComponent(props: DrawerProps): JSX.Element {
 
   const childCtx: DrawerContextValue = {
     push() {
-      pushed.set(true);
+      pushCount += 1;
+      parentDrawer?.push();
+      const target = pushDistance() * pushCount;
       activePushAnim?.stop();
       if (token().motion === false) {
-        pushShift.set(pushDistance());
+        pushShift.set(target);
         return;
       }
       const anim = Animated.timing(pushShift, {
-        toValue: pushDistance(),
+        toValue: target,
         duration: 280,
         easing: EASE_OUT_QUINT,
       });
@@ -299,14 +321,16 @@ function DrawerComponent(props: DrawerProps): JSX.Element {
       anim.start();
     },
     pull() {
-      pushed.set(false);
+      pushCount = Math.max(0, pushCount - 1);
+      parentDrawer?.pull();
+      const target = pushDistance() * pushCount;
       activePushAnim?.stop();
       if (token().motion === false) {
-        pushShift.set(0);
+        pushShift.set(target);
         return;
       }
       const anim = Animated.timing(pushShift, {
-        toValue: 0,
+        toValue: target,
         duration: 240,
         easing: EASE_OUT_QUINT,
       });
@@ -322,6 +346,8 @@ function DrawerComponent(props: DrawerProps): JSX.Element {
     const useMotion = token().motion !== false;
 
     if (isOpen) {
+      hasOpenedOnce.set(true);
+      queueMicrotask(() => wrapperRef?.focus?.());
       if (!useMotion) {
         batch(() => {
           maskOpacity.set(1);
@@ -413,7 +439,9 @@ function DrawerComponent(props: DrawerProps): JSX.Element {
   const applyDragDelta = (rawDelta: number) => {
     const p = placement();
     const delta = p === "left" || p === "top" ? rawDelta : -rawDelta;
-    const next = clamp(Math.round(dragStartSize + delta), 120, 1600);
+    const ws = windowSize();
+    const maxAxis = Math.max(120, isHorizontal() ? (ws.width || 1600) : (ws.height || 1200));
+    const next = clamp(Math.round(dragStartSize + delta), 120, maxAxis);
     resizedSize.set(next);
     resizableCfg()?.onResize?.(next);
   };
@@ -462,8 +490,8 @@ function DrawerComponent(props: DrawerProps): JSX.Element {
         },
         {
           translateX: pushShift.interpolate({
-            inputRange: [0, 1000],
-            outputRange: [0, pushDir * 1000],
+            inputRange: [0, 10000],
+            outputRange: [0, pushDir * 10000],
           }),
         },
       ];
@@ -477,8 +505,8 @@ function DrawerComponent(props: DrawerProps): JSX.Element {
       },
       {
         translateY: pushShift.interpolate({
-          inputRange: [0, 1000],
-          outputRange: [0, pushDir * 1000],
+          inputRange: [0, 10000],
+          outputRange: [0, pushDir * 10000],
         }),
       },
     ];
@@ -548,9 +576,10 @@ function DrawerComponent(props: DrawerProps): JSX.Element {
 
   return (
     <DrawerContext.Provider value={childCtx}>
-      <If when={mounted()}>
+      <If when={mounted() || (keepAlive() && hasOpenedOnce())}>
         <Overlay
           style={{
+            display: mounted() ? "flex" : "none",
             top: 0,
             left: 0,
             right: 0,
@@ -603,6 +632,11 @@ function DrawerComponent(props: DrawerProps): JSX.Element {
             </If>
 
             <View
+              ref={(el) => {
+                wrapperRef = el;
+                if (props.open) el?.focus?.();
+              }}
+              focusable
               role="dialog"
               class={sem().classes.wrapper}
               style={mergeStyles(

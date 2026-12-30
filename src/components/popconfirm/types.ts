@@ -51,6 +51,7 @@ export interface PopconfirmProps {
   defaultOpen?: boolean;
   arrow?: boolean | { pointAtCenter?: boolean };
   zIndex?: number;
+  destroyOnHidden?: boolean;
   mouseEnterDelay?: number;
   mouseLeaveDelay?: number;
   onOpenChange?: (open: boolean) => void;

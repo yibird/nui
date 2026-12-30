@@ -1,4 +1,4 @@
-import { computed, Scroll, signal, Text, View } from "nsh";
+import { computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
 import type { JSX, ViewRef } from "nsh";
 import { Input as BaseInput } from "nsh/base";
 import { PopupOverlay } from "../_internal";
@@ -96,11 +96,9 @@ export function TableFilterTrigger<T>(props: TableFilterTriggerProps<T>): JSX.El
       : [];
     draftKeys.set([...resetTarget]);
     const shouldConfirm = param?.confirm === true;
-    const shouldClose = param?.closeDropdown !== false;
+    const shouldClose = param?.closeDropdown === true;
     if (shouldConfirm) {
       props.onCommit(resetTarget.length > 0 ? resetTarget : null, shouldClose);
-    } else if (shouldClose) {
-      props.onCommit(resetTarget.length > 0 ? resetTarget : null, true);
     }
     if (shouldClose) {
       props.onOpenChange(false);
@@ -254,20 +252,48 @@ export function TableFilterTrigger<T>(props: TableFilterTriggerProps<T>): JSX.El
   const dropdownControlledOpen = () => props.col.filterDropdownProps?.open;
   const visible = () => (dropdownControlledOpen() !== undefined ? Boolean(dropdownControlledOpen()) : props.isOpen);
 
+  let prevVisible = visible();
+  effect(() => {
+    const v = visible();
+    if (v && !prevVisible) {
+      syncDraftFromActive();
+    }
+    prevVisible = v;
+  });
+
+  const reactiveKeys = new Proxy([] as Key[], {
+    get(_target, prop) {
+      const arr = draftKeys();
+      const val = Reflect.get(arr, prop, arr);
+      return typeof val === "function" ? val.bind(arr) : val;
+    },
+    has(_target, prop) {
+      return prop in draftKeys();
+    },
+    ownKeys() {
+      return Reflect.ownKeys(draftKeys());
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      return Reflect.getOwnPropertyDescriptor(draftKeys(), prop);
+    },
+  });
+
   const renderCustomDropdown = () => {
     const fd = props.col.filterDropdown;
     const ctx: FilterDropdownProps = {
       prefixCls: props.prefixCls,
-      selectedKeys: draftKeys(),
+      selectedKeys: reactiveKeys,
       setSelectedKeys: (ks: Key[]) => draftKeys.set([...ks]),
       confirm: handleConfirm,
       clearFilters: handleClear,
       close: () => closeDropdown(false),
       filters: props.col.filters,
-      visible: visible(),
+      get visible() {
+        return visible();
+      },
     };
     if (typeof fd === "function") {
-      return renderNode(fd(ctx));
+      return untracked(() => renderNode(fd(ctx)));
     }
     return renderNode(fd);
   };
@@ -306,6 +332,13 @@ export function TableFilterTrigger<T>(props: TableFilterTriggerProps<T>): JSX.El
       <View
         ref={(el) => anchorRef.set(el)}
         role="button"
+        focusable
+        focusVisibleStyle={{
+          outlineWidth: 2,
+          outlineOffset: 1,
+          outlineColor: token().colorPrimaryBorder,
+          outlineStyle: "solid",
+        }}
         accessibilityLabel={`${props.tableLocale.filterTitle} ${props.colKey}`}
         onPress={() => {
           if (visible()) {
@@ -482,9 +515,16 @@ export function TableFilterTrigger<T>(props: TableFilterTriggerProps<T>): JSX.El
                 >
                   <View
                     role="button"
+                    focusable={isResetEnabled()}
+                    focusVisibleStyle={
+                      isResetEnabled()
+                        ? { outlineWidth: 2, outlineOffset: 1, outlineColor: token().colorPrimaryBorder, outlineStyle: "solid" }
+                        : undefined
+                    }
+                    hoverStyle={isResetEnabled() ? { opacity: 0.85 } : undefined}
                     disabled={!isResetEnabled()}
                     onPress={isResetEnabled() ? () => handleClear({ confirm: true, closeDropdown: true }) : undefined}
-                    style={{ cursor: isResetEnabled() ? "pointer" : undefined, paddingHorizontal: 4 }}
+                    style={{ cursor: isResetEnabled() ? "pointer" : undefined, paddingHorizontal: 4, borderRadius: token().borderRadiusXS }}
                   >
                     <Text
                       style={{
@@ -497,6 +537,9 @@ export function TableFilterTrigger<T>(props: TableFilterTriggerProps<T>): JSX.El
                   </View>
                   <View
                     role="button"
+                    focusable
+                    focusVisibleStyle={{ outlineWidth: 2, outlineOffset: 1, outlineColor: token().colorPrimaryBorder, outlineStyle: "solid" }}
+                    hoverStyle={{ backgroundColor: token().colorPrimaryHover }}
                     onPress={() => handleConfirm({ closeDropdown: true })}
                     style={{
                       paddingHorizontal: 10,
@@ -506,7 +549,7 @@ export function TableFilterTrigger<T>(props: TableFilterTriggerProps<T>): JSX.El
                       cursor: "pointer",
                     }}
                   >
-                    <Text style={{ fontSize: token().fontSizeSM, color: "#ffffff" }}>
+                    <Text style={{ fontSize: token().fontSizeSM, color: token().colorTextLightSolid }}>
                       {props.tableLocale.filterConfirm}
                     </Text>
                   </View>

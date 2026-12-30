@@ -54,9 +54,16 @@ export interface ListyPaginationConfig {
   defaultCurrent?: number;
   pageSize?: number;
   defaultPageSize?: number;
+  pageSizeOptions?: (string | number)[];
   total?: number;
   align?: "start" | "center" | "end";
   size?: "small" | "default";
+  simple?: boolean | { readOnly?: boolean };
+  showSizeChanger?: boolean;
+  showQuickJumper?: boolean | { goButton?: JSX.Element };
+  showTotal?: (total: number, range: [number, number]) => JSX.Element;
+  hideOnSinglePage?: boolean;
+  disabled?: boolean;
   onChange?: (page: number, pageSize: number) => void;
 }
 

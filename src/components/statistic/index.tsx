@@ -1,9 +1,9 @@
-import { cleanup, computed, effect, signal, Text, View } from "nsh";
+import { Animated, cleanup, computed, createAnimatedValue, effect, signal, Text, View } from "nsh";
 import type { JSX, TextStyle } from "nsh";
-import { pad2 } from "../_utils/date";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
+import { renderTintedNode } from "../_icons";
 import { useToken } from "../../theme";
 import type { StatisticValueType, CountdownFormatConfig, StatisticProps, StatisticTimerProps } from "./types";
 
@@ -37,8 +37,8 @@ export function formatTimeStr(duration: number, format: string): string {
       left -= val * unit;
       return current.replace(re, (match) => {
         const len = match.length;
-        if (name === "S") return String(val).padStart(len, "0").slice(0, len);
-        return len >= 2 ? pad2(val) : String(val);
+        if (name === "S") return String(val).padStart(3, "0").slice(0, len);
+        return String(val).padStart(len, "0");
       });
     }
     return current;
@@ -91,6 +91,21 @@ function formatNumericParts(
     intPart: `${neg}${intStr}`,
     decPart: decStr ? `${decimalSeparator}${decStr}` : "",
   };
+}
+
+function extractStyleColor(style: unknown): string | undefined {
+  if (!style) return undefined;
+  if (Array.isArray(style)) {
+    for (let i = style.length - 1; i >= 0; i -= 1) {
+      const c = extractStyleColor(style[i]);
+      if (c) return c;
+    }
+    return undefined;
+  }
+  if (typeof style === "object" && "color" in style && typeof (style as { color?: unknown }).color === "string") {
+    return (style as { color: string }).color;
+  }
+  return undefined;
 }
 
 function StatisticComponent(props: StatisticProps): JSX.Element {
@@ -171,6 +186,26 @@ function StatisticComponent(props: StatisticProps): JSX.Element {
     );
   };
 
+  const skeletonOpacity = createAnimatedValue(1);
+  let skeletonPulse: ReturnType<typeof Animated.loop> | undefined;
+  effect(() => {
+    skeletonPulse?.stop();
+    skeletonPulse = undefined;
+    if (props.loading && token().motion !== false) {
+      skeletonOpacity.set(1);
+      skeletonPulse = Animated.loop(
+        Animated.sequence([
+          Animated.timing(skeletonOpacity, { toValue: 0.45, duration: 700, easing: "easeInOut" }),
+          Animated.timing(skeletonOpacity, { toValue: 1, duration: 700, easing: "easeInOut" }),
+        ]),
+      );
+      skeletonPulse.start();
+    } else {
+      skeletonOpacity.set(1);
+    }
+  });
+  cleanup(() => skeletonPulse?.stop());
+
   return (
     <View
       class={cx(props.rootClass, props.class, semantic().classes.root)}
@@ -198,6 +233,7 @@ function StatisticComponent(props: StatisticProps): JSX.Element {
               width: 100,
               borderRadius: token().borderRadiusSM,
               backgroundColor: token().colorFillTertiary,
+              opacity: skeletonOpacity,
               marginTop: 2,
             }}
           />
@@ -219,7 +255,11 @@ function StatisticComponent(props: StatisticProps): JSX.Element {
               class={semantic().classes.prefix}
               style={mergeStyles({ flexDirection: "row", alignItems: "center" }, semantic().styles.prefix)}
             >
-              {renderNode(props.prefix, mergeStyles(valueTextStyle(), props.valueStyle))}
+              {(() => {
+                const st = mergeStyles(valueTextStyle(), props.valueStyle);
+                const col = extractStyleColor(props.valueStyle) ?? token().colorTextHeading;
+                return renderTintedNode(props.prefix, () => col, st);
+              })()}
             </View>
           </If>
 
@@ -232,7 +272,11 @@ function StatisticComponent(props: StatisticProps): JSX.Element {
               class={semantic().classes.suffix}
               style={mergeStyles({ flexDirection: "row", alignItems: "center" }, semantic().styles.suffix)}
             >
-              {renderNode(props.suffix, mergeStyles(valueTextStyle(), { fontSize: token().fontSizeLG }, props.valueStyle))}
+              {(() => {
+                const st = mergeStyles(valueTextStyle(), props.valueStyle);
+                const col = extractStyleColor(props.valueStyle) ?? token().colorTextHeading;
+                return renderTintedNode(props.suffix, () => col, st);
+              })()}
             </View>
           </If>
         </View>
@@ -254,6 +298,17 @@ export function StatisticTimer(props: StatisticTimerProps): JSX.Element {
     const target = targetMs();
     const hasMs = fmtStr().includes("S");
     const intervalMs = hasMs ? 33 : 1000;
+
+    const cur0 = Date.now();
+    const diff0 = down ? Math.max(target - cur0, 0) : Math.max(cur0 - target, 0);
+    if (down && diff0 <= 0) {
+      nowTick.set(cur0);
+      if (finishedForTarget !== target) {
+        finishedForTarget = target;
+        props.onFinish?.();
+      }
+      return;
+    }
 
     const tick = () => {
       const cur = Date.now();
@@ -291,6 +346,8 @@ export function StatisticTimer(props: StatisticTimerProps): JSX.Element {
       style={props.style}
       classes={props.classes}
       styles={props.styles}
+      onMouseEnter={props.onMouseEnter}
+      onMouseLeave={props.onMouseLeave}
       value={displayText()}
       formatter={false}
     />

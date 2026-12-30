@@ -15,6 +15,7 @@ export interface CarouselRef {
 export interface CarouselProps {
   autoplay?: boolean | { dotDuration?: boolean };
   autoplaySpeed?: number;
+  pauseOnHover?: boolean;
   dotPlacement?: DotPlacement;
   /** @deprecated Please use `dotPlacement` instead */
   dotPosition?: DotPlacement | "left" | "right";
@@ -24,6 +25,7 @@ export interface CarouselProps {
   nextArrow?: JSX.Element;
   effect?: CarouselEffect;
   infinite?: boolean;
+  rtl?: boolean;
   initialSlide?: number;
   speed?: number;
   slickGoTo?: number;

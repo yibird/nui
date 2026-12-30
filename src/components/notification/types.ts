@@ -61,7 +61,7 @@ export interface ArgsProps {
   btn?: JSX.Element;
   key?: string | number;
   onClose?: () => void;
-  duration?: number | false;
+  duration?: number | null | false;
   showProgress?: boolean;
   pauseOnHover?: boolean;
   icon?: JSX.Element;
@@ -84,7 +84,7 @@ export interface NotificationConfig {
   placement?: NotificationPlacement;
   maxCount?: number;
   rtl?: boolean;
-  duration?: number | false;
+  duration?: number | null | false;
   showProgress?: boolean;
   pauseOnHover?: boolean;
   closeIcon?: JSX.Element;

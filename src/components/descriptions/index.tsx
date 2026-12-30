@@ -136,7 +136,8 @@ function DescriptionsBase(props: DescriptionsProps): JSX.Element {
   const rows = computed(() => packRows(activeItems(), maxCols(), screens()));
   const layout = () => props.layout ?? "horizontal";
   const isBordered = () => Boolean(props.bordered);
-  const showColon = () => props.colon !== false && !isBordered();
+  const showColon = () =>
+    props.colon !== undefined ? Boolean(props.colon) : !isBordered() && layout() !== "vertical";
 
   const pad = computed(() => {
     const t = token();
@@ -236,27 +237,26 @@ function DescriptionsBase(props: DescriptionsProps): JSX.Element {
         >
           <Each of={rows()}>
             {(row, rowIdx) => (
-              <View
-                style={{
-                  flexDirection: "row",
-                  width: "100%",
-                  borderTopWidth: isBordered() && rowIdx() > 0 ? 1 : 0,
-                  borderTopColor: token().colorBorderSecondary,
-                  paddingBottom: isBordered() ? 0 : rowIdx() < rows().length - 1 ? pad().v : 0,
-                }}
-              >
-                <Each of={row()}>
-                  {(cell, cellIdx) => {
-                    const flexGrow = () => cell().span;
-                    const isBorderedHorizontal = () => isBordered() && layout() === "horizontal";
-                    const isBorderedVertical = () => isBordered() && layout() === "vertical";
+              <If
+                when={isBordered() && layout() === "vertical"}
+                else={
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      width: "100%",
+                      borderTopWidth: isBordered() && rowIdx() > 0 ? 1 : 0,
+                      borderTopColor: token().colorSplit,
+                      paddingBottom: isBordered() ? 0 : rowIdx() < rows().length - 1 ? pad().v : 0,
+                    }}
+                  >
+                    <Each of={row()}>
+                      {(cell, cellIdx) => {
+                        const flexGrow = () => cell().span;
+                        const isBorderedHorizontal = () => isBordered() && layout() === "horizontal";
 
-                    return (
-                      <If
-                        when={isBorderedHorizontal()}
-                        else={
+                        return (
                           <If
-                            when={isBorderedVertical()}
+                            when={isBorderedHorizontal()}
                             else={
                               // Unbordered layout (horizontal or vertical)
                               <View
@@ -265,7 +265,7 @@ function DescriptionsBase(props: DescriptionsProps): JSX.Element {
                                   {
                                     flex: flexGrow(),
                                     flexDirection: layout() === "vertical" ? "column" : "row",
-                                    alignItems: layout() === "vertical" ? "flex-start" : "flex-start",
+                                    alignItems: "flex-start",
                                     paddingRight: cellIdx() < row().length - 1 ? 16 : 0,
                                     gap: layout() === "vertical" ? 4 : 0,
                                   },
@@ -340,39 +340,51 @@ function DescriptionsBase(props: DescriptionsProps): JSX.Element {
                               style={mergeStyles(
                                 {
                                   flex: flexGrow(),
-                                  flexDirection: "column",
+                                  flexDirection: "row",
                                   borderLeftWidth: cellIdx() > 0 ? 1 : 0,
-                                  borderLeftColor: token().colorBorderSecondary,
+                                  borderLeftColor: token().colorSplit,
                                 },
                                 cell().item.style,
                               )}
                             >
-                              <View
-                                class={cx(
-                                  sem().classes.label,
-                                  cell().item.classes?.label,
-                                )}
-                                style={mergeStyles(
-                                  {
-                                    paddingVertical: pad().v,
-                                    paddingHorizontal: pad().h,
-                                    backgroundColor: token().colorFillAlter,
-                                    borderBottomWidth: 1,
-                                    borderBottomColor: token().colorBorderSecondary,
-                                  },
-                                  props.labelStyle,
-                                  sem().styles.label,
-                                  cell().item.labelStyle,
-                                  cell().item.styles?.label,
-                                )}
-                              >
-                                {() =>
-                                  renderNode(renderLabel(cell()), {
-                                    fontSize: token().fontSize,
-                                    color: token().colorTextSecondary,
-                                  })
-                                }
-                              </View>
+                              <If when={cell().item.label !== undefined && cell().item.label !== null}>
+                                <View
+                                  class={cx(
+                                    sem().classes.label,
+                                    cell().item.classes?.label,
+                                  )}
+                                  style={mergeStyles(
+                                    {
+                                      minWidth: 120,
+                                      maxWidth: "40%",
+                                      flexShrink: 0,
+                                      flexDirection: "row",
+                                      alignItems: "center",
+                                      paddingVertical: pad().v,
+                                      paddingHorizontal: pad().h,
+                                      backgroundColor: token().colorFillAlter,
+                                      borderRightWidth: 1,
+                                      borderRightColor: token().colorSplit,
+                                    },
+                                    props.labelStyle,
+                                    sem().styles.label,
+                                    cell().item.labelStyle,
+                                    cell().item.styles?.label,
+                                  )}
+                                >
+                                  {() =>
+                                    renderNode(renderLabel(cell()), {
+                                      fontSize: token().fontSize,
+                                      color: token().colorTextSecondary,
+                                    })
+                                  }
+                                  <If when={props.colon === true}>
+                                    <View style={{ marginLeft: 2 }}>
+                                      {() => renderNode(":", { fontSize: token().fontSize, color: token().colorTextSecondary })}
+                                    </View>
+                                  </If>
+                                </View>
+                              </If>
                               <View
                                 class={cx(
                                   sem().classes.content,
@@ -384,6 +396,7 @@ function DescriptionsBase(props: DescriptionsProps): JSX.Element {
                                     paddingVertical: pad().v,
                                     paddingHorizontal: pad().h,
                                     backgroundColor: token().colorBgContainer,
+                                    justifyContent: "center",
                                   },
                                   props.contentStyle,
                                   sem().styles.content,
@@ -400,81 +413,111 @@ function DescriptionsBase(props: DescriptionsProps): JSX.Element {
                               </View>
                             </View>
                           </If>
-                        }
-                      >
+                        );
+                      }}
+                    </Each>
+                  </View>
+                }
+              >
+                {/* Bordered vertical layout: two sibling flex rows (labels row + contents row) */}
+                <View
+                  style={{
+                    width: "100%",
+                    borderTopWidth: rowIdx() > 0 ? 1 : 0,
+                    borderTopColor: token().colorSplit,
+                  }}
+                >
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      width: "100%",
+                      backgroundColor: token().colorFillAlter,
+                      borderBottomWidth: 1,
+                      borderBottomColor: token().colorSplit,
+                    }}
+                  >
+                    <Each of={row()}>
+                      {(cell, cellIdx) => (
                         <View
-                          class={cell().item.class}
+                          class={cx(
+                            cell().item.class,
+                            sem().classes.label,
+                            cell().item.classes?.label,
+                          )}
                           style={mergeStyles(
                             {
-                              flex: flexGrow(),
+                              flex: cell().span,
                               flexDirection: "row",
+                              alignItems: "center",
+                              paddingVertical: pad().v,
+                              paddingHorizontal: pad().h,
                               borderLeftWidth: cellIdx() > 0 ? 1 : 0,
-                              borderLeftColor: token().colorBorderSecondary,
+                              borderLeftColor: token().colorSplit,
                             },
-                            cell().item.style,
+                            props.labelStyle,
+                            sem().styles.label,
+                            cell().item.labelStyle,
+                            cell().item.styles?.label,
                           )}
                         >
-                          <View
-                            class={cx(
-                              sem().classes.label,
-                              cell().item.classes?.label,
-                            )}
-                            style={mergeStyles(
-                              {
-                                width: 120,
-                                flexShrink: 0,
-                                paddingVertical: pad().v,
-                                paddingHorizontal: pad().h,
-                                backgroundColor: token().colorFillAlter,
-                                borderRightWidth: 1,
-                                borderRightColor: token().colorBorderSecondary,
-                                justifyContent: "center",
-                              },
-                              props.labelStyle,
-                              sem().styles.label,
-                              cell().item.labelStyle,
-                              cell().item.styles?.label,
-                            )}
-                          >
-                            {() =>
-                              renderNode(renderLabel(cell()), {
-                                fontSize: token().fontSize,
-                                color: token().colorTextSecondary,
-                              })
-                            }
-                          </View>
-                          <View
-                            class={cx(
-                              sem().classes.content,
-                              cell().item.classes?.content,
-                            )}
-                            style={mergeStyles(
-                              {
-                                flex: 1,
-                                paddingVertical: pad().v,
-                                paddingHorizontal: pad().h,
-                                backgroundColor: token().colorBgContainer,
-                                justifyContent: "center",
-                              },
-                              props.contentStyle,
-                              sem().styles.content,
-                              cell().item.contentStyle,
-                              cell().item.styles?.content,
-                            )}
-                          >
-                            {() =>
-                              renderNode(renderContent(cell()), {
-                                fontSize: token().fontSize,
-                                color: token().colorText,
-                              })
-                            }
-                          </View>
+                          {() =>
+                            renderNode(renderLabel(cell()), {
+                              fontSize: token().fontSize,
+                              color: token().colorTextSecondary,
+                            })
+                          }
+                          <If when={props.colon === true}>
+                            <View style={{ marginLeft: 2 }}>
+                              {() => renderNode(":", { fontSize: token().fontSize, color: token().colorTextSecondary })}
+                            </View>
+                          </If>
                         </View>
-                      </If>
-                    );
-                  }}
-                </Each>
-              </View>
+                      )}
+                    </Each>
+                  </View>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      width: "100%",
+                      backgroundColor: token().colorBgContainer,
+                    }}
+                  >
+                    <Each of={row()}>
+                      {(cell, cellIdx) => (
+                        <View
+                          class={cx(
+                            cell().item.class,
+                            sem().classes.content,
+                            cell().item.classes?.content,
+                          )}
+                          style={mergeStyles(
+                            {
+                              flex: cell().span,
+                              paddingVertical: pad().v,
+                              paddingHorizontal: pad().h,
+                              borderLeftWidth: cellIdx() > 0 ? 1 : 0,
+                              borderLeftColor: token().colorSplit,
+                              justifyContent: "center",
+                            },
+                            cell().item.style,
+                            props.contentStyle,
+                            sem().styles.content,
+                            cell().item.contentStyle,
+                            cell().item.styles?.content,
+                          )}
+                        >
+                          {() =>
+                            renderNode(renderContent(cell()), {
+                              fontSize: token().fontSize,
+                              color: token().colorText,
+                            })
+                          }
+                        </View>
+                      )}
+                    </Each>
+                  </View>
+                </View>
+              </If>
             )}
           </Each>
         </View>

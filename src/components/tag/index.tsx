@@ -6,7 +6,7 @@ import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useConfig } from "../config-provider";
-import { Close, IconColorContext } from "../_icons";
+import { Close, renderTintedNode } from "../_icons";
 import { getAlphaColor, parseColorToRgb, useToken } from "../../theme";
 import type { TagVariant, TagCloseEvent, TagClosableConfig, TagProps, CheckableTagProps, CheckableTagValue, CheckableTagOption, CheckableTagGroupProps } from "./types";
 
@@ -42,7 +42,7 @@ function resolveTagColors(
       };
     }
     return {
-      bg: variant === "filled" ? (isDark ? "#272727" : "#f5f5f5") : String(token.colorFillQuaternary ?? "rgba(0,0,0,0.02)"),
+      bg: variant === "filled" ? colorFillTertiary : String(token.colorFillQuaternary ?? "rgba(0,0,0,0.02)"),
       fg: colorText,
       borderColor: bordered && variant === "outlined" ? colorBorder : "transparent",
       borderWidth: bordered && variant === "outlined" ? 1 : 0,
@@ -123,7 +123,7 @@ function resolveTagColors(
       };
     }
     const bg = String(token[`${color}1`] ?? getAlphaColor(baseHex, isDark ? 0.18 : 0.1));
-    const fg = String(token[`${color}${isDark ? 6 : 7}`] ?? baseHex);
+    const fg = String(token[`${color}7`] ?? baseHex);
     const border = String(token[`${color}3`] ?? getAlphaColor(baseHex, 0.35));
     return {
       bg,
@@ -182,6 +182,7 @@ function TagComponent(props: TagProps): JSX.Element {
   const resolvedVariant = (): TagVariant => {
     if (props.variant) return props.variant;
     if (props.bordered === false) return "filled";
+    if (props.bordered === true) return "outlined";
     const c = props.color;
     if (c && (c.endsWith("-inverse") || (!PRESET_SET.has(c) && !STATUS_SET.has(c)))) {
       return "solid";
@@ -251,6 +252,18 @@ function TagComponent(props: TagProps): JSX.Element {
         testID={props.testID}
         class={cx(props.rootClass, props.class, semantic().classes.root)}
         disabled={isDisabled()}
+        role={interactive() ? (props.href ? "link" : "button") : undefined}
+        focusable={interactive() ? true : undefined}
+        focusVisibleStyle={
+          interactive()
+            ? {
+                outlineWidth: 2,
+                outlineOffset: 1,
+                outlineColor: token().colorPrimaryBorder,
+                outlineStyle: "solid",
+              }
+            : undefined
+        }
         onPress={interactive() ? handlePress : undefined}
         style={mergeStyles(
           {
@@ -266,46 +279,54 @@ function TagComponent(props: TagProps): JSX.Element {
             borderColor: isDisabled() ? token().colorBorderDisabled : palette().borderColor,
             borderWidth: palette().borderWidth,
             cursor: interactive() ? "pointer" : isDisabled() ? "not-allowed" : undefined,
-            transitionProperty: "all",
-            transitionDuration: 200,
+            transitionProperty: "background-color, border-color, color",
+            transitionDuration: token().motion === false ? 0 : 200,
           },
           semantic().styles.root,
           props.style,
         )}
       >
-        <IconColorContext.Provider value={() => (isDisabled() ? token().colorTextDisabled : palette().fg)}>
-          <If when={props.icon !== undefined && props.icon !== null && props.icon !== false}>
-            <View
-              class={semantic().classes.icon}
-              style={mergeStyles(
-                { flexDirection: "row", alignItems: "center", justifyContent: "center" },
-                semantic().styles.icon,
-              )}
-            >
-              {renderNode(props.icon, textStyle())}
-            </View>
-          </If>
-
+        <If when={props.icon !== undefined && props.icon !== null && props.icon !== false}>
           <View
-            class={semantic().classes.content}
-            style={mergeStyles({ flexDirection: "row", alignItems: "center" }, semantic().styles.content)}
+            class={semantic().classes.icon}
+            style={mergeStyles(
+              { flexDirection: "row", alignItems: "center", justifyContent: "center" },
+              semantic().styles.icon,
+            )}
           >
-            {renderNode(props.children, textStyle())}
+            {renderTintedNode(props.icon, () => (isDisabled() ? token().colorTextDisabled : palette().fg), textStyle())}
           </View>
-        </IconColorContext.Provider>
+        </If>
+
+        <View
+          class={semantic().classes.content}
+          style={mergeStyles({ flexDirection: "row", alignItems: "center" }, semantic().styles.content)}
+        >
+          {renderTintedNode(props.children, () => (isDisabled() ? token().colorTextDisabled : palette().fg), textStyle())}
+        </View>
 
         <If when={Boolean(closableCfg())}>
           <View
+            role="button"
+            focusable={!isCloseDisabled()}
+            focusVisibleStyle={{
+              outlineWidth: 2,
+              outlineOffset: 1,
+              outlineColor: token().colorPrimaryBorder,
+              outlineStyle: "solid",
+            }}
             class={semantic().classes.close}
             accessibilityLabel={closableCfg()?.accessibilityLabel ?? cfg.locale().global.close}
+            hoverStyle={isCloseDisabled() ? undefined : { opacity: 1 }}
             onPress={isCloseDisabled() ? undefined : handleClose}
             style={mergeStyles(
               {
                 alignItems: "center",
                 justifyContent: "center",
+                opacity: isCloseDisabled() ? 1 : 0.65,
                 cursor: isCloseDisabled() ? "not-allowed" : "pointer",
-                transitionProperty: "color",
-                transitionDuration: 200,
+                transitionProperty: "opacity, color",
+                transitionDuration: token().motion === false ? 0 : 200,
               },
               semantic().styles.close,
             )}
@@ -314,7 +335,11 @@ function TagComponent(props: TagProps): JSX.Element {
               when={resolvedCloseIcon() !== undefined}
               else={<Close size={10} color={isDisabled() || isCloseDisabled() ? token().colorTextDisabled : palette().fg} />}
             >
-              {renderNode(resolvedCloseIcon(), textStyle())}
+              {renderTintedNode(
+                resolvedCloseIcon(),
+                () => (isDisabled() || isCloseDisabled() ? token().colorTextDisabled : palette().fg),
+                textStyle(),
+              )}
             </If>
           </View>
         </If>
@@ -353,6 +378,17 @@ export function CheckableTag(props: CheckableTagProps): JSX.Element {
       testID={props.testID}
       role="checkbox"
       disabled={isDisabled()}
+      focusable={!isDisabled()}
+      focusVisibleStyle={
+        !isDisabled()
+          ? {
+              outlineWidth: 2,
+              outlineOffset: 1,
+              outlineColor: token().colorPrimaryBorder,
+              outlineStyle: "solid",
+            }
+          : undefined
+      }
       accessibilityState={{ checked: isChecked(), disabled: isDisabled() }}
       class={cx(props.rootClass, props.class)}
       onPress={isDisabled() ? undefined : handlePress}
@@ -386,13 +422,13 @@ export function CheckableTag(props: CheckableTagProps): JSX.Element {
               : "transparent",
           cursor: isDisabled() ? "not-allowed" : "pointer",
           transitionProperty: "background-color, color",
-          transitionDuration: 200,
+          transitionDuration: token().motion === false ? 0 : 200,
         },
         props.style,
       )}
     >
       <If when={props.icon !== undefined && props.icon !== null && props.icon !== false}>
-        <View style={{ flexDirection: "row", alignItems: "center" }}>{renderNode(props.icon, textStyle())}</View>
+        <View style={{ flexDirection: "row", alignItems: "center" }}>{renderTintedNode(props.icon, fg, textStyle())}</View>
       </If>
       {renderNode(props.children, textStyle())}
     </View>
@@ -415,7 +451,7 @@ export function CheckableTagGroup<V extends CheckableTagValue = CheckableTagValu
     (props.options ?? []).map((opt) =>
       typeof opt === "object" && opt !== null && "value" in opt
         ? (opt as CheckableTagOption<V>)
-        : { value: opt as V, label: <Text>{String(opt)}</Text> },
+        : { value: opt as V, label: String(opt) },
     );
 
   const isSelected = (val: V): boolean => {

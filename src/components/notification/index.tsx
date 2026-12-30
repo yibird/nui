@@ -7,9 +7,9 @@ import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
-import { appOverlayHooks } from "../app";
-import { useLocale } from "../config-provider";
-import { CheckCircleFilled, CloseCircleFilled, Close, ExclamationCircleFilled, InfoCircleFilled } from "../_icons";
+import { appOverlayHooks } from "../app/overlayHooks";
+import { useConfig, useLocale } from "../config-provider";
+import { CheckCircleFilled, CloseCircleFilled, Close, ExclamationCircleFilled, InfoCircleFilled, renderTintedNode } from "../_icons";
 import type { ArgsProps, NotificationConfig, NotificationInstance, NotificationPlacement, NotificationSemanticClassNames, NotificationSemanticStyles } from "./types";
 
 export type { NotificationPlacement, NotificationIconType, NotificationSemanticClassNames, NotificationSemanticStyles, NotificationClassNamesType, NotificationStylesType, NotificationClosableType, ArgsProps, NotificationConfig, NotificationInstance } from "./types";
@@ -34,6 +34,7 @@ interface NotificationStore {
   items: Signal<InternalNotificationItem[]>;
   config: Signal<NotificationConfig>;
   seed: number;
+  getMotion?: () => boolean;
 }
 
 function createNotificationStore(initialConfig: NotificationConfig = {}): NotificationStore {
@@ -67,6 +68,10 @@ function createNotificationController(store: NotificationStore): NotificationIns
     const list = store.items();
     const target = list.find((it) => it._key === key);
     if (!target || target._closing) return;
+    if (store.getMotion && !store.getMotion()) {
+      removeImmediate(key);
+      return;
+    }
     const version = target._version;
     store.items.set(list.map((it) => (it._key === key ? { ...it, _closing: true } : it)));
     setTimeout(() => removeImmediate(key, version), 200);
@@ -75,7 +80,8 @@ function createNotificationController(store: NotificationStore): NotificationIns
   const open = (args: ArgsProps) => {
     const cfg = store.config();
     const key = args.key !== undefined ? String(args.key) : `nui-notif-${++store.seed}`;
-    const placement: NotificationPlacement = args.placement ?? cfg.placement ?? "topRight";
+    const isRtl = Boolean(cfg.rtl);
+    const placement: NotificationPlacement = args.placement ?? cfg.placement ?? (isRtl ? "topLeft" : "topRight");
     const list = store.items();
     const existingIdx = list.findIndex((it) => it._key === key);
 
@@ -85,7 +91,7 @@ function createNotificationController(store: NotificationStore): NotificationIns
       _placement: placement,
       _closing: false,
       _version: existingIdx >= 0 ? list[existingIdx]!._version + 1 : 1,
-      duration: args.duration !== undefined ? args.duration : (cfg.duration ?? 4.5),
+      duration: args.duration !== undefined ? args.duration : (cfg.duration !== undefined ? cfg.duration : 4.5),
       showProgress: args.showProgress !== undefined ? args.showProgress : cfg.showProgress,
       pauseOnHover: args.pauseOnHover !== undefined ? args.pauseOnHover : (cfg.pauseOnHover ?? true),
       closeIcon: args.closeIcon !== undefined ? args.closeIcon : cfg.closeIcon,
@@ -98,10 +104,15 @@ function createNotificationController(store: NotificationStore): NotificationIns
       store.items.set(next);
     } else {
       let next = [...list, item];
-      if (cfg.maxCount && cfg.maxCount > 0 && next.length > cfg.maxCount) {
-        const overflow = next.slice(0, next.length - cfg.maxCount);
-        for (const old of overflow) old.onClose?.();
-        next = next.slice(next.length - cfg.maxCount);
+      if (cfg.maxCount && cfg.maxCount > 0) {
+        const activeItems = next.filter((it) => !it._closing);
+        const excess = activeItems.length - cfg.maxCount;
+        if (excess > 0) {
+          const evicted = activeItems.slice(0, excess);
+          const evictedKeys = new Set(evicted.map((it) => it._key));
+          for (const old of evicted) old.onClose?.();
+          next = next.filter((it) => !evictedKeys.has(it._key));
+        }
       }
       store.items.set(next);
     }
@@ -133,7 +144,10 @@ function NotificationCard(props: {
   onClose: (key: string) => void;
 }): JSX.Element {
   const { token } = useToken();
+  const cfg = useConfig();
   const locale = useLocale();
+  const isRtl = () => Boolean(props.storeConfig().rtl ?? (cfg.direction() === "rtl"));
+  let closePressHandled = false;
 
   const initOffsetX = () => {
     const p = props.item()._placement;
@@ -249,8 +263,27 @@ function NotificationCard(props: {
       return;
     }
     if (it._version !== trackedVersion) {
+      const wasClosing = exitAnim !== null;
       trackedVersion = it._version;
-      const dur = it.duration === false || it.duration === 0 ? 0 : (it.duration ?? 4.5);
+      if (wasClosing) {
+        exitAnim?.stop();
+        exitAnim = null;
+        if (token().motion === false) {
+          batch(() => {
+            opacity.set(1);
+            tx.set(0);
+            ty.set(0);
+          });
+        } else {
+          const anim = Animated.parallel([
+            Animated.timing(opacity, { toValue: 1, duration: 200, easing: EASE_IN_OUT }),
+            Animated.timing(tx, { toValue: 0, duration: 200, easing: EASE_IN_OUT }),
+            Animated.timing(ty, { toValue: 0, duration: 200, easing: EASE_IN_OUT }),
+          ]);
+          anim.start();
+        }
+      }
+      const dur = it.duration === null || it.duration === false || it.duration === 0 ? 0 : (it.duration ?? 4.5);
       remainingMs = dur > 0 ? dur * 1000 : 0;
       hasDuration.set(remainingMs > 0);
       progressAnim.set(1);
@@ -278,7 +311,7 @@ function NotificationCard(props: {
   const titleNode = () => (props.item().title !== undefined ? props.item().title : props.item().message);
   const actionsNode = () => (props.item().actions !== undefined ? props.item().actions : props.item().btn);
   const hasIcon = () => (props.item().icon !== undefined ? props.item().icon !== null : props.item().type !== undefined);
-  const isClosable = () => props.item().closable !== false && props.item().closeIcon !== false;
+  const isClosable = () => props.item().closable !== false && props.item().closeIcon !== false && props.item().closeIcon !== null;
   const closableCfg = () => {
     const c = props.item().closable;
     return isObject(c) ? c : undefined;
@@ -288,7 +321,13 @@ function NotificationCard(props: {
     <View
       role={props.item().role === "status" ? undefined : "alert"}
       class={cx(props.item().class, sem().classes.root, sem().classes.wrapper)}
-      onPress={() => props.item().onClick?.()}
+      onPress={() => {
+        if (closePressHandled) {
+          closePressHandled = false;
+          return;
+        }
+        props.item().onClick?.();
+      }}
       onMouseEnter={() => {
         const it = props.item();
         if (it.pauseOnHover !== false && remainingMs > 0 && timer !== undefined) {
@@ -333,7 +372,7 @@ function NotificationCard(props: {
             style={mergeStyles({ flexShrink: 0, marginTop: 1 }, sem().styles.icon)}
           >
             {props.item().icon !== undefined ? (
-              renderNode(props.item().icon, { fontSize: 24, color: iconMeta().color })
+              renderTintedNode(props.item().icon, () => iconMeta().color, { fontSize: 24, color: iconMeta().color })
             ) : (
               (() => {
                 const m = iconMeta();
@@ -353,7 +392,7 @@ function NotificationCard(props: {
           style={mergeStyles({ flex: 1, minWidth: 0, gap: token().marginXS }, sem().styles.section)}
         >
           <If when={titleNode() !== undefined && titleNode() !== null && titleNode() !== false}>
-            <View style={{ paddingRight: isClosable() ? 24 : 0 }}>
+            <View style={isRtl() ? { paddingLeft: isClosable() ? 24 : 0 } : { paddingRight: isClosable() ? 24 : 0 }}>
               {renderNode(
                 titleNode(),
                 mergeStyles(
@@ -371,18 +410,26 @@ function NotificationCard(props: {
           </If>
 
           <If when={props.item().description !== undefined && props.item().description !== null && props.item().description !== false}>
-            {renderNode(
-              props.item().description,
-              mergeStyles(
-                {
-                  color: token().colorText,
-                  fontSize: token().fontSize,
-                  lineHeight: Math.round(token().fontSize * token().lineHeight),
-                },
-                sem().styles.description as StyleProp<TextStyle>,
-              ),
-              sem().classes.description,
-            )}
+            <View
+              style={
+                !(titleNode() !== undefined && titleNode() !== null && titleNode() !== false) && isClosable()
+                  ? (isRtl() ? { paddingLeft: 24 } : { paddingRight: 24 })
+                  : undefined
+              }
+            >
+              {renderNode(
+                props.item().description,
+                mergeStyles(
+                  {
+                    color: token().colorText,
+                    fontSize: token().fontSize,
+                    lineHeight: Math.round(token().fontSize * token().lineHeight),
+                  },
+                  sem().styles.description as StyleProp<TextStyle>,
+                ),
+                sem().classes.description,
+              )}
+            </View>
           </If>
 
           <If when={actionsNode() !== undefined && actionsNode() !== null && actionsNode() !== false}>
@@ -410,17 +457,27 @@ function NotificationCard(props: {
           disabled={closableCfg()?.disabled}
           accessibilityLabel={closableCfg()?.["aria-label"] ?? locale().global.close}
           onPress={() => {
+            closePressHandled = true;
+            queueMicrotask(() => {
+              closePressHandled = false;
+            });
             closableCfg()?.onClose?.();
             props.onClose(props.item()._key);
           }}
           hitSlop={6}
           class={sem().classes.close}
+          focusVisibleStyle={{
+            outlineWidth: 2,
+            outlineOffset: 1,
+            outlineColor: token().colorPrimaryBorder,
+            outlineStyle: "solid",
+          }}
           hoverStyle={{ backgroundColor: token().colorBgTextHover }}
           style={mergeStyles(
             {
               position: "absolute",
               top: 20,
-              right: 24,
+              ...(isRtl() ? { left: 24 } : { right: 24 }),
               width: 22,
               height: 22,
               borderRadius: token().borderRadiusSM,
@@ -428,15 +485,15 @@ function NotificationCard(props: {
               justifyContent: "center",
               cursor: "pointer",
               transitionProperty: "background-color",
-              transitionDuration: 200,
+              transitionDuration: token().motion === false ? 0 : 200,
             },
             sem().styles.close,
           )}
         >
           {props.item().closeIcon !== undefined ? (
-            renderNode(props.item().closeIcon, { color: token().colorIcon, fontSize: token().fontSize })
+            renderTintedNode(props.item().closeIcon, () => token().colorIcon, { color: token().colorIcon, fontSize: token().fontSize })
           ) : closableCfg()?.closeIcon !== undefined ? (
-            renderNode(closableCfg()?.closeIcon, { color: token().colorIcon, fontSize: token().fontSize })
+            renderTintedNode(closableCfg()?.closeIcon, () => token().colorIcon, { color: token().colorIcon, fontSize: token().fontSize })
           ) : (
             <Close size={token().fontSizeIcon} color={token().colorIcon} />
           )}
@@ -483,6 +540,7 @@ function NotificationCard(props: {
 
 function ScopedNotificationContainer(props: { store: NotificationStore }): JSX.Element {
   const { token } = useToken();
+  props.store.getMotion = () => token().motion !== false;
   const closeByKey = (key: string) => {
     const list = props.store.items();
     const target = list.find((it) => it._key === key);
@@ -613,5 +671,6 @@ export const notification: NotificationInstance & {
 // Register global renderer/API on App overlay hooks so `<App>` mounts inside current theme.
 appOverlayHooks.notificationRenderer.set(() => <NotificationContainer />);
 appOverlayHooks.notificationApi = notification;
+appOverlayHooks.createScopedNotification = (config) => useNotification(config as NotificationConfig);
 
 export default notification;

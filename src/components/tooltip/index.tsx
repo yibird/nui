@@ -2,7 +2,7 @@ import { cleanup, computed, context, View } from "nsh";
 import type { JSX, TextStyle } from "nsh";
 import { useFloating } from "../_hooks";
 import { PopupOverlay, resolveFloatingSurfaceColors, TriggerActionContext } from "../_internal";
-import { renderNode } from "../_utils/render";
+import { renderTintedNode } from "../_icons";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
@@ -61,7 +61,6 @@ function TooltipComponent(props: TooltipProps): JSX.Element {
     mouseEnterDelay: () => props.mouseEnterDelay,
     mouseLeaveDelay: () => props.mouseLeaveDelay,
     onOpenChange: (next) => props.onOpenChange?.(next),
-    afterOpenChange: (next) => props.afterOpenChange?.(next),
     onBeforeOpen: () => {
       if (props.unique !== false && uniqueCtx) {
         uniqueCtx.registerActive(instanceId, () => floating.setOpen(false, "api"));
@@ -112,8 +111,14 @@ function TooltipComponent(props: TooltipProps): JSX.Element {
         easing="outCirc"
         arrow={showArrow()}
         arrowColor={surface().bg}
+        arrowPointAtCenter={typeof props.arrow === "object" && Boolean(props.arrow.pointAtCenter)}
+        arrowClass={semantic().classes.arrow}
+        arrowStyle={semantic().styles.arrow}
         offset={showArrow() ? 9 : 5}
         zIndex={props.zIndex ?? token().zIndexPopupBase + 70}
+        destroyOnHidden={props.destroyOnHidden}
+        onEntered={() => props.afterOpenChange?.(true)}
+        onExited={() => props.afterOpenChange?.(false)}
         {...floating.floatingHandlers}
       >
         <View
@@ -134,7 +139,7 @@ function TooltipComponent(props: TooltipProps): JSX.Element {
             semantic().styles.container,
           )}
         >
-          {renderNode(contentNode(), textStyle())}
+          {renderTintedNode(contentNode(), () => surface().fg, textStyle())}
         </View>
       </PopupOverlay>
     </View>

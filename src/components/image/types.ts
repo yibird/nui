@@ -1,5 +1,5 @@
 import type { ImageAsset, JSX, StyleProp, ViewStyle } from "nsh";
-import type { SemanticClassNamesType, SemanticStylesType } from "../_utils/semantic";
+import type { SemanticClassNames, SemanticClassNamesType, SemanticStyles, SemanticStylesType } from "../_utils/semantic";
 
 export type ImageSemanticName = "root" | "image" | "cover";
 
@@ -41,6 +41,8 @@ export interface PreviewConfig {
   toolbarRender?: (originalNode: JSX.Element, info: PreviewToolbarInfo) => JSX.Element;
   countRender?: (current: number, total: number) => JSX.Element;
   imageRender?: (originalNode: JSX.Element, info: { transform: PreviewToolbarInfo["transform"]; current?: number }) => JSX.Element;
+  classes?: Partial<SemanticClassNames<ImagePopupSemanticName>>;
+  styles?: Partial<SemanticStyles<ImagePopupSemanticName>>;
 }
 
 export interface GroupPreviewConfig extends Omit<PreviewConfig, "onOpenChange" | "onVisibleChange"> {

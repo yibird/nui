@@ -1,17 +1,114 @@
-import { batch, cleanup, computed, Scroll, signal, View } from "nsh";
+import { Animated, batch, cleanup, computed, createAnimatedValue, effect, Scroll, signal, View } from "nsh";
 import type { JSX, TextStyle } from "nsh";
+import { EASE_IN_OUT } from "../_constant/motion";
 import { buildTreeMap, collectAllTreeKeys, computeCascadeCheck, flattenVisibleTree, getTreeNodeKey, type FlattenedTreeNode, type TreeFieldNames, type TreeKey, type TreeNodeBase } from "../_utils/tree";
 import { useMergedState } from "../_hooks";
+import { useWave } from "../_internal";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
-import { CaretDown, Check, File, Folder, FolderOpen, Loading, MinusSquare, PlusSquare } from "../_icons";
+import { CaretDown, Check, File, Folder, FolderOpen, Loading, MinusSquare, PlusSquare, renderTintedNode } from "../_icons";
 import { useToken } from "../../theme";
 import type { DataNode, TreeNodeState, TreeProps, UseTreeConfig, UseTreeReturn, DirectoryTreeProps } from "./types";
 
 export type { BasicDataNode, DataNode, TreeDataNode, TreeNodeState, TreeSemanticName, CheckedKeysValue, TreeProps, UseTreeConfig, UseTreeReturn, ExpandAction, DirectoryTreeProps } from "./types";
 
 export type { TreeKey, TreeFieldNames };
+
+function TreeCaret(props: { expanded: () => boolean; color: () => string; motion: () => boolean }): JSX.Element {
+  const rot = createAnimatedValue(props.expanded() ? 0 : -90);
+  let anim: { start: () => void; stop: () => void } | null = null;
+  effect(() => {
+    const target = props.expanded() ? 0 : -90;
+    anim?.stop();
+    if (!props.motion()) {
+      rot.set(target);
+      return;
+    }
+    anim = Animated.timing(rot, { toValue: target, duration: 300, easing: EASE_IN_OUT });
+    anim.start();
+  });
+  cleanup(() => anim?.stop());
+  return (
+    <View
+      style={{
+        transform: [{ rotate: rot.interpolate({ inputRange: [-90, 0], outputRange: ["-90deg", "0deg"] }) }],
+      }}
+    >
+      <CaretDown size={10} color={props.color()} />
+    </View>
+  );
+}
+
+function TreeCheckbox(props: {
+  checked: () => boolean;
+  half: () => boolean;
+  disabled: () => boolean;
+  cbDisabled: () => boolean;
+  onPress: () => void;
+}): JSX.Element {
+  const { token } = useToken();
+  const wave = useWave();
+  return (
+    <View
+      role="checkbox"
+      focusable={!props.cbDisabled()}
+      focusVisibleStyle={{
+        outlineWidth: 2,
+        outlineOffset: 1,
+        outlineColor: token().colorPrimaryBorder,
+        outlineStyle: "solid",
+      }}
+      accessibilityState={{ checked: props.half() ? "mixed" : props.checked(), disabled: props.disabled() }}
+      hoverStyle={props.cbDisabled() ? undefined : { borderColor: token().colorPrimary }}
+      onKeyDown={props.cbDisabled() ? undefined : (e) => { if (e.key === " " || e.key === "Enter") props.onPress(); }}
+      onPress={() => {
+        if (props.cbDisabled()) return;
+        wave.trigger(token().colorPrimary);
+        props.onPress();
+      }}
+      style={{
+        position: "relative",
+        width: 16,
+        height: 16,
+        marginRight: 4,
+        borderRadius: token().borderRadiusSM,
+        borderWidth: 1,
+        borderColor: props.cbDisabled()
+          ? token().colorBorderDisabled
+          : props.checked()
+            ? token().colorPrimary
+            : token().colorBorder,
+        backgroundColor: props.cbDisabled()
+          ? token().colorBgContainerDisabled
+          : props.checked()
+            ? token().colorPrimary
+            : token().colorBgContainer,
+        alignItems: "center",
+        justifyContent: "center",
+        flexShrink: 0,
+        cursor: props.cbDisabled() ? "not-allowed" : "pointer",
+        transitionProperty: "background-color, border-color",
+        transitionDuration: token().motion === false ? 0 : 200,
+      }}
+    >
+      <If when={props.checked()}>
+        <Check size={11} color={props.cbDisabled() ? token().colorTextDisabled : "#ffffff"} strokeWidth={2.5} />
+      </If>
+      <If when={props.half()}>
+        <View
+          style={{
+            width: 8,
+            height: 8,
+            borderRadius: 1,
+            backgroundColor: props.disabled() ? token().colorTextDisabled : token().colorPrimary,
+          }}
+        />
+      </If>
+      {wave.view({ borderRadius: token().borderRadiusSM, borderWidth: 1 })}
+    </View>
+  );
+}
 
 export function useTree<T extends TreeNodeBase = DataNode>(config: UseTreeConfig<T> = {}): UseTreeReturn<T> {
   const data = () => config.treeData ?? [];
@@ -113,11 +210,25 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
     defaultValue: () => props.defaultSelectedKeys,
   });
 
-  const computeHalfChecked = (
+  const conductCheckedKeys = (
     map: Map<TreeKey, FlattenedTreeNode<T>>,
-    checked: TreeKey[],
-  ): TreeKey[] => {
-    const set = new Set(checked);
+    seed: TreeKey[],
+  ): { checked: TreeKey[]; halfChecked: TreeKey[] } => {
+    if (seed.length === 0) return { checked: [], halfChecked: [] };
+    const set = new Set<TreeKey>(seed);
+    const addDesc = (k: TreeKey) => {
+      const n = map.get(k);
+      if (!n) return;
+      for (const ck of n.childrenKeys) {
+        const c = map.get(ck);
+        if (c && !c.data.disabled && !c.data.disableCheckbox) {
+          set.add(ck);
+        }
+        addDesc(ck);
+      }
+    };
+    for (const k of seed) addDesc(k);
+
     const half = new Set<TreeKey>();
     const entries = Array.from(map.entries()).reverse();
     for (const [k, node] of entries) {
@@ -128,20 +239,29 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
       });
       const all = enabledKids.length > 0 && enabledKids.every((ck) => set.has(ck));
       const any = node.childrenKeys.some((ck) => set.has(ck) || half.has(ck));
-      if (!all && any && !set.has(k)) {
+      if (all) {
+        if (!node.data.disabled && !node.data.disableCheckbox) {
+          set.add(k);
+          half.delete(k);
+        }
+      } else if (any && !set.has(k)) {
         half.add(k);
       }
     }
-    return Array.from(half);
+    return { checked: Array.from(set), halfChecked: Array.from(half) };
   };
 
-  const innerChecked = signal<TreeKey[]>(props.defaultCheckedKeys ?? []);
-  const initialHalfChecked = (): TreeKey[] => {
+  const initialConducted = () => {
     const seed = props.defaultCheckedKeys ?? [];
-    if (props.checkStrictly || seed.length === 0) return [];
-    return computeHalfChecked(treeMap(), seed);
+    if (props.checkStrictly || seed.length === 0) {
+      return { checked: seed, halfChecked: [] as TreeKey[] };
+    }
+    return conductCheckedKeys(treeMap(), seed);
   };
-  const innerHalfChecked = signal<TreeKey[]>(initialHalfChecked());
+
+  const initRes = initialConducted();
+  const innerChecked = signal<TreeKey[]>(initRes.checked);
+  const innerHalfChecked = signal<TreeKey[]>(initRes.halfChecked);
   const loadingKeys = signal<TreeKey[]>([]);
   const innerLoadedKeys = signal<TreeKey[]>([]);
   let lastClickKey: TreeKey | null = null;
@@ -151,22 +271,26 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
     disposed = true;
   });
 
-  const checkedList = computed<TreeKey[]>(() => {
+  const controlledConducted = computed(() => {
     const ck = props.checkedKeys;
-    if (ck !== undefined) {
-      return Array.isArray(ck) ? ck : ck.checked;
+    if (ck === undefined) return null;
+    if (!Array.isArray(ck)) {
+      return { checked: ck.checked, halfChecked: ck.halfChecked };
     }
-    return innerChecked();
+    if (props.checkStrictly) {
+      return { checked: ck, halfChecked: [] as TreeKey[] };
+    }
+    return conductCheckedKeys(treeMap(), ck);
+  });
+
+  const checkedList = computed<TreeKey[]>(() => {
+    const ctrl = controlledConducted();
+    return ctrl ? ctrl.checked : innerChecked();
   });
 
   const halfCheckedList = computed<TreeKey[]>(() => {
-    const ck = props.checkedKeys;
-    if (ck !== undefined) {
-      if (!Array.isArray(ck)) return ck.halfChecked;
-      if (props.checkStrictly) return [];
-      return computeHalfChecked(treeMap(), ck);
-    }
-    return innerHalfChecked();
+    const ctrl = controlledConducted();
+    return ctrl ? ctrl.halfChecked : innerHalfChecked();
   });
 
   const loadedList = computed(() => props.loadedKeys ?? innerLoadedKeys());
@@ -223,16 +347,17 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
           ? checkedList()
           : [...checkedList(), node.key]
         : checkedList().filter((k) => k !== node.key);
+      const nextHalf = halfCheckedList().filter((k) => k !== node.key);
       if (props.checkedKeys === undefined) {
         batch(() => {
           innerChecked.set(nextKeys);
-          innerHalfChecked.set([]);
+          innerHalfChecked.set(nextHalf);
         });
       }
       const checkedNodes = nextKeys.map((k) => map.get(k)?.data).filter(Boolean) as T[];
       props.onCheck?.(
-        { checked: nextKeys, halfChecked: [] },
-        { checked: nextVal, node: node.data, checkedNodes, halfCheckedKeys: [] },
+        { checked: nextKeys, halfChecked: nextHalf },
+        { checked: nextVal, node: node.data, checkedNodes, halfCheckedKeys: nextHalf },
       );
     } else {
       const res = computeCascadeCheck(data(), checkedList(), node.key, nextVal, props.fieldNames, map);
@@ -256,6 +381,7 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
     if (props.disabled || node.disabled) return;
 
     // DirectoryTree expandAction handling
+    let isDirDoubleClick = false;
     if (props._isDirectory && !node.isLeaf) {
       const action = props._expandAction ?? "click";
       const now = Date.now();
@@ -263,6 +389,7 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
         handleToggleExpand(node);
       } else if (action === "doubleClick") {
         if (lastClickKey === node.key && now - lastClickTime < 350) {
+          isDirDoubleClick = true;
           handleToggleExpand(node);
           lastClickKey = null;
         } else {
@@ -277,15 +404,17 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
     const isSel = selectedKeySet().has(node.key);
     const next = props.multiple
       ? isSel
-        ? prev.filter((k) => k !== node.key)
+        ? isDirDoubleClick
+          ? prev
+          : prev.filter((k) => k !== node.key)
         : [...prev, node.key]
-      : isSel
+      : isSel && !isDirDoubleClick
         ? []
         : [node.key];
     setSelectedKeys(next);
     const map = treeMap();
     const selectedNodes = next.map((k) => map.get(k)?.data).filter(Boolean) as T[];
-    props.onSelect?.(next, { selected: !isSel, node: node.data, selectedNodes });
+    props.onSelect?.(next, { selected: isDirDoubleClick ? true : !isSel, node: node.data, selectedNodes });
   };
 
   const indentLevels = (level: number) => {
@@ -340,11 +469,50 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
           return (
             <View
               role="treeitem"
+              focusable={!isDis()}
+              focusVisibleStyle={{
+                outlineWidth: 2,
+                outlineOffset: 1,
+                outlineColor: token().colorPrimaryBorder,
+                outlineStyle: "solid",
+              }}
+              onKeyDown={
+                isDis()
+                  ? undefined
+                  : (e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        handleNodePress(node());
+                      } else if (e.key === "ArrowRight" && !node().isLeaf && !isExp()) {
+                        handleToggleExpand(node());
+                      } else if (e.key === "ArrowLeft" && !node().isLeaf && isExp()) {
+                        handleToggleExpand(node());
+                      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                        const list = visibleNodes();
+                        const idx = list.findIndex((n) => n.key === node().key);
+                        const step = e.key === "ArrowDown" ? 1 : -1;
+                        let nextIdx = idx + step;
+                        while (nextIdx >= 0 && nextIdx < list.length && list[nextIdx]!.disabled) {
+                          nextIdx += step;
+                        }
+                        if (nextIdx >= 0 && nextIdx < list.length) {
+                          const target = list[nextIdx]!;
+                          if (selectable() && target.data.selectable !== false && !target.disabled) {
+                            setSelectedKeys([target.key]);
+                            props.onSelect?.([target.key], {
+                              selected: true,
+                              node: target.data,
+                              selectedNodes: [target.data],
+                            });
+                          }
+                        }
+                      }
+                    }
+              }
               class={semantic().classes.item}
               accessibilityState={{ expanded: node().isLeaf ? undefined : isExp(), selected: isSel(), disabled: isDis() }}
               onContextMenu={() => props.onRightClick?.({ node: node().data })}
               hoverStyle={
-                isDis() || showDirActive()
+                isDis() || showDirActive() || (!props.blockNode && !props._isDirectory)
                   ? undefined
                   : { backgroundColor: token().controlItemBgHover }
               }
@@ -352,8 +520,8 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
                 {
                   flexDirection: "row",
                   alignItems: "center",
-                  minHeight: 24,
-                  marginBottom: 4,
+                  minHeight: 28,
+                  paddingBottom: 4,
                   paddingRight: 8,
                   borderRadius: token().borderRadius,
                   backgroundColor: showDirActive()
@@ -367,27 +535,59 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
                       : "transparent",
                   width: props.blockNode || props._isDirectory ? "100%" : undefined,
                   transitionProperty: "background-color",
-                  transitionDuration: 200,
+                  transitionDuration: token().motion === false ? 0 : 200,
                 },
                 semantic().styles.item,
               )}
             >
               {/* Indentation + optional showLine guide bars */}
               <Each of={indentLevels(node().level)} key={(i) => i}>
-                {() => (
-                  <View
-                    style={{
-                      width: 24,
-                      alignSelf: "stretch",
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <If when={Boolean(props.showLine)}>
-                      <View style={{ width: 1, flex: 1, backgroundColor: token().colorBorder }} />
-                    </If>
-                  </View>
-                )}
+                {(i) => {
+                  const isOwnBranch = () => i() === node().level - 1;
+                  const showAncestorLine = () => !node().ancestorIsLast?.[i() + 1];
+                  return (
+                    <View
+                      style={{
+                        position: "relative",
+                        width: 24,
+                        alignSelf: "stretch",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <If when={Boolean(props.showLine)}>
+                        {() =>
+                          isOwnBranch() ? (
+                            <>
+                              <View
+                                style={{
+                                  position: "absolute",
+                                  top: 0,
+                                  bottom: node().isLastSibling ? "50%" : 0,
+                                  left: "50%",
+                                  width: 1,
+                                  backgroundColor: token().colorBorder,
+                                }}
+                              />
+                              <View
+                                style={{
+                                  position: "absolute",
+                                  top: "50%",
+                                  left: "50%",
+                                  right: 0,
+                                  height: 1,
+                                  backgroundColor: token().colorBorder,
+                                }}
+                              />
+                            </>
+                          ) : showAncestorLine() ? (
+                            <View style={{ width: 1, flex: 1, backgroundColor: token().colorBorder }} />
+                          ) : null
+                        }
+                      </If>
+                    </View>
+                  );
+                }}
               </Each>
 
               {/* Switcher */}
@@ -404,8 +604,8 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
                     justifyContent: "center",
                     flexShrink: 0,
                     cursor: node().isLeaf ? undefined : "pointer",
-                    transitionProperty: "all",
-                    transitionDuration: 300,
+                    transitionProperty: "background-color, color",
+                    transitionDuration: token().motion === false ? 0 : 300,
                   },
                   semantic().styles.itemSwitcher,
                 )}
@@ -414,7 +614,7 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
                   when={!isLoad()}
                   else={
                     props.switcherLoadingIcon ? (
-                      renderNode(props.switcherLoadingIcon)
+                      renderTintedNode(props.switcherLoadingIcon, () => (showDirActive() ? token().colorTextLightSolid : token().colorPrimary))
                     ) : (
                       <Loading size={12} color={showDirActive() ? token().colorTextLightSolid : token().colorPrimary} spin />
                     )
@@ -423,8 +623,10 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
                   <If
                     when={!node().isLeaf}
                     else={
-                      <If when={Boolean(props.showLine)}>
-                        <File size={12} color={token().colorTextTertiary} />
+                      <If when={Boolean(props.showLine) && !(typeof props.showLine === "object" && props.showLine.showLeafIcon === false)}>
+                        {typeof props.showLine === "object" && props.showLine.showLeafIcon !== undefined && props.showLine.showLeafIcon !== true
+                          ? renderTintedNode(props.showLine.showLeafIcon, () => (showDirActive() ? token().colorTextLightSolid : token().colorTextTertiary))
+                          : <File size={12} color={showDirActive() ? token().colorTextLightSolid : token().colorTextTertiary} />}
                       </If>
                     }
                   >
@@ -435,12 +637,12 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
                           ? isExp()
                             ? <MinusSquare size={13} color={switcherColor()} />
                             : <PlusSquare size={13} color={switcherColor()} />
-                          : <CaretDown size={10} color={switcherColor()} rotate={!isExp() ? -90 : 0} />
+                          : <TreeCaret expanded={isExp} color={switcherColor} motion={() => token().motion !== false} />
                       }
                     >
                       {typeof props.switcherIcon === "function"
-                        ? renderNode(props.switcherIcon(nodeState()))
-                        : renderNode(props.switcherIcon)}
+                        ? renderTintedNode(props.switcherIcon(nodeState()), switcherColor)
+                        : renderTintedNode(props.switcherIcon, switcherColor)}
                     </If>
                   </If>
                 </If>
@@ -448,46 +650,13 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
 
               {/* Checkbox */}
               <If when={Boolean(props.checkable) && node().data.checkable !== false}>
-                <View
-                  role="checkbox"
-                  accessibilityState={{ checked: isHalf() ? "mixed" : isChk(), disabled: isDis() }}
+                <TreeCheckbox
+                  checked={isChk}
+                  half={isHalf}
+                  disabled={isDis}
+                  cbDisabled={isCbDis}
                   onPress={() => handleToggleCheck(node())}
-                  style={{
-                    width: 16,
-                    height: 16,
-                    marginRight: 4,
-                    borderRadius: token().borderRadiusSM,
-                    borderWidth: 1,
-                    borderColor: isCbDis()
-                      ? token().colorBorderDisabled
-                      : isChk()
-                        ? token().colorPrimary
-                        : token().colorBorder,
-                    backgroundColor: isCbDis()
-                      ? token().colorBgContainerDisabled
-                      : isChk()
-                        ? token().colorPrimary
-                        : token().colorBgContainer,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    flexShrink: 0,
-                    cursor: isCbDis() ? "not-allowed" : "pointer",
-                  }}
-                >
-                  <If when={isChk()}>
-                    <Check size={11} color={isCbDis() ? token().colorTextDisabled : "#ffffff"} strokeWidth={2.5} />
-                  </If>
-                  <If when={isHalf()}>
-                    <View
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: 1,
-                        backgroundColor: isDis() ? token().colorTextDisabled : token().colorPrimary,
-                      }}
-                    />
-                  </If>
-                </View>
+                />
               </If>
 
               {/* Main pressable area: icon + title */}
@@ -503,7 +672,7 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
                 }}
               >
                 {/* Node icon */}
-                <If when={Boolean(props.showIcon) || Boolean(node().data.icon)}>
+                <If when={Boolean(props.showIcon)}>
                   <View
                     class={semantic().classes.itemIcon}
                     style={mergeStyles(
@@ -513,12 +682,12 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
                   >
                     {node().data.icon
                       ? typeof node().data.icon === "function"
-                        ? renderNode((node().data.icon as (s: TreeNodeState) => JSX.Element)(nodeState()))
-                        : renderNode(node().data.icon as JSX.Element)
+                        ? renderTintedNode((node().data.icon as (s: TreeNodeState) => JSX.Element)(nodeState()), switcherColor)
+                        : renderTintedNode(node().data.icon as JSX.Element, switcherColor)
                       : props.icon
                         ? typeof props.icon === "function"
-                          ? renderNode(props.icon(nodeState()))
-                          : renderNode(props.icon)
+                          ? renderTintedNode(props.icon(nodeState()), switcherColor)
+                          : renderTintedNode(props.icon, switcherColor)
                         : props._isDirectory ? (
                             node().isLeaf
                               ? <File size={15} color={showDirActive() ? token().colorTextLightSolid : token().colorTextSecondary} />
@@ -532,6 +701,11 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
                 {/* Title */}
                 <View
                   class={semantic().classes.itemTitle}
+                  hoverStyle={
+                    isDis() || isSel() || props.blockNode || props._isDirectory
+                      ? undefined
+                      : { backgroundColor: token().controlItemBgHover }
+                  }
                   style={mergeStyles(
                     {
                       paddingHorizontal: 8,
@@ -542,8 +716,8 @@ function TreeComponent<T extends TreeNodeBase = DataNode>(
                       backgroundColor:
                         isSel() && !props.blockNode && !props._isDirectory ? token().controlItemBgActive : "transparent",
                       flexShrink: 1,
-                      transitionProperty: "all",
-                      transitionDuration: 200,
+                      transitionProperty: "background-color, color",
+                      transitionDuration: token().motion === false ? 0 : 200,
                     },
                     semantic().styles.itemTitle,
                   )}

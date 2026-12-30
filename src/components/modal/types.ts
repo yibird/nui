@@ -4,6 +4,11 @@ import type { SemanticClassNamesType } from "../_utils/semantic";
 export type ModalButtonType = "primary" | "default" | "dashed" | "link" | "text" | "danger";
 
 export interface ModalActionButtonProps {
+  type?: ModalButtonType;
+  size?: "small" | "middle" | "large";
+  ghost?: boolean;
+  shape?: "default" | "circle" | "round";
+  icon?: JSX.Element;
   disabled?: boolean;
   danger?: boolean;
   loading?: boolean;
@@ -141,7 +146,7 @@ export interface ModalFuncProps {
   styles?: ModalStylesType;
 }
 
-export interface ModalFuncHandle {
+export interface ModalFuncHandle extends PromiseLike<boolean> {
   destroy: () => void;
   update: (next: ModalFuncProps | ((prev: ModalFuncProps) => ModalFuncProps)) => void;
 }

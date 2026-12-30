@@ -1,5 +1,6 @@
-import { computed, View } from "nsh";
+import { Animated, cleanup, computed, createAnimatedValue, effect, View } from "nsh";
 import type { JSX, ViewStyle } from "nsh";
+import { EASE_IN_OUT } from "../_constant/motion";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles, parseSize } from "../_utils/style";
@@ -10,14 +11,31 @@ import type { SkeletonSemanticClassNames, SkeletonSemanticStyles, SkeletonAvatar
 
 export type { SkeletonSemanticClassNames, SkeletonSemanticStyles, SkeletonClassNamesType, SkeletonStylesType, SkeletonElementSemanticClassNames, SkeletonElementSemanticStyles, SkeletonElementProps, SkeletonAvatarProps, SkeletonButtonProps, SkeletonInputProps, SkeletonNodeProps, SkeletonImageProps, SkeletonTitleProps, SkeletonParagraphProps, SkeletonProps } from "./types";
 
-function pulseStyle(active: boolean | undefined): Partial<ViewStyle> {
-  if (!active) return {};
-  return {
-    animationName: "pulse",
-    animationDuration: 1400,
-    animationTimingFunction: "ease-in-out",
-    animationIterationCount: "infinite",
-  };
+function usePulseOpacity(active: () => boolean | undefined, motionEnabled: () => boolean): Partial<ViewStyle> {
+  const op = createAnimatedValue(1);
+  let anim: { start: () => void; stop: () => void } | null = null;
+  effect(() => {
+    const run = Boolean(active()) && motionEnabled();
+    anim?.stop();
+    anim = null;
+    if (!run) {
+      op.set(1);
+      return;
+    }
+    op.set(1);
+    anim = Animated.loop(
+      Animated.sequence([
+        Animated.timing(op, { toValue: 0.45, duration: 700, easing: EASE_IN_OUT }),
+        Animated.timing(op, { toValue: 1, duration: 700, easing: EASE_IN_OUT }),
+      ]),
+    );
+    anim.start();
+  });
+  cleanup(() => {
+    anim?.stop();
+    anim = null;
+  });
+  return { opacity: op };
 }
 
 function resolveControlHeight(size: SizeType | "default" | undefined, token: ReturnType<ReturnType<typeof useToken>["token"]>): number {
@@ -35,8 +53,9 @@ export function SkeletonAvatar(props: SkeletonAvatarProps): JSX.Element {
     return resolveControlHeight(props.size, token());
   };
 
+  const pulse = usePulseOpacity(() => props.active, () => token().motion !== false);
   const shape = () => props.shape ?? "circle";
-  const radius = () => (shape() === "circle" ? sizePx() / 2 : 0);
+  const radius = () => (shape() === "circle" ? sizePx() / 2 : token().borderRadiusSM);
 
   return (
     <View
@@ -55,7 +74,7 @@ export function SkeletonAvatar(props: SkeletonAvatarProps): JSX.Element {
             height: sizePx(),
             borderRadius: radius(),
             backgroundColor: token().colorFillSecondary,
-            ...pulseStyle(props.active),
+            ...pulse,
           },
           props.styles?.content,
         )}
@@ -69,6 +88,7 @@ export function SkeletonButton(props: SkeletonButtonProps): JSX.Element {
 
   const h = () => resolveControlHeight(props.size, token());
   const w = () => (props.block ? "100%" : props.shape === "circle" ? h() : h() * 2);
+  const pulse = usePulseOpacity(() => props.active, () => token().motion !== false);
   const radius = () => {
     if (props.shape === "circle" || props.shape === "round") return h() / 2;
     return token().borderRadiusSM;
@@ -92,7 +112,7 @@ export function SkeletonButton(props: SkeletonButtonProps): JSX.Element {
             minWidth: props.block ? undefined : h() * (props.shape === "circle" ? 1 : 2),
             borderRadius: radius(),
             backgroundColor: token().colorFillSecondary,
-            ...pulseStyle(props.active),
+            ...pulse,
           },
           props.styles?.content,
         )}
@@ -106,6 +126,7 @@ export function SkeletonInput(props: SkeletonInputProps): JSX.Element {
 
   const h = () => resolveControlHeight(props.size, token());
   const w = () => (props.block ? "100%" : h() * 5);
+  const pulse = usePulseOpacity(() => props.active, () => token().motion !== false);
 
   return (
     <View
@@ -124,7 +145,7 @@ export function SkeletonInput(props: SkeletonInputProps): JSX.Element {
             height: h(),
             borderRadius: token().borderRadiusSM,
             backgroundColor: token().colorFillSecondary,
-            ...pulseStyle(props.active),
+            ...pulse,
           },
           props.styles?.content,
         )}
@@ -135,6 +156,7 @@ export function SkeletonInput(props: SkeletonInputProps): JSX.Element {
 
 export function SkeletonNode(props: SkeletonNodeProps): JSX.Element {
   const { token } = useToken();
+  const pulse = usePulseOpacity(() => props.active, () => token().motion !== false);
 
   return (
     <View
@@ -159,7 +181,7 @@ export function SkeletonNode(props: SkeletonNodeProps): JSX.Element {
             backgroundColor: token().colorFillSecondary,
             alignItems: "center",
             justifyContent: "center",
-            ...pulseStyle(props.active),
+            ...pulse,
           },
           props.styles?.content,
         )}
@@ -223,11 +245,14 @@ function SkeletonComponent(props: SkeletonProps): JSX.Element {
   const rowWidth = (index: number, total: number): number | `${number}%` => {
     const w = paragraphCfg().width;
     if (Array.isArray(w)) return parseSize(w[index], "100%") ?? "100%";
-    if (index === total - 1) return parseSize(w, "61%") ?? "61%";
+    if (index === total - 1 && (w !== undefined || total >= 3)) {
+      return parseSize(w, "61%") ?? "61%";
+    }
     return "100%";
   };
 
   const rowIndices = computed(() => Array.from({ length: paragraphRows() }, (_, i) => i));
+  const pulse = usePulseOpacity(() => props.active, () => token().motion !== false);
 
   return (
     <If when={isLoading()} else={props.children}>
@@ -277,7 +302,7 @@ function SkeletonComponent(props: SkeletonProps): JSX.Element {
                     borderRadius: barRadius(),
                     backgroundColor: token().colorFillSecondary,
                     marginTop: hasAvatar() ? 12 : 0,
-                    ...pulseStyle(props.active),
+                    ...pulse,
                   },
                   sem().styles.title,
                   titleCfg().style,
@@ -305,7 +330,7 @@ function SkeletonComponent(props: SkeletonProps): JSX.Element {
                         width: rowWidth(idx(), paragraphRows()),
                         borderRadius: barRadius(),
                         backgroundColor: token().colorFillSecondary,
-                        ...pulseStyle(props.active),
+                        ...pulse,
                       }}
                     />
                   )}

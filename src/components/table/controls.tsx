@@ -1,5 +1,6 @@
 import { View } from "nsh";
 import type { ViewStyle } from "nsh";
+import { useWave } from "../_internal";
 import { Check } from "../_icons";
 import { useToken } from "../../theme";
 
@@ -12,17 +13,33 @@ export function TableCheckbox(props: {
   pointerEvents?: ViewStyle["pointerEvents"];
 }) {
   const { token } = useToken();
+  const wave = useWave();
+  const interactive = () => !props.disabled && props.pointerEvents !== "none";
+  const handlePress = () => {
+    if (!interactive()) return;
+    wave.trigger(token().colorPrimary);
+    props.onPress?.();
+  };
   return (
     <View
       role="checkbox"
+      focusable={interactive()}
+      focusVisibleStyle={{
+        outlineWidth: 2,
+        outlineOffset: 1,
+        outlineColor: token().colorPrimaryBorder,
+        outlineStyle: "solid",
+      }}
+      hoverStyle={interactive() ? { borderColor: token().colorPrimary } : undefined}
       accessibilityLabel={props.accessibilityLabel}
       disabled={props.disabled}
       accessibilityState={{
         checked: props.indeterminate ? "mixed" : props.checked,
         disabled: props.disabled,
       }}
-      onPress={props.disabled || props.pointerEvents === "none" ? undefined : props.onPress}
+      onPress={interactive() ? handlePress : undefined}
       style={{
+        position: "relative",
         width: 16,
         height: 16,
         borderRadius: Math.max(2, token().borderRadiusSM - 2),
@@ -42,6 +59,8 @@ export function TableCheckbox(props: {
         cursor: props.disabled ? undefined : "pointer",
         pointerEvents: props.pointerEvents,
         flexShrink: 0,
+        transitionProperty: "background-color, border-color",
+        transitionDuration: token().motion === false ? 0 : 200,
       }}
     >
       <If when={props.checked}>
@@ -57,6 +76,7 @@ export function TableCheckbox(props: {
           }}
         />
       </If>
+      {wave.view({ borderRadius: Math.max(2, token().borderRadiusSM - 2), borderWidth: 1 })}
     </View>
   );
 }
@@ -69,14 +89,30 @@ export function TableRadio(props: {
   pointerEvents?: ViewStyle["pointerEvents"];
 }) {
   const { token } = useToken();
+  const wave = useWave();
+  const interactive = () => !props.disabled && props.pointerEvents !== "none";
+  const handlePress = () => {
+    if (!interactive()) return;
+    wave.trigger(token().colorPrimary);
+    props.onPress?.();
+  };
   return (
     <View
       role="radio"
+      focusable={interactive()}
+      focusVisibleStyle={{
+        outlineWidth: 2,
+        outlineOffset: 1,
+        outlineColor: token().colorPrimaryBorder,
+        outlineStyle: "solid",
+      }}
+      hoverStyle={interactive() ? { borderColor: token().colorPrimary } : undefined}
       accessibilityLabel={props.accessibilityLabel}
       disabled={props.disabled}
       accessibilityState={{ checked: props.checked, disabled: props.disabled }}
-      onPress={props.disabled || props.pointerEvents === "none" ? undefined : props.onPress}
+      onPress={interactive() ? handlePress : undefined}
       style={{
+        position: "relative",
         width: 16,
         height: 16,
         borderRadius: 8,
@@ -94,6 +130,8 @@ export function TableRadio(props: {
         cursor: props.disabled ? undefined : "pointer",
         pointerEvents: props.pointerEvents,
         flexShrink: 0,
+        transitionProperty: "background-color, border-color",
+        transitionDuration: token().motion === false ? 0 : 200,
       }}
     >
       <If when={props.checked}>
@@ -106,6 +144,7 @@ export function TableRadio(props: {
           }}
         />
       </If>
+      {wave.view({ borderRadius: 8, borderWidth: 1 })}
     </View>
   );
 }

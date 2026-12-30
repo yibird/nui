@@ -1,11 +1,11 @@
 import { Animated, cleanup, computed, createAnimatedValue, effect, signal, untracked, View } from "nsh";
-import type { JSX, ViewStyle } from "nsh";
+import type { JSX, ViewRef, ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import { EASE_OUT } from "../_constant/motion";
 import { isArray, isFiniteNumber, isFunc, isNullish, isObject } from "../_utils/is";
 import { clamp, cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
-import { useLocale } from "../config-provider";
+import { useConfig, useLocale } from "../config-provider";
 import { Down, Left, Right, Up } from "../_icons";
 import type { CarouselEffect, DotPlacement, CarouselRef, CarouselProps } from "./types";
 
@@ -34,8 +34,10 @@ function normalizeDotPlacement(
 }
 
 export function Carousel(props: CarouselProps): JSX.Element {
+  const cfg = useConfig();
   const locale = useLocale();
   const { token } = useToken();
+  const isRtl = () => Boolean(props.rtl ?? (cfg.direction() === "rtl"));
 
   const slides = computed(() => flattenSlides(props.children));
   const slideCount = computed(() => slides().length);
@@ -47,6 +49,8 @@ export function Carousel(props: CarouselProps): JSX.Element {
   const containerHeight = signal(0);
   const hovered = signal(false);
   const isAnimating = signal(false);
+  const dotsRef = signal<ViewRef | null>(null);
+  let dotsMounted = false;
 
   const translateX = createAnimatedValue(0);
   const dotProgress = createAnimatedValue(0);
@@ -76,10 +80,38 @@ export function Carousel(props: CarouselProps): JSX.Element {
     isObject(props.dots) ? props.dots.class : undefined;
 
   let dotAnimHandle: { stop: () => void } | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let animGen = 0;
+  let activeSlideAnim: { stop: () => void } | null = null;
+  const shouldPauseOnHover = () => props.pauseOnHover !== false;
+
+  const clearAutoplayTimer = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  const scheduleAutoplayNext = () => {
+    clearAutoplayTimer();
+    const count = slideCount();
+    if (!isAutoplay() || count <= 1 || (shouldPauseOnHover() && hovered())) return;
+    if (!isInfinite() && current() >= count - 1) return;
+    timer = setTimeout(() => {
+      goTo(current() + 1);
+    }, autoplaySpeed());
+  };
 
   const restartDotProgress = () => {
     dotAnimHandle?.stop();
-    if (!isAutoplay() || !showDotDuration() || hovered() || token().motion === false) {
+    const count = slideCount();
+    if (
+      !isAutoplay() ||
+      !showDotDuration() ||
+      (shouldPauseOnHover() && hovered()) ||
+      (!isInfinite() && current() >= count - 1) ||
+      token().motion === false
+    ) {
       dotProgress.set(0);
       return;
     }
@@ -87,7 +119,7 @@ export function Carousel(props: CarouselProps): JSX.Element {
     const anim = Animated.timing(dotProgress, {
       toValue: 1,
       duration: autoplaySpeed(),
-      easing: EASE_OUT,
+      easing: "linear",
     });
     dotAnimHandle = anim;
     anim.start();
@@ -111,10 +143,22 @@ export function Carousel(props: CarouselProps): JSX.Element {
     if (nextIdx === prevIdx && !dontAnimate) return;
 
     props.beforeChange?.(prevIdx, nextIdx);
+    if (dotsMounted && !dontAnimate && token().motion !== false) {
+      dotsRef()?.animateLayout?.({
+        type: "bezier",
+        bezier: [0.215, 0.61, 0.355, 1],
+        duration: 300,
+      });
+    }
+    dotsMounted = true;
     current.set(nextIdx);
-    restartDotProgress();
 
     const skipAnim = dontAnimate || token().motion === false;
+    animGen += 1;
+    const gen = animGen;
+    activeSlideAnim?.stop();
+    activeSlideAnim = null;
+
     if (effectMode() === "fade") {
       const anims: ReturnType<typeof Animated.timing>[] = [];
       for (let i = 0; i < count; i++) {
@@ -132,10 +176,15 @@ export function Carousel(props: CarouselProps): JSX.Element {
         }
       }
       if (skipAnim || anims.length === 0) {
+        isAnimating.set(false);
         props.afterChange?.(nextIdx);
       } else {
         isAnimating.set(true);
-        Animated.parallel(anims).start(() => {
+        const anim = Animated.parallel(anims);
+        activeSlideAnim = anim;
+        anim.start(() => {
+          if (gen !== animGen) return;
+          activeSlideAnim = null;
           isAnimating.set(false);
           props.afterChange?.(nextIdx);
         });
@@ -146,14 +195,19 @@ export function Carousel(props: CarouselProps): JSX.Element {
     const targetX = -nextIdx * containerWidth();
     if (skipAnim || containerWidth() <= 0) {
       translateX.set(targetX);
+      isAnimating.set(false);
       props.afterChange?.(nextIdx);
     } else {
       isAnimating.set(true);
-      Animated.timing(translateX, {
+      const anim = Animated.timing(translateX, {
         toValue: targetX,
         duration: speed(),
         easing: EASE_OUT,
-      }).start(() => {
+      });
+      activeSlideAnim = anim;
+      anim.start(() => {
+        if (gen !== animGen) return;
+        activeSlideAnim = null;
         isAnimating.set(false);
         props.afterChange?.(nextIdx);
       });
@@ -191,7 +245,10 @@ export function Carousel(props: CarouselProps): JSX.Element {
     goTo,
     next,
     prev,
-    autoPlay: () => restartDotProgress(),
+    autoPlay: () => {
+      restartDotProgress();
+      scheduleAutoplayNext();
+    },
   };
   if (isFunc(props.ref)) {
     props.ref(api);
@@ -203,12 +260,9 @@ export function Carousel(props: CarouselProps): JSX.Element {
   props.onInit?.();
 
   // Autoplay timer with proper cleanup
-  let timer: ReturnType<typeof setInterval> | null = null;
   effect(() => {
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
-    }
+    clearAutoplayTimer();
+    const cur = current();
     const count = slideCount();
     // Prune stale animation entries when slides are removed
     if (fadeMap.size > count) {
@@ -216,11 +270,10 @@ export function Carousel(props: CarouselProps): JSX.Element {
         if (idx >= count) fadeMap.delete(idx);
       }
     }
-    if (isAutoplay() && count > 1 && !hovered()) {
+    const paused = shouldPauseOnHover() && hovered();
+    if (isAutoplay() && count > 1 && !paused && (isInfinite() || cur < count - 1)) {
       restartDotProgress();
-      timer = setInterval(() => {
-        goTo(current() + 1);
-      }, autoplaySpeed());
+      scheduleAutoplayNext();
     } else {
       dotAnimHandle?.stop();
       dotProgress.set(0);
@@ -228,10 +281,10 @@ export function Carousel(props: CarouselProps): JSX.Element {
   });
 
   cleanup(() => {
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
-    }
+    animGen += 1;
+    activeSlideAnim?.stop();
+    activeSlideAnim = null;
+    clearAutoplayTimer();
     dotAnimHandle?.stop();
     fadeMap.clear();
   });
@@ -331,6 +384,22 @@ export function Carousel(props: CarouselProps): JSX.Element {
 
   return (
     <View
+      focusable
+      focusVisibleStyle={{
+        outlineWidth: 2,
+        outlineOffset: 1,
+        outlineColor: token().colorPrimaryBorder,
+        outlineStyle: "solid",
+      }}
+      onKeyDown={(e) => {
+        if (isVerticalDots()) {
+          if (e.key === "ArrowDown") next();
+          else if (e.key === "ArrowUp") prev();
+        } else {
+          if (e.key === (isRtl() ? "ArrowLeft" : "ArrowRight")) next();
+          else if (e.key === (isRtl() ? "ArrowRight" : "ArrowLeft")) prev();
+        }
+      }}
       class={cx(props.rootClass, props.class)}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
@@ -373,7 +442,7 @@ export function Carousel(props: CarouselProps): JSX.Element {
       </If>
 
       <If when={effectMode() === "fade"}>
-        <View style={{ position: "relative", width: "100%", minHeight: Math.max(1, containerHeight()) }}>
+        <View style={{ position: "relative", width: "100%" }}>
           <Each of={slides()}>
             {(slide, idx) => {
               const isActive = () => current() === idx();
@@ -381,7 +450,7 @@ export function Carousel(props: CarouselProps): JSX.Element {
               return (
                 <View
                   style={{
-                    position: idx() === 0 ? "relative" : "absolute",
+                    position: isActive() ? "relative" : "absolute",
                     top: 0,
                     left: 0,
                     right: 0,
@@ -436,6 +505,7 @@ export function Carousel(props: CarouselProps): JSX.Element {
 
       <If when={showDots()}>
         <View
+          ref={(el) => dotsRef.set(el)}
           class={dotsCustomClass()}
           style={dotsContainerStyle()}
         >
@@ -453,12 +523,12 @@ export function Carousel(props: CarouselProps): JSX.Element {
                     width: w(),
                     height: h(),
                     borderRadius: 3,
-                    backgroundColor: token().colorBgContainer,
-                    opacity: isActive() ? 1 : 0.2,
+                    backgroundColor: isActive() && showDotDuration() ? "rgba(255, 255, 255, 0.3)" : token().colorWhite,
+                    opacity: isActive() ? 1 : 0.3,
                     overflow: "hidden",
                     cursor: "pointer",
-                    transitionProperty: "all",
-                    transitionDuration: 300,
+                    transitionProperty: "opacity, background-color",
+                    transitionDuration: token().motion === false ? 0 : 300,
                   }}
                 >
                   <If when={isActive() && showDotDuration()}>
@@ -469,7 +539,7 @@ export function Carousel(props: CarouselProps): JSX.Element {
                         left: 0,
                         right: 0,
                         bottom: 0,
-                        backgroundColor: token().colorPrimary,
+                        backgroundColor: token().colorWhite,
                         transformOrigin: isVerticalDots() ? "top" : "left",
                         transform: isVerticalDots()
                           ? [{ scaleY: dotProgress }]

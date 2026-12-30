@@ -1,19 +1,44 @@
-import { Animated, cleanup, computed, createAnimatedValue, effect, Scroll, signal, View } from "nsh";
-import type { JSX, TextStyle, ViewStyle } from "nsh";
+import { Animated, cleanup, computed, context, createAnimatedValue, effect, Scroll, signal, View } from "nsh";
+import type { JSX, TextStyle, ViewRef, ViewStyle } from "nsh";
 import { useMergedState } from "../_hooks";
 import { EASE_IN_OUT } from "../_constant/motion";
 import { isFunc, isNumber, isPlainObject } from "../_utils/is";
-import { renderNode } from "../_utils/render";
+import { genUid, renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { normalizeSize, useConfig } from "../config-provider";
-import { Close, IconColorContext, Plus } from "../_icons";
+import { Close, Plus, renderTintedNode } from "../_icons";
 import { useToken } from "../../theme";
 import type { TabsType, Tab, TabItem, TabPaneProps, TabsProps } from "./types";
 
 export type { TabsType, TabPosition, TabPlacement, TabsSemanticName, Tab, TabItem, TabPaneProps, TabsProps, TabsRef } from "./types";
 
+interface TabsCollectionCtx {
+  registerPane: (pane: Tab) => () => void;
+}
+
+const TabsCollectionContext = context<TabsCollectionCtx | null>(null);
+
 export function TabPane(props: TabPaneProps): JSX.Element {
+  const ctx = TabsCollectionContext();
+  if (ctx) {
+    const key = props.tabKey ?? genUid("tab-pane");
+    const unregister = ctx.registerPane({
+      key,
+      label: props.tab,
+      icon: props.icon,
+      children: props.children,
+      disabled: props.disabled,
+      closable: props.closable,
+      closeIcon: props.closeIcon,
+      forceRender: props.forceRender,
+      destroyOnHidden: props.destroyOnHidden ?? props.destroyInactiveTabPane,
+      class: props.class,
+      style: props.style,
+    });
+    cleanup(unregister);
+    return <View style={{ display: "none" }} />;
+  }
   return <View class={props.class} style={props.style}>{props.children}</View>;
 }
 
@@ -28,8 +53,15 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
   const { token } = useToken();
   const cfg = useConfig();
 
-  const items = () => props.items ?? [];
-  const firstKey = () => items()[0]?.key ?? "";
+  const childPanes = signal<Tab[]>([]);
+  const registerPane = (pane: Tab) => {
+    childPanes.update((prev) => [...prev, pane]);
+    return () => {
+      childPanes.update((prev) => prev.filter((item) => item.key !== pane.key));
+    };
+  };
+  const items = () => (props.items !== undefined ? props.items : (childPanes() as unknown as Item[]));
+  const firstKey = () => items().find((it) => !it.disabled)?.key ?? items()[0]?.key ?? "";
 
   const [activeKey, setActiveKey] = useMergedState<string>(firstKey, {
     value: () => props.activeKey,
@@ -37,12 +69,21 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
     onChange: (next) => props.onChange?.(next),
   });
 
+  const resolvedActiveKey = () => {
+    const k = activeKey();
+    const list = items();
+    if (k && list.some((it) => it.key === k)) return k;
+    return firstKey();
+  };
+
   const layouts = signal<Record<string, TabRect>>({});
   const hoveredKey = signal<string | null>(null);
   const inkOffset = createAnimatedValue(0);
   const inkSize = signal(0);
+  const inkRef = signal<ViewRef | null>(null);
   let hasAnimatedOnce = false;
   let lastInkOffset: number | undefined;
+  let lastInkSize: number | undefined;
   let activeInkAnim: { stop: () => void } | null = null;
 
   cleanup(() => {
@@ -56,9 +97,10 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
 
   const placement = (): "top" | "bottom" | "left" | "right" => {
     const raw = props.tabPlacement ?? props.tabPosition ?? "top";
-    if (raw === "start" || raw === "left") return "left";
-    if (raw === "end" || raw === "right") return "right";
-    if (raw === "bottom") return "bottom";
+    const isRtl = cfg.direction() === "rtl";
+    if (raw === "start") return isRtl ? "right" : "left";
+    if (raw === "end") return isRtl ? "left" : "right";
+    if (raw === "left" || raw === "right" || raw === "bottom") return raw;
     return "top";
   };
 
@@ -108,7 +150,7 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
   // Drive sliding ink bar animation whenever activeKey or measured layout changes
   effect(() => {
     if (isCard()) return;
-    const key = activeKey() || firstKey();
+    const key = resolvedActiveKey();
     const rect = layouts()[key];
     if (!rect) return;
     const originLen = isVertical() ? rect.height : rect.width;
@@ -124,7 +166,16 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
       indCfg?.align === "start" ? 0 : indCfg?.align === "end" ? originLen - len : (originLen - len) / 2;
     const targetOffset = startBase + alignOffset;
 
-    inkSize.set(Math.max(0, len));
+    const nextLen = Math.max(0, len);
+    if (hasAnimatedOnce && token().motion !== false && lastInkSize !== undefined && Math.abs(lastInkSize - nextLen) > 0.5) {
+      inkRef()?.animateLayout?.({
+        type: "bezier",
+        bezier: [0.645, 0.045, 0.355, 1],
+        duration: 300,
+      });
+    }
+    lastInkSize = nextLen;
+    inkSize.set(nextLen);
     if (!hasAnimatedOnce || token().motion === false) {
       inkOffset.set(targetOffset);
       lastInkOffset = targetOffset;
@@ -170,7 +221,7 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
           borderRadius: 0,
           transform: [{ translateY: inkOffset }],
           transitionProperty: "background-color",
-          transitionDuration: 300,
+          transitionDuration: token().motion === false ? 0 : 300,
           transitionTimingFunction: "cubic-bezier(0.645, 0.045, 0.355, 1)",
         };
       }
@@ -184,7 +235,7 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
         borderRadius: 0,
         transform: [{ translateX: inkOffset }],
         transitionProperty: "background-color",
-        transitionDuration: 300,
+        transitionDuration: token().motion === false ? 0 : 300,
         transitionTimingFunction: "cubic-bezier(0.645, 0.045, 0.355, 1)",
       };
     };
@@ -202,7 +253,7 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
       >
         <Each of={items()} key={(it) => it.key}>
           {(tab) => {
-            const isActive = () => (activeKey() || firstKey()) === tab().key;
+            const isActive = () => resolvedActiveKey() === tab().key;
             const isDis = () => Boolean(tab().disabled);
             const isHovered = () => hoveredKey() === tab().key;
             const fgColor = () => {
@@ -217,7 +268,7 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
               fontWeight: "400",
               color: fgColor(),
               transitionProperty: "color",
-              transitionDuration: 200,
+              transitionDuration: token().motion === false ? 0 : 200,
             });
 
             const cardStyle: () => ViewStyle = () => {
@@ -231,26 +282,73 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
                   : size() === "large"
                     ? token().controlHeightLG + 8
                     : token().controlHeight + (token().isCompact ? 7 : 8);
+              const isTop = () => placement() === "top";
+              const isBottom = () => placement() === "bottom";
+              const isLeft = () => placement() === "left";
+              const isRight = () => placement() === "right";
               return {
                 minHeight: cardH,
                 backgroundColor: isActive() ? activeBg : inactiveBg,
                 borderWidth: 1,
                 borderColor: token().colorBorderSecondary,
-                borderBottomWidth: placement() === "top" && isActive() ? 0 : 1,
-                borderTopWidth: placement() === "bottom" && isActive() ? 0 : 1,
-                marginBottom: placement() === "top" && isActive() ? -1 : 0,
-                marginTop: placement() === "bottom" && isActive() ? -1 : 0,
-                borderBottomColor:
-                  placement() === "top" && isActive() ? activeBg : token().colorBorderSecondary,
-                borderTopColor:
-                  placement() === "bottom" && isActive() ? activeBg : token().colorBorderSecondary,
-                borderTopLeftRadius: placement() !== "bottom" ? r : 0,
-                borderTopRightRadius: placement() !== "bottom" ? r : 0,
-                borderBottomLeftRadius: placement() === "bottom" ? r : 0,
-                borderBottomRightRadius: placement() === "bottom" ? r : 0,
-                transitionProperty: "all",
-                transitionDuration: 200,
+                marginBottom: isTop() && isActive() ? -1 : 0,
+                marginTop: isBottom() && isActive() ? -1 : 0,
+                marginRight: isLeft() && isActive() ? -1 : 0,
+                marginLeft: isRight() && isActive() ? -1 : 0,
+                zIndex: isActive() ? 1 : 0,
+                borderBottomColor: isTop() && isActive() ? activeBg : token().colorBorderSecondary,
+                borderTopColor: isBottom() && isActive() ? activeBg : token().colorBorderSecondary,
+                borderRightColor: isLeft() && isActive() ? activeBg : token().colorBorderSecondary,
+                borderLeftColor: isRight() && isActive() ? activeBg : token().colorBorderSecondary,
+                borderTopLeftRadius: isTop() || isLeft() ? r : 0,
+                borderTopRightRadius: isTop() || isRight() ? r : 0,
+                borderBottomLeftRadius: isBottom() || isLeft() ? r : 0,
+                borderBottomRightRadius: isBottom() || isRight() ? r : 0,
+                transitionProperty: "background-color, border-color, color",
+                transitionDuration: token().motion === false ? 0 : 200,
               };
+            };
+
+            const handleTabKeyDown = (e: { key: string }) => {
+              if (isDis()) return;
+              const list = items();
+              if (!list.length) return;
+              let nextIdx = -1;
+              const curIdx = list.findIndex((it) => it.key === tab().key);
+              if (e.key === "Home") {
+                nextIdx = list.findIndex((it) => !it.disabled);
+              } else if (e.key === "End") {
+                for (let i = list.length - 1; i >= 0; i -= 1) {
+                  if (!list[i]?.disabled) {
+                    nextIdx = i;
+                    break;
+                  }
+                }
+              } else if (
+                (!isVertical() && (e.key === "ArrowRight" || e.key === "ArrowLeft")) ||
+                (isVertical() && (e.key === "ArrowDown" || e.key === "ArrowUp"))
+              ) {
+                const isRtlHoriz = !isVertical() && cfg.direction() === "rtl";
+                const step =
+                  e.key === "ArrowDown"
+                    ? 1
+                    : e.key === "ArrowUp"
+                      ? -1
+                      : e.key === "ArrowRight"
+                        ? (isRtlHoriz ? -1 : 1)
+                        : (isRtlHoriz ? 1 : -1);
+                let idx = curIdx;
+                for (let i = 0; i < list.length; i += 1) {
+                  idx = idx < 0 ? (step === 1 ? 0 : list.length - 1) : (idx + step + list.length) % list.length;
+                  if (!list[idx]?.disabled) {
+                    nextIdx = idx;
+                    break;
+                  }
+                }
+              }
+              if (nextIdx >= 0 && list[nextIdx]) {
+                handleTabPress(list[nextIdx]!);
+              }
             };
 
             let removePressHandled = false;
@@ -258,6 +356,14 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
               <View
                 role="tab"
                 disabled={isDis()}
+                focusable={!isDis()}
+                focusVisibleStyle={{
+                  outlineWidth: 2,
+                  outlineOffset: 1,
+                  outlineColor: token().colorPrimaryBorder,
+                  outlineStyle: "solid",
+                }}
+                onKeyDown={handleTabKeyDown}
                 accessibilityState={{ selected: isActive(), disabled: isDis() }}
                 class={cx(semantic().classes.item, tab().class)}
                 onLayout={(e) => {
@@ -302,20 +408,26 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
                   tab().style,
                 )}
               >
-                <IconColorContext.Provider value={() => fgColor()}>
-                  <If when={tab().icon !== undefined && tab().icon !== null && tab().icon !== false}>
-                    <View style={{ flexDirection: "row", alignItems: "center" }}>
-                      {renderNode(tab().icon, { fontSize: tabFontSize(), color: fgColor() })}
-                    </View>
-                  </If>
-                  {renderNode(tab().label, labelStyle())}
-                </IconColorContext.Provider>
+                <If when={tab().icon !== undefined && tab().icon !== null && tab().icon !== false}>
+                  <View style={{ flexDirection: "row", alignItems: "center" }}>
+                    {renderTintedNode(tab().icon, fgColor, { fontSize: tabFontSize(), color: fgColor() })}
+                  </View>
+                </If>
+                {renderTintedNode(tab().label, fgColor, labelStyle())}
                 <If when={isEditable() && tab().closable !== false}>
                   <View
                     role="button"
                     disabled={isDis()}
+                    focusable={!isDis()}
+                    focusVisibleStyle={{
+                      outlineWidth: 2,
+                      outlineOffset: 1,
+                      outlineColor: token().colorPrimaryBorder,
+                      outlineStyle: "solid",
+                    }}
                     class={semantic().classes.remove}
                     accessibilityLabel={cfg.locale().global.close}
+                    hoverStyle={isDis() ? undefined : { opacity: 0.7 }}
                     onPress={
                       isDis()
                         ? undefined
@@ -342,7 +454,7 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
                       when={tab().closeIcon !== undefined || props.removeIcon !== undefined}
                       else={<Close size={12} color={token().colorIcon} />}
                     >
-                      {renderNode(tab().closeIcon ?? props.removeIcon)}
+                      {renderTintedNode(tab().closeIcon ?? props.removeIcon, () => token().colorIcon)}
                     </If>
                   </View>
                 </If>
@@ -354,6 +466,14 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
         <If when={isEditable() && !props.hideAdd}>
           <View
             role="button"
+            focusable
+            focusVisibleStyle={{
+              outlineWidth: 2,
+              outlineOffset: 1,
+              outlineColor: token().colorPrimaryBorder,
+              outlineStyle: "solid",
+            }}
+            accessibilityLabel="Add tab"
             onPress={() => props.onEdit?.("add", "add")}
             hoverStyle={{ backgroundColor: token().colorFillTertiary }}
             style={{
@@ -373,10 +493,10 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
               paddingHorizontal: 8,
               alignItems: "center",
               justifyContent: "center",
-              borderTopLeftRadius: placement() !== "bottom" ? (size() === "small" ? token().borderRadius : token().borderRadiusLG) : 0,
-              borderTopRightRadius: placement() !== "bottom" ? (size() === "small" ? token().borderRadius : token().borderRadiusLG) : 0,
-              borderBottomLeftRadius: placement() === "bottom" ? (size() === "small" ? token().borderRadius : token().borderRadiusLG) : 0,
-              borderBottomRightRadius: placement() === "bottom" ? (size() === "small" ? token().borderRadius : token().borderRadiusLG) : 0,
+              borderTopLeftRadius: placement() === "top" || placement() === "left" ? (size() === "small" ? token().borderRadius : token().borderRadiusLG) : 0,
+              borderTopRightRadius: placement() === "top" || placement() === "right" ? (size() === "small" ? token().borderRadius : token().borderRadiusLG) : 0,
+              borderBottomLeftRadius: placement() === "bottom" || placement() === "left" ? (size() === "small" ? token().borderRadius : token().borderRadiusLG) : 0,
+              borderBottomRightRadius: placement() === "bottom" || placement() === "right" ? (size() === "small" ? token().borderRadius : token().borderRadiusLG) : 0,
               borderWidth: 1,
               borderColor: token().colorBorderSecondary,
               backgroundColor: token().colorBgContainer,
@@ -384,13 +504,13 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
             }}
           >
             <If when={props.addIcon !== undefined} else={<Plus size={13} color={token().colorText} />}>
-              {renderNode(props.addIcon)}
+              {renderTintedNode(props.addIcon, () => token().colorText)}
             </If>
           </View>
         </If>
 
         <If when={!isCard() && inkSize() > 0}>
-          <View class={semantic().classes.indicator} style={mergeStyles(inkStyle(), semantic().styles.indicator)} />
+          <View ref={(el) => inkRef.set(el)} class={semantic().classes.indicator} style={mergeStyles(inkStyle(), semantic().styles.indicator)} />
         </If>
       </View>
     );
@@ -406,8 +526,6 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
             justifyContent: "space-between",
             marginBottom: placement() === "top" ? 16 : 0,
             marginTop: placement() === "bottom" ? 16 : 0,
-            marginRight: placement() === "left" ? 16 : 0,
-            marginLeft: placement() === "right" ? 16 : 0,
           },
           barBorderStyle(),
           semantic().styles.header,
@@ -423,14 +541,20 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
             <Scroll
               horizontal
               scrollbar={false}
-              style={{ flex: 1 }}
+              style={{
+                flex: 1,
+                marginBottom: isCard() && placement() === "top" ? -1 : 0,
+                marginTop: isCard() && placement() === "bottom" ? -1 : 0,
+              }}
               contentStyle={{ flexGrow: props.centered ? 1 : 0 }}
             >
               {tabNodes}
             </Scroll>
           }
         >
-          {tabNodes}
+          <Scroll scrollbar={false} style={{ flex: 1, minHeight: 0 }}>
+            {tabNodes}
+          </Scroll>
         </If>
 
         <If when={extraRight() !== undefined}>
@@ -460,7 +584,7 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
       <If when={items().length > 0} else={props.children}>
         <Each of={items()} key={(it) => it.key}>
           {(tab) => {
-            const isActive = () => (activeKey() || firstKey()) === tab().key;
+            const isActive = () => resolvedActiveKey() === tab().key;
             const shouldDestroy = () => Boolean(tab().destroyOnHidden ?? destroyHidden());
             const node = () => tab().content ?? tab().children;
             return (
@@ -500,6 +624,11 @@ function TabsComponent<Item extends Tab = TabItem>(props: TabsProps<Item>): JSX.
       class={cx(props.rootClass, props.class, semantic().classes.root)}
       style={mergeStyles({ flexDirection: rootDir(), width: "100%" }, semantic().styles.root, props.style)}
     >
+      <If when={props.items === undefined && props.children !== undefined}>
+        <TabsCollectionContext.Provider value={{ registerPane }}>
+          <View style={{ display: "none" }}>{props.children}</View>
+        </TabsCollectionContext.Provider>
+      </If>
       {renderTabBar()}
       {renderBody()}
     </View>

@@ -1,10 +1,16 @@
-import { computed, context, View } from "nsh";
+import { cleanup, computed, context, signal, View } from "nsh";
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { renderNode } from "../_utils/render";
 import { mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import type { ColumnType } from "./types";
 import type { InternalLeaf } from "./utils";
+
+export interface TableColumnCollector {
+  register: (col: ColumnType<Record<string, unknown>>) => () => void;
+}
+
+export const TableColumnContext = context<TableColumnCollector | null>(null);
 
 export interface SummaryContextValue {
   leaves: () => InternalLeaf<Record<string, unknown>>[];
@@ -16,6 +22,7 @@ export interface SummaryContextValue {
   fixed: () => boolean | "top" | "bottom" | undefined;
   stickyShadowLeft: () => boolean;
   stickyShadowRight: () => boolean;
+  hasHorizontalScroll?: () => boolean;
   reportFixed?: (fixed: boolean | "top" | "bottom" | undefined) => void;
 }
 
@@ -31,14 +38,39 @@ export const SummaryContext = context<SummaryContextValue>({
   stickyShadowRight: () => false,
 });
 
-export function TableColumn<RecordType = Record<string, unknown>>(_props: ColumnType<RecordType>): JSX.Element {
+export function TableColumn<RecordType = Record<string, unknown>>(props: ColumnType<RecordType>): JSX.Element {
+  const collector = TableColumnContext();
+  if (collector) {
+    cleanup(collector.register(props as unknown as ColumnType<Record<string, unknown>>));
+  }
   return null;
 }
 
 export function TableColumnGroup<RecordType = Record<string, unknown>>(
-  _props: { title?: JSX.Element; children?: JSX.Element } & Partial<ColumnType<RecordType>>,
+  props: { title?: JSX.Element; children?: JSX.Element } & Partial<ColumnType<RecordType>>,
 ): JSX.Element {
-  return null;
+  const parent = TableColumnContext();
+  if (!parent) return null;
+  const groupCols = signal<ColumnType<Record<string, unknown>>[]>([]);
+  const childCollector: TableColumnCollector = {
+    register: (col) => {
+      groupCols.update((prev) => [...prev, col]);
+      return () => groupCols.update((prev) => prev.filter((item) => item !== col));
+    },
+  };
+  const { children, ...rest } = props;
+  const entry = {
+    ...(rest as Record<string, unknown>),
+    get children() {
+      return groupCols();
+    },
+  } as unknown as ColumnType<Record<string, unknown>>;
+  cleanup(parent.register(entry));
+  return (
+    <TableColumnContext.Provider value={childCollector}>
+      <View style={{ display: "none" }}>{children}</View>
+    </TableColumnContext.Provider>
+  );
 }
 
 export function TableSummaryRow(props: {
@@ -54,8 +86,8 @@ export function TableSummaryRow(props: {
         {
           flexDirection: "row",
           alignItems: "stretch",
-          borderTopWidth: sCtx.fixed() === "top" ? 0 : 1,
-          borderBottomWidth: sCtx.fixed() === "top" ? 1 : 0,
+          borderTopWidth: 0,
+          borderBottomWidth: 1,
           borderColor: sCtx.borderColor(),
           backgroundColor: sCtx.bgColor(),
           width: "100%",
@@ -98,9 +130,10 @@ export function TableSummaryCell(props: {
 
   const fixedStyle = (): ViewStyle => {
     const sl = slice();
-    if (sl.length === 0) return {};
+    if (sl.length === 0 || !sCtx.hasHorizontalScroll?.()) return {};
     const first = sl[0];
     const last = sl[sl.length - 1];
+    const shadowCol = token().isDark ? "rgba(0, 0, 0, 0.45)" : "rgba(5, 5, 5, 0.08)";
     if (first.fixed === "left") {
       return {
         position: "sticky",
@@ -109,7 +142,7 @@ export function TableSummaryCell(props: {
         backgroundColor: sCtx.bgColor(),
         boxShadow:
           last.isLastFixedLeft && sCtx.stickyShadowLeft()
-            ? "6px 0 8px -4px rgba(5, 5, 5, 0.08)"
+            ? `6px 0 8px -4px ${shadowCol}`
             : undefined,
       };
     }
@@ -121,7 +154,7 @@ export function TableSummaryCell(props: {
         backgroundColor: sCtx.bgColor(),
         boxShadow:
           first.isFirstFixedRight && sCtx.stickyShadowRight()
-            ? "-6px 0 8px -4px rgba(5, 5, 5, 0.08)"
+            ? `-6px 0 8px -4px ${shadowCol}`
             : undefined,
       };
     }

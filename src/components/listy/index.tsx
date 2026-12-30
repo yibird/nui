@@ -1,14 +1,14 @@
-import { computed, Scroll, signal, Text, View } from "nsh";
+import { computed, Scroll, signal, View } from "nsh";
 import type { JSX, ScrollRef } from "nsh";
-import { Button } from "nsh/base";
 import { VirtualList, type VirtualListRef } from "../_components";
 import { useBreakpoint, useMergedState } from "../_hooks";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
-import { cx, mergeStyles } from "../_utils/style";
+import { cx, mergeStyles, parseSize } from "../_utils/style";
 import { useToken } from "../../theme";
 import { useLocale } from "../config-provider";
-import { Inbox, Left, Loading, Right } from "../_icons";
+import { Inbox, Loading } from "../_icons";
+import { Pagination } from "../pagination";
 import type { ListyRef, ListyGroup, ListyProps } from "./types";
 
 export type { ScrollAlign, ListySemanticName, ListyKeyScrollToConfig, ListyGroupScrollToConfig, ListyPositionScrollToConfig, ListyScrollToConfig, ListyRef, ListyGroup, ListyGridConfig, ListyPaginationConfig, ListyProps } from "./types";
@@ -111,12 +111,14 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
   const paginationCfg = () =>
     props.pagination && typeof props.pagination === "object" ? props.pagination : undefined;
 
-  const pageSize = () => paginationCfg()?.pageSize ?? paginationCfg()?.defaultPageSize ?? 10;
+  const [pageSize, setPageSize] = useMergedState<number>(10, {
+    value: () => paginationCfg()?.pageSize,
+    defaultValue: () => paginationCfg()?.defaultPageSize ?? 10,
+  });
 
   const [currentPage, setCurrentPage] = useMergedState<number>(1, {
     value: () => paginationCfg()?.current,
     defaultValue: () => paginationCfg()?.defaultCurrent ?? 1,
-    onChange: (page) => paginationCfg()?.onChange?.(page, pageSize()),
   });
 
   const totalItems = computed(() => paginationCfg()?.total ?? rawData().length);
@@ -212,8 +214,9 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
     Object.assign(props.ref, api);
   }
 
+  const resolvedHeight = computed(() => parseSize(props.height));
   const useVirtual = computed(
-    () => !props.grid && typeof props.height === "number" && (props.virtual !== false),
+    () => !props.grid && typeof resolvedHeight() === "number" && (props.virtual !== false),
   );
 
   const renderEmpty = (): JSX.Element => (
@@ -331,11 +334,11 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
           {
             paddingVertical: pad().v,
             paddingHorizontal: pad().h,
-            borderTopWidth: hasSplit() && idx() > 0 ? 1 : 0,
+            borderTopWidth: hasSplit() && idx() > 0 && flattened().rows[idx() - 1]?.type !== "group" ? 1 : 0,
             borderTopColor: token().colorSplit,
             backgroundColor: "transparent",
             transitionProperty: "background-color",
-            transitionDuration: 200,
+            transitionDuration: token().motion === false ? 0 : 200,
             transitionTimingFunction: "cubic-bezier(0.645, 0.045, 0.355, 1)",
           },
           sem().styles.item,
@@ -362,56 +365,34 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
               : paginationCfg()?.align === "center"
                 ? "center"
                 : "flex-end",
-          gap: 6,
           paddingVertical: 12,
           paddingHorizontal: isBordered() ? pad().h : 0,
           borderTopWidth: isBordered() ? 1 : 0,
           borderTopColor: token().colorBorderSecondary,
         }}
       >
-        <Button
-          disabled={currentPage() <= 1}
-          onPress={() => setCurrentPage(Math.max(1, currentPage() - 1))}
-          style={{
-            width: 28,
-            height: 28,
-            borderRadius: token().borderRadiusSM,
-            borderWidth: 1,
-            borderColor: token().colorBorder,
-            alignItems: "center",
-            justifyContent: "center",
-            opacity: currentPage() <= 1 ? 0.4 : 1,
-            cursor: currentPage() <= 1 ? "not-allowed" : "pointer",
+        <Pagination
+          size={paginationCfg()?.size ?? "small"}
+          align={paginationCfg()?.align}
+          current={Math.min(currentPage(), totalPages())}
+          pageSize={pageSize()}
+          pageSizeOptions={paginationCfg()?.pageSizeOptions}
+          total={totalItems()}
+          simple={paginationCfg()?.simple}
+          showSizeChanger={paginationCfg()?.showSizeChanger}
+          showQuickJumper={paginationCfg()?.showQuickJumper}
+          showTotal={paginationCfg()?.showTotal}
+          hideOnSinglePage={paginationCfg()?.hideOnSinglePage}
+          disabled={paginationCfg()?.disabled}
+          onChange={(page, nextSize) => {
+            const effSize = nextSize ?? pageSize();
+            if (nextSize !== undefined && nextSize !== pageSize()) {
+              setPageSize(nextSize);
+            }
+            setCurrentPage(page);
+            paginationCfg()?.onChange?.(page, effSize);
           }}
-        >
-          <Left size={12} color={token().colorText} />
-        </Button>
-        <Text
-          style={{
-            fontSize: token().fontSizeSM,
-            color: token().colorText,
-            paddingHorizontal: 8,
-          }}
-        >
-          {`${Math.min(currentPage(), totalPages())} / ${totalPages()}`}
-        </Text>
-        <Button
-          disabled={currentPage() >= totalPages()}
-          onPress={() => setCurrentPage(Math.min(totalPages(), currentPage() + 1))}
-          style={{
-            width: 28,
-            height: 28,
-            borderRadius: token().borderRadiusSM,
-            borderWidth: 1,
-            borderColor: token().colorBorder,
-            alignItems: "center",
-            justifyContent: "center",
-            opacity: currentPage() >= totalPages() ? 0.4 : 1,
-            cursor: currentPage() >= totalPages() ? "not-allowed" : "pointer",
-          }}
-        >
-          <Right size={12} color={token().colorText} />
-        </Button>
+        />
       </View>
     </If>
   );
@@ -446,7 +427,7 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
           footer={props.footer ? renderFooter : undefined}
           empty={renderEmpty}
           onScroll={props.onScroll ? (e) => props.onScroll?.({ offset: e.offset }) : undefined}
-          height={props.height as number}
+          height={resolvedHeight() as number}
         >
           {renderRow}
         </VirtualList>
@@ -463,7 +444,7 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
             ref={(el) => scrollRef.set(el)}
             onScroll={props.onScroll ? (e) => props.onScroll?.({ offset: e.offset }) : undefined}
             style={{
-              height: typeof props.height === "number" ? props.height : undefined,
+              height: resolvedHeight(),
               padding: isBordered() ? pad().h : 0,
             }}
           >
@@ -490,11 +471,29 @@ export function Listy<T = any>(props: ListyProps<T>): JSX.Element {
         </If>
 
         <If when={pagedData().length > 0 && !props.grid}>
-          <View style={{ width: "100%" }}>
-            <Each of={flattened().rows}>
-              {(row, idx) => renderRow(row, idx)}
-            </Each>
-          </View>
+          <If
+            when={resolvedHeight() !== undefined}
+            else={
+              <View style={{ width: "100%" }}>
+                <Each of={flattened().rows}>
+                  {(row, idx) => renderRow(row, idx)}
+                </Each>
+              </View>
+            }
+          >
+            <Scroll
+              ref={(el) => scrollRef.set(el)}
+              style={{
+                width: "100%",
+                height: resolvedHeight(),
+              }}
+              onScroll={props.onScroll ? (e) => props.onScroll?.({ offset: e.offset }) : undefined}
+            >
+              <Each of={flattened().rows}>
+                {(row, idx) => renderRow(row, idx)}
+              </Each>
+            </Scroll>
+          </If>
         </If>
 
         {renderFooter}

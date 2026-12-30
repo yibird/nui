@@ -54,6 +54,7 @@ export type DrawerClosableType =
       disabled?: boolean;
       placement?: "start" | "end";
       "aria-label"?: string;
+      onClose?: () => void;
     };
 
 export type DrawerMaskType =

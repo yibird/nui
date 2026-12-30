@@ -3,9 +3,9 @@ import type { JSX, StyleProp, TextStyle } from "nsh";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { clamp, cx, mergeStyles } from "../_utils/style";
-import { useToken } from "../../theme";
-import { IconColorContext } from "../_icons";
-import { normalizeSize } from "../config-provider";
+import { getAlphaColor, useToken } from "../../theme";
+import { renderTintedNode } from "../_icons";
+import { normalizeSize, useConfig } from "../config-provider";
 import type { SpinSemanticClassNames, SpinSemanticStyles, SpinProps } from "./types";
 
 export type { SpinSemanticClassNames, SpinSemanticStyles, SpinClassNamesType, SpinStylesType, SpinProps } from "./types";
@@ -13,28 +13,37 @@ export type { SpinSemanticClassNames, SpinSemanticStyles, SpinClassNamesType, Sp
 const defaultIndicatorSignal = signal<JSX.Element | undefined>(undefined);
 
 function DefaultDotsIndicator(props: { size: number; color: string }): JSX.Element {
+  const { token } = useToken();
+  const useMotion = () => token().motion !== false;
   const dotOpacity0 = createAnimatedValue(1);
   const dotOpacity1 = createAnimatedValue(0.35);
   const dotOpacity2 = createAnimatedValue(0.55);
   const dotOpacity3 = createAnimatedValue(0.75);
   const dots = [dotOpacity0, dotOpacity1, dotOpacity2, dotOpacity3];
+  const initialOpacities = [1, 0.35, 0.55, 0.75];
 
-  const loops = dots.map((val, idx) => {
-    const anim = Animated.loop(
-      Animated.sequence([
-        Animated.timing(val, { toValue: 1, duration: 500, easing: "easeInOut" }),
-        Animated.timing(val, { toValue: 0.3, duration: 500, easing: "easeInOut" }),
-      ]),
-    );
-    const timer = setTimeout(() => anim.start(), idx * 250);
-    return { anim, timer };
-  });
-
-  cleanup(() => {
-    for (const l of loops) {
-      clearTimeout(l.timer);
-      l.anim.stop();
+  effect(() => {
+    const active = useMotion();
+    if (!active) {
+      dots.forEach((d, i) => d.set(initialOpacities[i]!));
+      return;
     }
+    const loops = dots.map((val, idx) => {
+      const anim = Animated.loop(
+        Animated.sequence([
+          Animated.timing(val, { toValue: 1, duration: 500, easing: "easeInOut" }),
+          Animated.timing(val, { toValue: 0.3, duration: 500, easing: "easeInOut" }),
+        ]),
+      );
+      const timer = setTimeout(() => anim.start(), idx * 250);
+      return { anim, timer };
+    });
+    cleanup(() => {
+      for (const l of loops) {
+        clearTimeout(l.timer);
+        l.anim.stop();
+      }
+    });
   });
 
   const dotSize = () => Math.max(4, Math.round((props.size - 4) * 0.42));
@@ -45,10 +54,10 @@ function DefaultDotsIndicator(props: { size: number; color: string }): JSX.Eleme
         width: props.size,
         height: props.size,
         position: "relative",
-        animationName: "spin",
-        animationDuration: 1200,
+        animationName: useMotion() ? "spin" : undefined,
+        animationDuration: useMotion() ? 1200 : undefined,
         animationTimingFunction: "linear",
-        animationIterationCount: "infinite",
+        animationIterationCount: useMotion() ? "infinite" : undefined,
       }}
     >
       <View
@@ -146,6 +155,7 @@ function PercentRingIndicator(props: { size: number; percent: number; color: str
 
 function SpinComponent(props: SpinProps): JSX.Element {
   const { token } = useToken();
+  const cfg = useConfig();
   const sem = computed((): { classes: SpinSemanticClassNames; styles: SpinSemanticStyles } => ({
     classes: resolveSemantic(props, props.classes).classes,
     styles: typeof props.styles === "function" ? props.styles({ props }) : (props.styles ?? {}),
@@ -208,17 +218,17 @@ function SpinComponent(props: SpinProps): JSX.Element {
 
   const labelNode = () => (props.description !== undefined ? props.description : props.tip);
   const resolvedPercent = () => (props.percent === "auto" ? autoPercent() : props.percent);
-  const hasChildren = () =>
-    props.children !== undefined && props.children !== null && props.children !== false;
+  const childContent = computed(() => props.children);
+  const hasChildren = () => {
+    const c = childContent();
+    return c !== undefined && c !== null && c !== false;
+  };
 
   const renderIndicator = (color: string, trackColor: string): JSX.Element => {
-    const custom = props.indicator ?? defaultIndicatorSignal();
+    const cfgIndicator = (cfg.components().spin as { indicator?: JSX.Element } | undefined)?.indicator;
+    const custom = props.indicator ?? cfgIndicator ?? defaultIndicatorSignal();
     if (custom !== undefined && custom !== null) {
-      return (
-        <IconColorContext.Provider value={() => color}>
-          {renderNode(custom, { fontSize: dotSize(), color })}
-        </IconColorContext.Provider>
-      );
+      return renderTintedNode(custom, () => color, { fontSize: dotSize(), color });
     }
     const pct = resolvedPercent();
     if (pct !== undefined && typeof pct === "number") {
@@ -358,12 +368,12 @@ function SpinComponent(props: SpinProps): JSX.Element {
                 opacity: shouldSpin() ? 0.5 : 1,
                 pointerEvents: shouldSpin() ? "none" : "auto",
                 transitionProperty: "opacity",
-                transitionDuration: 300,
+                transitionDuration: token().motion === false ? 0 : 300,
               },
               sem().styles.container,
             )}
           >
-            {props.children}
+            {childContent()}
           </View>
           <If when={shouldSpin()}>
             <View
@@ -373,6 +383,7 @@ function SpinComponent(props: SpinProps): JSX.Element {
                 left: 0,
                 right: 0,
                 bottom: 0,
+                backgroundColor: getAlphaColor(token().colorBgContainer, 0.55),
                 alignItems: "center",
                 justifyContent: "center",
                 pointerEvents: "none",

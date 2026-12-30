@@ -1,4 +1,4 @@
-import { computed, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 import type { JSX, TextStyle, ViewStyle } from "nsh";
 import { computeFixedVirtualRange } from "../_components";
 import { renderNode } from "../_utils/render";
@@ -93,13 +93,20 @@ export function TableBody<RecordType extends Record<string, unknown>>(
     return (
       <View
         role="button"
+        focusable
+        focusVisibleStyle={{
+          outlineWidth: 2,
+          outlineOffset: 1,
+          outlineColor: token().colorPrimaryBorder,
+          outlineStyle: "solid",
+        }}
         accessibilityLabel={isExpanded ? props.tableLocale().collapse : props.tableLocale().expand}
         onPress={() => props.onToggleExpandRow(record, key)}
         hoverStyle={{ borderColor: token().colorPrimary }}
         style={{
           width: sz,
           height: sz,
-          borderRadius: token().borderRadius,
+          borderRadius: Math.max(2, token().borderRadiusSM - 2),
           borderWidth: 1,
           borderColor: props.tableTokens().borderColor,
           backgroundColor: props.tableTokens().expandIconBg,
@@ -107,8 +114,8 @@ export function TableBody<RecordType extends Record<string, unknown>>(
           justifyContent: "center",
           cursor: "pointer",
           flexShrink: 0,
-          transitionProperty: "all",
-          transitionDuration: 300,
+          transitionProperty: "background-color, border-color",
+          transitionDuration: token().motion === false ? 0 : 300,
         }}
       >
         {isExpanded ? <Minus size={10} color={token().colorTextSecondary} /> : <Plus size={10} color={token().colorTextSecondary} />}
@@ -117,7 +124,11 @@ export function TableBody<RecordType extends Record<string, unknown>>(
   };
 
   const renderEmptyState = () => {
-    const customEmpty = tProps.emptyText ?? cfg.renderEmpty()?.("Table");
+    const localeEmpty = tProps.locale?.emptyText;
+    const customEmpty =
+      tProps.emptyText ??
+      (localeEmpty !== undefined && typeof localeEmpty !== "string" ? localeEmpty : undefined) ??
+      cfg.renderEmpty()?.("Table");
     return (
       <View
         style={{
@@ -209,6 +220,8 @@ export function TableBody<RecordType extends Record<string, unknown>>(
       if (cs > 1) skipCols = cs - 1;
     }
 
+    const hasFixedInRow = cellsToRender.some((c) => Boolean(c.leaf.fixed));
+    const rowHovered = hasFixedInRow ? signal(false) : null;
     const rowContent = (
       <View
         class={cx(extraRowClass(), rowAttrs().class, rowAttrs().className, props.semantic().classes.bodyRow)}
@@ -233,8 +246,22 @@ export function TableBody<RecordType extends Record<string, unknown>>(
               }
             : undefined
         }
-        onMouseEnter={rowAttrs().onMouseEnter as ((e: unknown) => void) | undefined}
-        onMouseLeave={rowAttrs().onMouseLeave as ((e: unknown) => void) | undefined}
+        onMouseEnter={
+          rowHovered
+            ? (e) => {
+                rowHovered.set(true);
+                (rowAttrs().onMouseEnter as ((ev: unknown) => void) | undefined)?.(e);
+              }
+            : (rowAttrs().onMouseEnter as ((e: unknown) => void) | undefined)
+        }
+        onMouseLeave={
+          rowHovered
+            ? (e) => {
+                rowHovered.set(false);
+                (rowAttrs().onMouseLeave as ((ev: unknown) => void) | undefined)?.(e);
+              }
+            : (rowAttrs().onMouseLeave as ((e: unknown) => void) | undefined)
+        }
         onContextMenu={rowAttrs().onContextMenu as ((e: unknown) => void) | undefined}
         hoverStyle={props.rowHoverable() ? { backgroundColor: hoverBg() } : undefined}
         style={mergeStyles(
@@ -248,7 +275,7 @@ export function TableBody<RecordType extends Record<string, unknown>>(
             zIndex: enableRowSpan ? totalVisual - visualIdx : undefined,
             overflow: enableRowSpan ? "visible" : undefined,
             transitionProperty: "background-color",
-            transitionDuration: 200,
+            transitionDuration: token().motion === false ? 0 : 200,
           },
           props.semantic().styles.bodyRow,
           rowAttrs().style,
@@ -258,6 +285,7 @@ export function TableBody<RecordType extends Record<string, unknown>>(
           const cbDisabled = () => props.isRowDisabled(entry.record);
           const isSortedCol = () => leaf.kind === "data" && props.getSorterOrderFor(leaf.colKey) !== null;
           const baseCellBg = () => {
+            if (rowHovered && props.rowHoverable() && rowHovered()) return hoverBg();
             if (isSelected()) return tt.rowSelectedBg;
             if (isSortedCol()) return tt.bodySortBg;
             return token().colorBgContainer;
@@ -305,7 +333,10 @@ export function TableBody<RecordType extends Record<string, unknown>>(
             }
 
             if (leaf.kind === "expand") {
-              return canExpand() ? renderExpandButton(entry.record, entry.key, entry.hasChildren) : null;
+              const hasCustomExpandIcon = Boolean(tProps.expandable?.expandIcon ?? tProps.components?.ExpandIcon);
+              return canExpand() || hasCustomExpandIcon
+                ? renderExpandButton(entry.record, entry.key, entry.hasChildren)
+                : null;
             }
 
             const col = leaf.col!;
@@ -348,11 +379,15 @@ export function TableBody<RecordType extends Record<string, unknown>>(
             const contentNode =
               col.ellipsis && (typeof rendered === "string" || typeof rendered === "number") ? (
                 showDefaultEllipsisTooltip ? (
-                  <Tooltip title={String(rendered)}>
+                  <Tooltip
+                    title={String(rendered)}
+                    style={{ width: "100%", maxWidth: "100%", overflow: "hidden" }}
+                  >
                     <Text
                       style={mergeStyles(props.cellTextStyle(), {
                         numberOfLines: 1,
                         textOverflow: "ellipsis",
+                        width: "100%",
                         flexShrink: 1,
                       })}
                     >
@@ -364,6 +399,7 @@ export function TableBody<RecordType extends Record<string, unknown>>(
                     style={mergeStyles(props.cellTextStyle(), {
                       numberOfLines: 1,
                       textOverflow: "ellipsis",
+                      width: "100%",
                       flexShrink: 1,
                     })}
                   >
@@ -389,7 +425,9 @@ export function TableBody<RecordType extends Record<string, unknown>>(
                   alignItems: "center",
                   gap: 6,
                   paddingLeft: indentPx,
+                  width: "100%",
                   maxWidth: "100%",
+                  minWidth: 0,
                   flexShrink: 1,
                 }}
               >
@@ -400,7 +438,7 @@ export function TableBody<RecordType extends Record<string, unknown>>(
                     <View style={{ width: tt.expandIconSize, flexShrink: 0 }} />
                   )}
                 </If>
-                <View style={{ flexShrink: 1, maxWidth: "100%" }}>{contentNode}</View>
+                <View style={{ flex: 1, minWidth: 0, flexShrink: 1, maxWidth: "100%" }}>{contentNode}</View>
               </View>
             );
           };
@@ -429,6 +467,7 @@ export function TableBody<RecordType extends Record<string, unknown>>(
               overflow: "hidden",
             },
             props.cellPad(),
+            leaf.kind === "selection" || leaf.kind === "expand" ? { paddingHorizontal: token().paddingXS } : undefined,
             widthStyle,
             props.leafFixedStyle(leaf, baseCellBg(), leaf.fixed ? 2 : 0),
             props.semantic().styles.bodyCell,
@@ -466,9 +505,26 @@ export function TableBody<RecordType extends Record<string, unknown>>(
               return total;
             };
             return (
-              <View style={mergeStyles(widthStyle, { position: "relative", zIndex: 3, overflow: "visible" })}>
+              <View
+                style={mergeStyles(
+                  widthStyle,
+                  { position: "relative", zIndex: leaf.fixed ? 4 : 3, overflow: "visible" },
+                  props.leafFixedStyle(leaf, baseCellBg(), leaf.fixed ? 4 : 3),
+                )}
+              >
                 <View
                   class={cx(getColClass(leaf.col), cellAttrs.class, cellAttrs.className, props.semantic().classes.bodyCell)}
+                  onPress={
+                    cellAttrs.onPress || cellAttrs.onClick
+                      ? () => {
+                          cellAttrs.onPress?.();
+                          cellAttrs.onClick?.();
+                        }
+                      : undefined
+                  }
+                  onMouseEnter={cellAttrs.onMouseEnter as ((e: unknown) => void) | undefined}
+                  onMouseLeave={cellAttrs.onMouseLeave as ((e: unknown) => void) | undefined}
+                  onContextMenu={cellAttrs.onContextMenu as ((e: unknown) => void) | undefined}
                   style={mergeStyles(
                     {
                       position: "absolute",
@@ -482,9 +538,10 @@ export function TableBody<RecordType extends Record<string, unknown>>(
                       borderBottomWidth: 1,
                       borderColor: tt.borderColor,
                       backgroundColor: baseCellBg(),
-                      zIndex: 3,
+                      zIndex: leaf.fixed ? 4 : 3,
                     },
                     props.cellPad(),
+                    leaf.kind === "selection" || leaf.kind === "expand" ? { paddingHorizontal: token().paddingXS } : undefined,
                     props.semantic().styles.bodyCell,
                     leaf.col?.cellStyle,
                     cellAttrs.style,
@@ -548,9 +605,9 @@ export function TableBody<RecordType extends Record<string, unknown>>(
             class={expClass()}
             style={{
               display: isExpanded() ? "flex" : "none",
-              paddingLeft: 16 + expandedOffsetW(),
-              paddingRight: 16,
-              paddingVertical: 12,
+              paddingLeft: Number(props.cellPad().paddingLeft ?? props.cellPad().paddingHorizontal ?? 16) + expandedOffsetW(),
+              paddingRight: props.cellPad().paddingRight ?? props.cellPad().paddingHorizontal ?? 16,
+              paddingVertical: props.cellPad().paddingVertical ?? 12,
               backgroundColor: tt.rowExpandedBg,
               borderBottomWidth: 1,
               borderRightWidth: props.bordered() ? 1 : 0,

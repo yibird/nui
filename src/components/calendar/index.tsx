@@ -2,7 +2,7 @@ import { computed, Scroll, signal, Text, View } from "nsh";
 import type { JSX } from "nsh";
 import { buildCalendarMonth, isSameDay, isSameMonth, pad2, parseDate, type CalendarCellData } from "../_utils/date";
 import { useMergedState } from "../_hooks";
-import { PopupOverlay } from "../_internal";
+import { motionDuration, PopupOverlay } from "../_internal";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
@@ -72,6 +72,14 @@ export function Calendar(props: CalendarProps): JSX.Element {
     return false;
   };
 
+  const clampToValidRange = (d: Date): Date => {
+    const min = minDate();
+    const max = maxDate();
+    if (min && startOfDay(d) < startOfDay(min)) return new Date(min.getTime());
+    if (max && startOfDay(d) > startOfDay(max)) return new Date(max.getTime());
+    return d;
+  };
+
   const commitValue = (next: Date, source: SelectInfo["source"], panelChanged = false) => {
     const prev = rawValue();
     setRawValue(next);
@@ -111,7 +119,7 @@ export function Calendar(props: CalendarProps): JSX.Element {
   const yearRows = () => YEAR_ROWS;
 
   const renderSelectButton = (
-    label: string,
+    label: () => string,
     openSig: typeof yearOpen,
     refSig: typeof yearBtnRef,
     onToggle: () => void,
@@ -134,7 +142,7 @@ export function Calendar(props: CalendarProps): JSX.Element {
       }}
     >
       <Text style={{ fontSize: fullscreen() ? token().fontSize : token().fontSizeSM, color: token().colorText }}>
-        {label}
+        {() => label()}
       </Text>
       <Down size={11} color={token().colorTextTertiary} />
     </View>
@@ -154,7 +162,7 @@ export function Calendar(props: CalendarProps): JSX.Element {
     >
       <View>
         {renderSelectButton(
-          `${rawValue().getFullYear()}`,
+          () => `${rawValue().getFullYear()}`,
           yearOpen,
           yearBtnRef,
           () => {
@@ -192,7 +200,8 @@ export function Calendar(props: CalendarProps): JSX.Element {
                       role="option"
                       onPress={() => {
                         const cur = rawValue();
-                        const next = new Date(y(), cur.getMonth(), Math.min(cur.getDate(), new Date(y(), cur.getMonth() + 1, 0).getDate()));
+                        const rawNext = new Date(y(), cur.getMonth(), Math.min(cur.getDate(), new Date(y(), cur.getMonth() + 1, 0).getDate()));
+                        const next = clampToValidRange(rawNext);
                         yearOpen.set(false);
                         commitValue(next, "year", true);
                       }}
@@ -226,7 +235,7 @@ export function Calendar(props: CalendarProps): JSX.Element {
       <If when={mode() === "month"}>
         <View>
           {renderSelectButton(
-            calLocale().shortMonths[rawValue().getMonth()] ?? `${rawValue().getMonth() + 1}`,
+            () => calLocale().shortMonths[rawValue().getMonth()] ?? `${rawValue().getMonth() + 1}`,
             monthOpen,
             monthBtnRef,
             () => {
@@ -269,11 +278,12 @@ export function Calendar(props: CalendarProps): JSX.Element {
                             ? undefined
                             : () => {
                                 const cur = rawValue();
-                                const next = new Date(
+                                const rawNext = new Date(
                                   cur.getFullYear(),
                                   m(),
                                   Math.min(cur.getDate(), new Date(cur.getFullYear(), m() + 1, 0).getDate()),
                                 );
+                                const next = clampToValidRange(rawNext);
                                 monthOpen.set(false);
                                 commitValue(next, "month", true);
                               }
@@ -315,23 +325,37 @@ export function Calendar(props: CalendarProps): JSX.Element {
         style={{
           flexDirection: "row",
           borderRadius: fullscreen() ? token().borderRadius : token().borderRadiusSM,
-          borderWidth: 1,
-          borderColor: token().colorBorder,
           overflow: "hidden",
         }}
       >
         {(["month", "year"] as CalendarMode[]).map((m, idx) => {
           const active = () => mode() === m;
+          const r = () => (fullscreen() ? token().borderRadius : token().borderRadiusSM);
           return (
             <View
               role="button"
+              focusable
+              focusVisibleStyle={{
+                outlineWidth: 2,
+                outlineOffset: 1,
+                outlineColor: token().colorPrimaryBorder,
+                outlineStyle: "solid",
+              }}
+              hoverStyle={active() ? undefined : { backgroundColor: token().controlItemBgHover }}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") changeMode(m); }}
               onPress={() => changeMode(m)}
               style={{
-                height: fullscreen() ? 30 : 22,
+                height: fullscreen() ? 32 : 24,
                 paddingHorizontal: fullscreen() ? 12 : 8,
                 alignItems: "center",
                 justifyContent: "center",
-                borderLeftWidth: idx === 1 ? 1 : 0,
+                borderWidth: 1,
+                marginLeft: idx === 1 ? -1 : 0,
+                zIndex: active() ? 1 : 0,
+                borderTopLeftRadius: idx === 0 ? r() : 0,
+                borderBottomLeftRadius: idx === 0 ? r() : 0,
+                borderTopRightRadius: idx === 1 ? r() : 0,
+                borderBottomRightRadius: idx === 1 ? r() : 0,
                 borderColor: active() ? token().colorPrimary : token().colorBorder,
                 backgroundColor: active() ? token().colorPrimaryBg : token().colorBgContainer,
                 cursor: "pointer",
@@ -369,16 +393,18 @@ export function Calendar(props: CalendarProps): JSX.Element {
       )}
     >
       <View class={semantic().classes.header} style={semantic().styles.header}>
-        {props.headerRender
-          ? renderNode(
-              props.headerRender({
+        <If when={Boolean(props.headerRender)} else={renderDefaultHeader()}>
+          {() =>
+            renderNode(
+              props.headerRender!({
                 value: rawValue(),
                 type: mode(),
-                onChange: (next) => commitValue(next, "customize", true),
+                onChange: (next) => commitValue(clampToValidRange(next), "customize", true),
                 onTypeChange: changeMode,
               }),
             )
-          : renderDefaultHeader()}
+          }
+        </If>
       </View>
 
       <View
@@ -440,7 +466,7 @@ export function Calendar(props: CalendarProps): JSX.Element {
                         const customInner = () => {
                           if (props.cellRender) {
                             return props.cellRender(cellDate(), {
-                              originNode: originLabel,
+                              originNode: fullscreen() ? null : originLabel,
                               today,
                               type: "month",
                             });
@@ -453,20 +479,50 @@ export function Calendar(props: CalendarProps): JSX.Element {
                           <View
                             class={semantic().classes.item}
                             disabled={disabled()}
+                            focusable={!disabled()}
+                            focusVisibleStyle={{
+                              outlineWidth: 2,
+                              outlineOffset: -1,
+                              outlineColor: token().colorPrimaryBorder,
+                              outlineStyle: "solid",
+                            }}
+                            onKeyDown={
+                              disabled()
+                                ? undefined
+                                : (e) => {
+                                    if (e.key === "Enter" || e.key === " ") {
+                                      const cur = rawValue();
+                                      const next = clampToValidRange(
+                                        new Date(
+                                          cur.getFullYear(),
+                                          m(),
+                                          Math.min(cur.getDate(), new Date(cur.getFullYear(), m() + 1, 0).getDate()),
+                                        ),
+                                      );
+                                      commitValue(next, "month", true);
+                                    }
+                                  }
+                            }
                             onPress={
                               disabled()
                                 ? undefined
                                 : () => {
                                     const cur = rawValue();
-                                    const next = new Date(
-                                      cur.getFullYear(),
-                                      m(),
-                                      Math.min(cur.getDate(), new Date(cur.getFullYear(), m() + 1, 0).getDate()),
+                                    const next = clampToValidRange(
+                                      new Date(
+                                        cur.getFullYear(),
+                                        m(),
+                                        Math.min(cur.getDate(), new Date(cur.getFullYear(), m() + 1, 0).getDate()),
+                                      ),
                                     );
                                     commitValue(next, "month", true);
                                   }
                             }
-                            hoverStyle={disabled() ? undefined : { backgroundColor: token().controlItemBgHover }}
+                            hoverStyle={
+                              disabled() || !fullscreen() || selected()
+                                ? undefined
+                                : { backgroundColor: token().controlItemBgHover }
+                            }
                             style={mergeStyles(
                               {
                                 flex: 1,
@@ -489,7 +545,7 @@ export function Calendar(props: CalendarProps): JSX.Element {
                                 justifyContent: fullscreen() ? "flex-start" : "center",
                                 cursor: disabled() ? undefined : "pointer",
                                 transitionProperty: "background-color",
-                                transitionDuration: fullscreen() ? 300 : 200,
+                                transitionDuration: motionDuration(token(), fullscreen() ? 300 : 200),
                               },
                               semantic().styles.item,
                             )}
@@ -499,6 +555,11 @@ export function Calendar(props: CalendarProps): JSX.Element {
                               else={
                                 <>
                                   <View
+                                    hoverStyle={
+                                      disabled() || fullscreen() || selected()
+                                        ? undefined
+                                        : { backgroundColor: token().controlItemBgHover }
+                                    }
                                     style={
                                       fullscreen()
                                         ? { alignSelf: "flex-end", height: 24, justifyContent: "center" }
@@ -507,17 +568,21 @@ export function Calendar(props: CalendarProps): JSX.Element {
                                             height: 24,
                                             paddingHorizontal: 8,
                                             borderRadius: token().borderRadiusSM,
+                                            borderWidth: isCurMonth() && !selected() ? 1 : 0,
+                                            borderColor: token().colorPrimary,
                                             backgroundColor: selected() ? token().colorPrimary : "transparent",
                                             alignItems: "center",
                                             justifyContent: "center",
                                             transitionProperty: "background-color",
-                                            transitionDuration: 200,
+                                            transitionDuration: motionDuration(token(), 200),
                                           }
                                     }
                                   >
-                                    {originLabel}
+                                    {!fullscreen() && props.cellRender
+                                      ? renderNode(customInner(), { fontSize: token().fontSizeSM, color: token().colorText })
+                                      : originLabel}
                                   </View>
-                                  <If when={fullscreen() && customInner() !== undefined}>
+                                  <If when={fullscreen() && customInner() !== undefined && customInner() !== null}>
                                     <View
                                       class={semantic().classes.itemContent}
                                       style={mergeStyles({ width: "100%", marginTop: 4 }, semantic().styles.itemContent)}
@@ -633,7 +698,7 @@ export function Calendar(props: CalendarProps): JSX.Element {
                       const customInner = () => {
                         if (props.cellRender) {
                           return props.cellRender(cell().date, {
-                            originNode: dateText,
+                            originNode: fullscreen() ? null : dateText,
                             today,
                             type: "date",
                           });
@@ -646,11 +711,27 @@ export function Calendar(props: CalendarProps): JSX.Element {
                         <View
                           class={semantic().classes.item}
                           disabled={disabled()}
-                          onPress={disabled() ? undefined : () => commitValue(cell().date, "date")}
-                          hoverStyle={
+                          focusable={!disabled()}
+                          focusVisibleStyle={{
+                            outlineWidth: 2,
+                            outlineOffset: -1,
+                            outlineColor: token().colorPrimaryBorder,
+                            outlineStyle: "solid",
+                          }}
+                          onKeyDown={
                             disabled()
                               ? undefined
-                              : { backgroundColor: fullscreen() ? token().controlItemBgHover : undefined }
+                              : (e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    commitValue(cell().date, "date");
+                                  }
+                                }
+                          }
+                          onPress={disabled() ? undefined : () => commitValue(cell().date, "date")}
+                          hoverStyle={
+                            disabled() || !fullscreen() || selected()
+                              ? undefined
+                              : { backgroundColor: token().controlItemBgHover }
                           }
                           style={mergeStyles(
                             fullscreen()
@@ -672,7 +753,7 @@ export function Calendar(props: CalendarProps): JSX.Element {
                                       : "transparent",
                                   cursor: disabled() ? undefined : "pointer",
                                   transitionProperty: "background-color",
-                                  transitionDuration: 300,
+                                  transitionDuration: motionDuration(token(), 300),
                                 }
                               : {
                                   flex: 1,
@@ -690,7 +771,7 @@ export function Calendar(props: CalendarProps): JSX.Element {
                               fullscreen() ? (
                                 <>
                                   <View style={{ alignSelf: "flex-end", height: 24, justifyContent: "center" }}>{dateText}</View>
-                                  <If when={customInner() !== undefined}>
+                                  <If when={customInner() !== undefined && customInner() !== null}>
                                     <View
                                       class={semantic().classes.itemContent}
                                       style={mergeStyles({ width: "100%", minHeight: 86 }, semantic().styles.itemContent)}
@@ -707,8 +788,9 @@ export function Calendar(props: CalendarProps): JSX.Element {
                                       : { backgroundColor: token().controlItemBgHover }
                                   }
                                   style={{
-                                    width: 24,
+                                    minWidth: 24,
                                     height: 24,
+                                    paddingHorizontal: props.cellRender ? 4 : 0,
                                     borderRadius: token().borderRadiusSM,
                                     alignItems: "center",
                                     justifyContent: "center",
@@ -720,10 +802,12 @@ export function Calendar(props: CalendarProps): JSX.Element {
                                     borderWidth: cell().isToday && !selected() ? 1 : 0,
                                     borderColor: token().colorPrimary,
                                     transitionProperty: "background-color",
-                                    transitionDuration: 200,
+                                    transitionDuration: motionDuration(token(), 200),
                                   }}
                                 >
-                                  {dateText}
+                                  {props.cellRender
+                                    ? renderNode(customInner(), { fontSize: token().fontSizeSM, color: token().colorText })
+                                    : dateText}
                                 </View>
                               )
                             }

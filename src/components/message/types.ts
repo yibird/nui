@@ -38,7 +38,7 @@ export interface ConfigOptions {
 
 export interface ArgsProps {
   content: JSX.Element;
-  duration?: number;
+  duration?: number | null | false;
   type?: NoticeType;
   onClose?: () => void;
   icon?: JSX.Element;

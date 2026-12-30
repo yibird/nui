@@ -1,15 +1,21 @@
-import { computed, View } from "nsh";
-import type { JSX, TextStyle } from "nsh";
+import { cleanup, computed, context, signal, View } from "nsh";
+import type { JSX, TextStyle, ViewStyle } from "nsh";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
-import { cx, mergeStyles } from "../_utils/style";
-import { Loading } from "../_icons";
+import { cx, mergeStyles, parseSize } from "../_utils/style";
+import { Loading, renderTintedNode } from "../_icons";
 import { useToken } from "../../theme";
 import type { ItemPlacement, ItemPosition, TimelineMode, TimelineVariant, TimelineItemType, TimelineItemProps, TimelineProps } from "./types";
 
 export type { TimelineColor, ItemPlacement, ItemPosition, TimelineMode, TimelineVariant, TimelineSemanticName, TimelineItemType, TimelineItemProps, TimelineProps } from "./types";
 
 export const TIMELINE_ITEM_MARK = "_NUI_TIMELINE_ITEM";
+
+interface TimelineCollectionCtx {
+  registerItem: (item: TimelineItemType) => () => void;
+}
+
+const TimelineCollectionContext = context<TimelineCollectionCtx | null>(null);
 
 function resolveDotColor(color: string | undefined, token: Record<string, unknown>): string {
   if (!color || color === "blue" || color === "processing") return String(token.colorPrimary ?? "#1677ff");
@@ -45,7 +51,7 @@ function renderDotNode(
   }
   const custom = item.icon ?? item.dot;
   if (custom !== undefined && custom !== null && custom !== false) {
-    return renderNode(custom, { fontSize: 14, color: dotColor });
+    return renderTintedNode(custom, () => dotColor, { fontSize: 14, color: dotColor });
   }
   if (item.loading) {
     return <Loading size={14} color={dotColor} spin />;
@@ -65,6 +71,13 @@ function renderDotNode(
 }
 
 export function TimelineItem(props: TimelineItemProps): JSX.Element {
+  const ctx = TimelineCollectionContext();
+  if (ctx) {
+    const unregister = ctx.registerItem(props);
+    cleanup(unregister);
+    return <View style={{ display: "none" }} />;
+  }
+
   const { token } = useToken();
   const dotColor = () => resolveDotColor(props.color, token() as unknown as Record<string, unknown>);
   const titleNode = () => props.title ?? props.label;
@@ -97,6 +110,14 @@ export function TimelineItem(props: TimelineItemProps): JSX.Element {
 
 function TimelineComponent(props: TimelineProps): JSX.Element {
   const { token } = useToken();
+  const childItems = signal<TimelineItemType[]>([]);
+
+  const registerItem = (item: TimelineItemType) => {
+    childItems.update((prev) => [...prev, item]);
+    return () => {
+      childItems.update((prev) => prev.filter((it) => it !== item));
+    };
+  };
 
   const semantic = computed(() => resolveSemantic(props, props.classes, props.styles));
   const orientation = () => props.orientation ?? props.direction ?? "vertical";
@@ -106,7 +127,8 @@ function TimelineComponent(props: TimelineProps): JSX.Element {
   const hasPending = () => props.pending !== undefined && props.pending !== false && props.pending !== null;
 
   const builtItems = (): Array<TimelineItemType & { _isPending?: boolean }> => {
-    const base: Array<TimelineItemType & { _isPending?: boolean }> = [...(props.items ?? [])];
+    const source = props.items !== undefined ? props.items : childItems();
+    const base: Array<TimelineItemType & { _isPending?: boolean }> = [...source];
     if (hasPending()) {
       base.push({
         key: "__nui_timeline_pending__",
@@ -125,7 +147,11 @@ function TimelineComponent(props: TimelineProps): JSX.Element {
   const hasSplitTitles = () => {
     const m = mode();
     if (m === "alternate") return true;
-    return builtItems().some((it) => (it.title ?? it.label) !== undefined && (it.title ?? it.label) !== null);
+    return builtItems().some(
+      (it) =>
+        ((it.title ?? it.label) !== undefined && (it.title ?? it.label) !== null) ||
+        normalizePlacement(it.placement ?? it.position) !== undefined,
+    );
   };
 
   const contentTextStyle = (): TextStyle => ({
@@ -187,7 +213,12 @@ function TimelineComponent(props: TimelineProps): JSX.Element {
         props.style,
       )}
     >
-      <If when={builtItems().length > 0} else={props.children}>
+      <If when={props.items === undefined && props.children !== undefined}>
+        <TimelineCollectionContext.Provider value={{ registerItem }}>
+          <View style={{ display: "none" }}>{props.children}</View>
+        </TimelineCollectionContext.Provider>
+      </If>
+      <If when={builtItems().length > 0}>
         <Each of={builtItems()} key={(it, idx) => it.key ?? idx}>
           {(item, index) => {
             const isLast = () => index() === builtItems().length - 1;
@@ -195,8 +226,16 @@ function TimelineComponent(props: TimelineProps): JSX.Element {
             const dotColor = () => resolveDotColor(item().color, token() as unknown as Record<string, unknown>);
             const railDashed = () => Boolean(item()._isPending || nextIsPending());
             const side = () => itemSide(item(), index());
-            const titleFlex = () =>
-              typeof props.titleSpan === "number" ? props.titleSpan : mode() === "alternate" ? 1 : 0.45;
+            const titleColumnStyle = (): ViewStyle => {
+              const span = props.titleSpan;
+              if (typeof span === "string") {
+                return { width: parseSize(span), flexShrink: 0 };
+              }
+              if (typeof span === "number") {
+                return span > 2 ? { width: span, flexShrink: 0 } : { flex: span };
+              }
+              return { flex: mode() === "alternate" ? 1 : 0.45 };
+            };
 
             return (
               <If
@@ -220,10 +259,11 @@ function TimelineComponent(props: TimelineProps): JSX.Element {
                       <View
                         class={cx(semantic().classes.itemTitle, item().classes?.itemTitle)}
                         style={mergeStyles(
+                          mode() === "end" ? { flex: 1 } : titleColumnStyle(),
                           {
-                            flex: titleFlex(),
                             paddingRight: 12,
                             paddingTop: 1,
+                            paddingBottom: side() === "end" && !isLast() ? 20 : 0,
                             alignItems: "flex-end",
                           },
                           semantic().styles.itemTitle,
@@ -306,8 +346,8 @@ function TimelineComponent(props: TimelineProps): JSX.Element {
                       <View
                         class={cx(semantic().classes.itemContent, item().classes?.itemContent)}
                         style={mergeStyles(
+                          hasSplitTitles() && mode() === "end" ? titleColumnStyle() : { flex: 1 },
                           {
-                            flex: 1,
                             paddingLeft: 12,
                             paddingBottom: isLast() ? 0 : 20,
                             alignItems: "flex-start",
@@ -316,7 +356,7 @@ function TimelineComponent(props: TimelineProps): JSX.Element {
                           item().styles?.itemContent,
                         )}
                       >
-                        {side() === "end" && mode() === "alternate"
+                        {side() === "end"
                           ? renderLabel(item(), index(), "flex-start")
                           : renderContent(item(), index(), "flex-start")}
                       </View>

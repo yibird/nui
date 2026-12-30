@@ -1,13 +1,14 @@
-import { batch, cleanup, computed, context, effect, Image as NshImage, Overlay, signal, Text, View } from "nsh";
+import { Animated, batch, cleanup, computed, context, createAnimatedValue, effect, Image as NshImage, Overlay, signal, Text, View } from "nsh";
 import type { ImageAsset, JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
 import { Button } from "nsh/base";
+import { EASE_OUT } from "../_constant/motion";
 import { useMergedState } from "../_hooks";
 import { genUid, renderNode } from "../_utils/render";
 import { resolveSemantic, type SemanticClassNames, type SemanticStyles } from "../_utils/semantic";
 import { clamp, cx, mergeStyles, parseSize } from "../_utils/style";
 import { useToken } from "../../theme";
 import { useLocale } from "../config-provider";
-import { Close, Eye, Left, Reload, Right, RotateLeft, RotateRight, SwapHorizontal, SwapVertical, ZoomIn, ZoomOut } from "../_icons";
+import { Close, Eye, Left, Loading, Reload, Right, RotateLeft, RotateRight, SwapHorizontal, SwapVertical, ZoomIn, ZoomOut } from "../_icons";
 import type { ImagePopupSemanticName, PreviewConfig, GroupPreviewConfig, ImageProps, ImagePreviewGroupProps } from "./types";
 
 export type { ImageSemanticName, ImagePopupSemanticName, PreviewToolbarInfo, PreviewConfig, GroupPreviewConfig, ImageProps, PreviewGroupItem, ImagePreviewGroupProps } from "./types";
@@ -16,10 +17,13 @@ interface PreviewEntry {
   id: string;
   src: string | ImageAsset;
   alt?: string;
+  fallback?: string | ImageAsset;
 }
 
 interface PreviewGroupContextValue {
   inGroup: boolean;
+  previewEnabled: () => boolean;
+  mask: () => PreviewConfig["mask"];
   register: (entry: PreviewEntry) => void;
   unregister: (id: string) => void;
   update: (entry: PreviewEntry) => void;
@@ -28,6 +32,8 @@ interface PreviewGroupContextValue {
 
 const PreviewGroupContext = context<PreviewGroupContextValue>({
   inGroup: false,
+  previewEnabled: () => true,
+  mask: () => undefined,
   register: () => {},
   unregister: () => {},
   update: () => {},
@@ -59,7 +65,64 @@ function LightboxOverlay(props: LightboxProps): JSX.Element {
   const flipX = signal(false);
   const flipY = signal(false);
   const failedSet = signal<Record<number, boolean>>({});
+  effect(() => {
+    void props.items;
+    failedSet.set({});
+  });
   const overlayRootRef = signal<ViewRef | null>(null);
+  const mounted = signal(Boolean(props.open));
+  const maskOpacity = createAnimatedValue(props.open ? 1 : 0);
+  const enterScale = createAnimatedValue(props.open ? 1 : 0.92);
+  let enterAnim: { start: (cb?: (r: { finished: boolean }) => void) => void; stop: () => void } | null = null;
+  let animGen = 0;
+  let wasOpen = Boolean(props.open);
+  effect(() => {
+    const isOpen = Boolean(props.open);
+    animGen += 1;
+    const gen = animGen;
+    enterAnim?.stop();
+    enterAnim = null;
+    if (isOpen) {
+      const openingFresh = !mounted();
+      mounted.set(true);
+      wasOpen = true;
+      if (token().motion === false) {
+        maskOpacity.set(1);
+        enterScale.set(1);
+        return;
+      }
+      if (openingFresh) {
+        maskOpacity.set(0);
+        enterScale.set(0.92);
+      }
+      enterAnim = Animated.parallel([
+        Animated.timing(maskOpacity, { toValue: 1, duration: 200, easing: EASE_OUT }),
+        Animated.timing(enterScale, { toValue: 1, duration: 200, easing: EASE_OUT }),
+      ]);
+      enterAnim.start();
+    } else if (wasOpen || mounted()) {
+      wasOpen = false;
+      if (token().motion === false) {
+        maskOpacity.set(0);
+        enterScale.set(0.92);
+        mounted.set(false);
+        return;
+      }
+      enterAnim = Animated.parallel([
+        Animated.timing(maskOpacity, { toValue: 0, duration: 150, easing: EASE_OUT }),
+        Animated.timing(enterScale, { toValue: 0.92, duration: 150, easing: EASE_OUT }),
+      ]);
+      enterAnim.start(({ finished }) => {
+        if (finished && gen === animGen && !props.open) {
+          mounted.set(false);
+        }
+      });
+    }
+  });
+  cleanup(() => {
+    animGen += 1;
+    enterAnim?.stop();
+  });
 
   const resetTransform = () => {
     batch(() => {
@@ -70,8 +133,14 @@ function LightboxOverlay(props: LightboxProps): JSX.Element {
     });
   };
 
-  const minS = () => props.minScale ?? 0.25;
-  const maxS = () => props.maxScale ?? 8;
+  effect(() => {
+    void props.open;
+    void props.current;
+    resetTransform();
+  });
+
+  const minS = () => props.minScale ?? 1;
+  const maxS = () => props.maxScale ?? 50;
   const stepS = () => props.scaleStep ?? 0.5;
 
   const zoomIn = () => scale.set(clamp(Math.round((scale() + stepS()) * 100) / 100, minS(), maxS()));
@@ -97,7 +166,9 @@ function LightboxOverlay(props: LightboxProps): JSX.Element {
     props.onClose();
   };
 
-  const toolBtnStyle: ViewStyle = {
+  const dur = () => (token().motion === false ? 0 : 300);
+
+  const toolBtnStyle = (): ViewStyle => ({
     width: 42,
     height: 42,
     borderRadius: 21,
@@ -105,8 +176,8 @@ function LightboxOverlay(props: LightboxProps): JSX.Element {
     justifyContent: "center",
     cursor: "pointer",
     transitionProperty: "background-color",
-    transitionDuration: 300,
-  };
+    transitionDuration: dur(),
+  });
 
   const navBtnStyle = (side: "left" | "right"): ViewStyle => ({
     position: "absolute",
@@ -123,11 +194,11 @@ function LightboxOverlay(props: LightboxProps): JSX.Element {
     zIndex: 5,
     cursor: "pointer",
     transitionProperty: "background-color",
-    transitionDuration: 300,
+    transitionDuration: dur(),
   });
 
   return (
-    <If when={props.open && total() > 0}>
+    <If when={mounted() && total() > 0}>
       {() => {
         const actions = {
           onFlipY: toggleFlipY,
@@ -158,25 +229,25 @@ function LightboxOverlay(props: LightboxProps): JSX.Element {
                 props.popupStyles?.actions,
               )}
             >
-              <Button accessibilityLabel="Flip vertical" hoverStyle={{ backgroundColor: "rgba(255,255,255,0.12)" }} onPress={toggleFlipY} style={toolBtnStyle}>
+              <Button accessibilityLabel="Flip vertical" hoverStyle={{ backgroundColor: "rgba(255,255,255,0.12)" }} onPress={toggleFlipY} style={toolBtnStyle()}>
                 <SwapVertical size={18} color="rgba(255,255,255,0.65)" />
               </Button>
-              <Button accessibilityLabel="Flip horizontal" hoverStyle={{ backgroundColor: "rgba(255,255,255,0.12)" }} onPress={toggleFlipX} style={toolBtnStyle}>
+              <Button accessibilityLabel="Flip horizontal" hoverStyle={{ backgroundColor: "rgba(255,255,255,0.12)" }} onPress={toggleFlipX} style={toolBtnStyle()}>
                 <SwapHorizontal size={18} color="rgba(255,255,255,0.65)" />
               </Button>
-              <Button accessibilityLabel="Rotate left" hoverStyle={{ backgroundColor: "rgba(255,255,255,0.12)" }} onPress={rotateLeft} style={toolBtnStyle}>
+              <Button accessibilityLabel="Rotate left" hoverStyle={{ backgroundColor: "rgba(255,255,255,0.12)" }} onPress={rotateLeft} style={toolBtnStyle()}>
                 <RotateLeft size={18} color="rgba(255,255,255,0.65)" />
               </Button>
-              <Button accessibilityLabel="Rotate right" hoverStyle={{ backgroundColor: "rgba(255,255,255,0.12)" }} onPress={rotateRight} style={toolBtnStyle}>
+              <Button accessibilityLabel="Rotate right" hoverStyle={{ backgroundColor: "rgba(255,255,255,0.12)" }} onPress={rotateRight} style={toolBtnStyle()}>
                 <RotateRight size={18} color="rgba(255,255,255,0.65)" />
               </Button>
-              <Button accessibilityLabel="Zoom out" disabled={scale() <= minS()} hoverStyle={scale() <= minS() ? undefined : { backgroundColor: "rgba(255,255,255,0.12)" }} onPress={zoomOut} style={toolBtnStyle}>
+              <Button accessibilityLabel="Zoom out" disabled={scale() <= minS()} hoverStyle={scale() <= minS() ? undefined : { backgroundColor: "rgba(255,255,255,0.12)" }} onPress={zoomOut} style={toolBtnStyle()}>
                 <ZoomOut size={18} color={scale() <= minS() ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.65)"} />
               </Button>
-              <Button accessibilityLabel="Zoom in" disabled={scale() >= maxS()} hoverStyle={scale() >= maxS() ? undefined : { backgroundColor: "rgba(255,255,255,0.12)" }} onPress={zoomIn} style={toolBtnStyle}>
+              <Button accessibilityLabel="Zoom in" disabled={scale() >= maxS()} hoverStyle={scale() >= maxS() ? undefined : { backgroundColor: "rgba(255,255,255,0.12)" }} onPress={zoomIn} style={toolBtnStyle()}>
                 <ZoomIn size={18} color={scale() >= maxS() ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.65)"} />
               </Button>
-              <Button accessibilityLabel="Reset" hoverStyle={{ backgroundColor: "rgba(255,255,255,0.12)" }} onPress={resetTransform} style={toolBtnStyle}>
+              <Button accessibilityLabel="Reset" hoverStyle={{ backgroundColor: "rgba(255,255,255,0.12)" }} onPress={resetTransform} style={toolBtnStyle()}>
                 <Reload size={18} color="rgba(255,255,255,0.65)" />
               </Button>
             </View>
@@ -193,14 +264,15 @@ function LightboxOverlay(props: LightboxProps): JSX.Element {
 
         const renderPreviewImage = () => {
           const item = activeItem();
-          const useFallback = Boolean(failedSet()[safeIndex()] && props.fallback);
-          const resolvedSrc = useFallback ? props.fallback! : item?.src;
+          const itemFallback = item?.fallback ?? props.fallback;
+          const useFallback = Boolean(failedSet()[safeIndex()] && itemFallback);
+          const resolvedSrc = useFallback ? itemFallback! : item?.src;
           const imgNode = (
             <NshImage
               src={resolvedSrc}
               accessibilityLabel={item?.alt}
               onError={() => {
-                if (!useFallback && props.fallback) {
+                if (!useFallback && itemFallback) {
                   failedSet.update((prev) => ({ ...prev, [safeIndex()]: true }));
                 }
               }}
@@ -214,7 +286,7 @@ function LightboxOverlay(props: LightboxProps): JSX.Element {
                   { rotate: `${rotate()}deg` },
                 ],
                 transitionProperty: "transform",
-                transitionDuration: 300,
+                transitionDuration: dur(),
               }}
             />
           );
@@ -274,6 +346,7 @@ function LightboxOverlay(props: LightboxProps): JSX.Element {
                     right: 0,
                     bottom: 0,
                     backgroundColor: token().colorBgMask,
+                    opacity: maskOpacity,
                   },
                   props.popupStyles?.mask,
                 )}
@@ -283,7 +356,7 @@ function LightboxOverlay(props: LightboxProps): JSX.Element {
               <Button
                 accessibilityLabel="Close preview"
                 onPress={handleClose}
-                hoverStyle={{ backgroundColor: "rgba(0,0,0,0.2)" }}
+                hoverStyle={{ backgroundColor: "rgba(0,0,0,0.65)" }}
                 class={props.popupClasses?.close}
                 style={mergeStyles(
                   {
@@ -293,13 +366,15 @@ function LightboxOverlay(props: LightboxProps): JSX.Element {
                     width: 42,
                     height: 42,
                     borderRadius: 21,
-                    backgroundColor: "rgba(0,0,0,0.1)",
+                    backgroundColor: "rgba(0,0,0,0.45)",
+                    borderWidth: 1,
+                    borderColor: "rgba(255,255,255,0.28)",
                     alignItems: "center",
                     justifyContent: "center",
                     zIndex: 6,
                     cursor: "pointer",
                     transitionProperty: "background-color",
-                    transitionDuration: 300,
+                    transitionDuration: dur(),
                   },
                   props.popupStyles?.close,
                 )}
@@ -317,6 +392,8 @@ function LightboxOverlay(props: LightboxProps): JSX.Element {
                     alignItems: "center",
                     justifyContent: "center",
                     pointerEvents: "box-none",
+                    opacity: maskOpacity,
+                    transform: [{ scale: enterScale }],
                   },
                   props.popupStyles?.body,
                 )}
@@ -418,6 +495,8 @@ export function ImagePreviewGroup(props: ImagePreviewGroupProps): JSX.Element {
 
   const ctxValue: PreviewGroupContextValue = {
     inGroup: true,
+    previewEnabled: isPreviewEnabled,
+    mask: () => previewCfg().mask,
     register: (entry) => {
       registered.update((list) =>
         list.some((item) => item.id === entry.id) ? list : [...list, entry],
@@ -434,7 +513,11 @@ export function ImagePreviewGroup(props: ImagePreviewGroupProps): JSX.Element {
     openAt: (id) => {
       if (!isPreviewEnabled()) return;
       const list = items();
-      const idx = list.findIndex((item) => item.id === id);
+      let idx = list.findIndex((item) => item.id === id);
+      if (idx < 0) {
+        const regIdx = registered().findIndex((item) => item.id === id);
+        if (regIdx >= 0 && regIdx < list.length) idx = regIdx;
+      }
       const targetIdx = idx >= 0 ? idx : fallbackIdx();
       setCurrent(targetIdx);
       setOpen(true);
@@ -461,6 +544,8 @@ export function ImagePreviewGroup(props: ImagePreviewGroupProps): JSX.Element {
         actionsRender={previewCfg().actionsRender ?? previewCfg().toolbarRender}
         countRender={previewCfg().countRender}
         imageRender={previewCfg().imageRender}
+        popupClasses={previewCfg().classes}
+        popupStyles={previewCfg().styles}
       />
     </PreviewGroupContext.Provider>
   );
@@ -484,7 +569,7 @@ function ImageBase(props: ImageProps): JSX.Element {
 
   const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
 
-  const previewEnabled = () => props.preview !== false;
+  const previewEnabled = () => props.preview !== false && (!groupCtx.inGroup || groupCtx.previewEnabled());
   const previewCfg = (): PreviewConfig =>
     typeof props.preview === "object" && props.preview !== null ? props.preview : {};
 
@@ -503,9 +588,9 @@ function ImageBase(props: ImageProps): JSX.Element {
     if (src !== undefined) {
       if (!registeredInGroup) {
         registeredInGroup = true;
-        groupCtx.register({ id: uid, src, alt: props.alt });
+        groupCtx.register({ id: uid, src, alt: props.alt, fallback: props.fallback });
       } else {
-        groupCtx.update({ id: uid, src, alt: props.alt });
+        groupCtx.update({ id: uid, src, alt: props.alt, fallback: props.fallback });
       }
     } else if (registeredInGroup) {
       registeredInGroup = false;
@@ -539,10 +624,23 @@ function ImageBase(props: ImageProps): JSX.Element {
 
   const w = () => parseSize(props.width);
   const h = () => parseSize(props.height);
-  const maskEnabled = () => previewEnabled() && previewCfg().mask !== false;
+  const effectiveMask = () => (previewCfg().mask !== undefined ? previewCfg().mask : groupCtx.inGroup ? groupCtx.mask() : undefined);
+  const maskEnabled = () => previewEnabled() && effectiveMask() !== false;
 
   return (
     <View
+      role={previewEnabled() ? "button" : undefined}
+      focusable={previewEnabled() ? true : undefined}
+      focusVisibleStyle={
+        previewEnabled()
+          ? {
+              outlineWidth: 2,
+              outlineOffset: 1,
+              outlineColor: token().colorPrimaryBorder,
+              outlineStyle: "solid",
+            }
+          : undefined
+      }
       class={cx(props.rootClass, props.class, sem().classes.root)}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
@@ -573,7 +671,7 @@ function ImageBase(props: ImageProps): JSX.Element {
             backgroundColor: token().colorFillAlter,
           }}
         >
-          {props.placeholder}
+          {props.placeholder === true ? <Loading size={18} color={token().colorPrimary} spin /> : props.placeholder}
         </View>
       </If>
 
@@ -616,13 +714,13 @@ function ImageBase(props: ImageProps): JSX.Element {
               opacity: hovered() ? 1 : 0,
               pointerEvents: "none",
               transitionProperty: "opacity",
-              transitionDuration: 300,
+              transitionDuration: token().motion === false ? 0 : 300,
             },
             sem().styles.cover,
           )}
         >
           {() => {
-            const custom = previewCfg().mask;
+            const custom = effectiveMask();
             if (custom !== undefined && custom !== true && custom !== false) {
               return renderNode(custom, { fontSize: 14, color: "#ffffff" });
             }
@@ -653,6 +751,8 @@ function ImageBase(props: ImageProps): JSX.Element {
           actionsRender={previewCfg().actionsRender ?? previewCfg().toolbarRender}
           countRender={previewCfg().countRender}
           imageRender={previewCfg().imageRender}
+          popupClasses={previewCfg().classes}
+          popupStyles={previewCfg().styles}
         />
       </If>
     </View>

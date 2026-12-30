@@ -2,7 +2,7 @@ import { computed, View } from "nsh";
 import type { JSX, TextStyle } from "nsh";
 import { useFloating } from "../_hooks";
 import { PopupOverlay, resolveFloatingSurfaceColors, TriggerActionContext } from "../_internal";
-import { renderNode } from "../_utils/render";
+import { renderTintedNode } from "../_icons";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
@@ -29,7 +29,6 @@ export function Popover(props: PopoverProps): JSX.Element {
     mouseEnterDelay: () => props.mouseEnterDelay,
     mouseLeaveDelay: () => props.mouseLeaveDelay,
     onOpenChange: (next) => props.onOpenChange?.(next),
-    afterOpenChange: (next) => props.afterOpenChange?.(next),
   });
 
   const semantic = computed(() => resolveSemantic(props, props.classes, props.styles));
@@ -75,8 +74,14 @@ export function Popover(props: PopoverProps): JSX.Element {
         easing="outCirc"
         arrow={showArrow()}
         arrowColor={surface().bg}
+        arrowPointAtCenter={typeof props.arrow === "object" && Boolean(props.arrow.pointAtCenter)}
+        arrowClass={semantic().classes.arrow}
+        arrowStyle={semantic().styles.arrow}
         offset={showArrow() ? 10 : 6}
         zIndex={props.zIndex ?? token().zIndexPopupBase + 30}
+        destroyOnHidden={props.destroyOnHidden}
+        onEntered={() => props.afterOpenChange?.(true)}
+        onExited={() => props.afterOpenChange?.(false)}
         {...floating.floatingHandlers}
       >
         <View
@@ -100,12 +105,20 @@ export function Popover(props: PopoverProps): JSX.Element {
                 semantic().styles.title,
               )}
             >
-              {renderNode(props.title, titleStyle())}
+              {renderTintedNode(
+                props.title,
+                () => (props.color ? surface().fg : token().colorTextHeading),
+                titleStyle(),
+              )}
             </View>
           </If>
           <If when={hasContent()}>
             <View class={semantic().classes.content} style={semantic().styles.content}>
-              {renderNode(props.content, contentStyle())}
+              {renderTintedNode(
+                props.content,
+                () => (props.color ? surface().fg : token().colorText),
+                contentStyle(),
+              )}
             </View>
           </If>
         </View>

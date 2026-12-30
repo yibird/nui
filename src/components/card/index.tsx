@@ -5,6 +5,7 @@ import { useMergedState } from "../_hooks";
 import { genUid, renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
+import { renderTintedNode } from "../_icons";
 import { useToken } from "../../theme";
 import type { CardProps, CardMetaProps, CardGridProps } from "./types";
 
@@ -29,10 +30,10 @@ function SkeletonBar(props: { width: `${number}%` | number; height?: number; col
         height: props.height ?? 14,
         borderRadius: token().borderRadiusSM,
         backgroundColor: props.color,
-        animationName: "pulse",
-        animationDuration: 1400,
-        animationTimingFunction: "ease-in-out",
-        animationIterationCount: "infinite",
+        animationName: token().motion === false ? undefined : "pulse",
+        animationDuration: token().motion === false ? undefined : 1400,
+        animationTimingFunction: token().motion === false ? undefined : "ease-in-out",
+        animationIterationCount: token().motion === false ? undefined : "infinite",
       }}
     />
   );
@@ -135,10 +136,11 @@ function CardBase(props: CardProps): JSX.Element {
             borderRadius: isInner() ? token().borderRadius : token().borderRadiusLG,
             borderWidth: isOutlined() ? 1 : 0,
             borderColor: hovered() && props.hoverable ? "transparent" : token().colorBorderSecondary,
-            boxShadow: hovered() && props.hoverable ? token().boxShadowCard : !isOutlined() ? token().boxShadowTertiary : undefined,
+            boxShadow: hovered() && props.hoverable ? token().boxShadowCard : undefined,
             overflow: "hidden",
-            transitionProperty: "all",
-            transitionDuration: 200,
+            cursor: props.hoverable ? "pointer" : undefined,
+            transitionProperty: "box-shadow, border-color",
+            transitionDuration: token().motion === false ? 0 : 200,
           },
           sem().styles.root,
           props.style,
@@ -205,16 +207,48 @@ function CardBase(props: CardProps): JSX.Element {
                   marginBottom: -1,
                 }}
               >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: isSmall() ? 16 : 24, flex: 1 }}>
+                <View
+                  onKeyDown={(e) => {
+                    const list = props.tabList ?? [];
+                    if (!list.length || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+                    const step = e.key === "ArrowRight" ? 1 : -1;
+                    let idx = list.findIndex((t) => t.key === activeTab());
+                    for (let i = 0; i < list.length; i += 1) {
+                      idx = idx < 0 ? (step === 1 ? 0 : list.length - 1) : (idx + step + list.length) % list.length;
+                      if (!list[idx]?.disabled) {
+                        setActiveTab(list[idx]!.key);
+                        break;
+                      }
+                    }
+                  }}
+                  style={{ flexDirection: "row", alignItems: "center", gap: isSmall() ? 16 : 24, flex: 1 }}
+                >
                   <Each of={props.tabList ?? []} key={(tab) => tab.key}>
                     {(tab) => {
+                      const tabHovered = signal(false);
                       const isActive = () => activeTab() === tab().key;
                       const isDisabled = () => Boolean(tab().disabled);
+                      const tabFg = () =>
+                        isDisabled()
+                          ? token().colorTextDisabled
+                          : isActive()
+                            ? token().colorPrimary
+                            : tabHovered()
+                              ? token().colorPrimaryHover
+                              : token().colorText;
                       return (
                         <Button
                           disabled={isDisabled()}
                           selected={isActive()}
                           role="tab"
+                          focusVisibleStyle={{
+                            outlineWidth: 2,
+                            outlineOffset: 1,
+                            outlineColor: token().colorPrimaryBorder,
+                            outlineStyle: "solid",
+                          }}
+                          onMouseEnter={() => { if (!isDisabled()) tabHovered.set(true); }}
+                          onMouseLeave={() => tabHovered.set(false)}
                           onPress={() => {
                             if (!isDisabled()) setActiveTab(tab().key);
                           }}
@@ -226,18 +260,18 @@ function CardBase(props: CardProps): JSX.Element {
                             borderBottomWidth: 2,
                             borderBottomColor: isActive() ? token().colorPrimary : "transparent",
                             cursor: isDisabled() ? "not-allowed" : "pointer",
+                            transitionProperty: "color, border-color",
+                            transitionDuration: token().motion === false ? 0 : 200,
                           }}
                         >
-                          <If when={tab().icon !== undefined}>{() => tab().icon}</If>
+                          <If when={tab().icon !== undefined}>
+                            {() => renderTintedNode(tab().icon, tabFg, { fontSize: isSmall() ? token().fontSize : token().fontSizeLG, color: tabFg() })}
+                          </If>
                           {() =>
                             renderNode(tab().label ?? tab().tab, {
                               fontSize: isSmall() ? token().fontSize : token().fontSizeLG,
                               fontWeight: "400",
-                              color: isDisabled()
-                                ? token().colorTextDisabled
-                                : isActive()
-                                  ? token().colorPrimary
-                                  : token().colorText,
+                              color: tabFg(),
                             })
                           }
                         </Button>
@@ -304,26 +338,33 @@ function CardBase(props: CardProps): JSX.Element {
             )}
           >
             <Each of={props.actions ?? []}>
-              {(action, idx) => (
-                <View
-                  style={{
-                    flex: 1,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    marginVertical: isSmall() ? 8 : 12,
-                    borderLeftWidth: idx() > 0 ? 1 : 0,
-                    borderLeftColor: token().colorBorderSecondary,
-                    paddingHorizontal: 8,
-                  }}
-                >
-                  {() =>
-                    renderNode(action(), {
-                      fontSize: token().fontSize,
-                      color: token().colorTextSecondary,
-                    })
-                  }
-                </View>
-              )}
+              {(action, idx) => {
+                const actionHovered = signal(false);
+                const actionColor = () => (actionHovered() ? token().colorPrimary : token().colorTextSecondary);
+                return (
+                  <View
+                    onMouseEnter={() => actionHovered.set(true)}
+                    onMouseLeave={() => actionHovered.set(false)}
+                    style={{
+                      flex: 1,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      marginVertical: isSmall() ? 8 : 12,
+                      borderLeftWidth: idx() > 0 ? 1 : 0,
+                      borderLeftColor: token().colorBorderSecondary,
+                      paddingHorizontal: 8,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {() =>
+                      renderTintedNode(action(), actionColor, {
+                        fontSize: token().fontSize,
+                        color: actionColor(),
+                      })
+                    }
+                  </View>
+                );
+              }}
             </Each>
           </View>
         </If>
@@ -429,14 +470,15 @@ export function CardGrid(props: CardGridProps): JSX.Element {
         {
           width: "33.3333%",
           padding: 24,
-          borderWidth: 0.5,
+          borderRightWidth: 1,
+          borderBottomWidth: 1,
           borderColor: token().colorBorderSecondary,
           backgroundColor: token().colorBgContainer,
           boxShadow: hovered() && isHoverable() ? token().boxShadowCard : undefined,
           zIndex: hovered() && isHoverable() ? 1 : 0,
           cursor: clickable() ? "pointer" : undefined,
           transitionProperty: "box-shadow",
-          transitionDuration: 200,
+          transitionDuration: token().motion === false ? 0 : 200,
         },
         props.style,
       )}

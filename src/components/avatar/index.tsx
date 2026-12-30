@@ -36,6 +36,21 @@ function resolveAvatarPixelSize(
   return 32;
 }
 
+function extractStyleColor(style: unknown): string | undefined {
+  if (!style) return undefined;
+  if (Array.isArray(style)) {
+    for (let i = style.length - 1; i >= 0; i -= 1) {
+      const c = extractStyleColor(style[i]);
+      if (c) return c;
+    }
+    return undefined;
+  }
+  if (typeof style === "object" && "color" in style && typeof (style as { color?: unknown }).color === "string") {
+    return (style as { color: string }).color;
+  }
+  return undefined;
+}
+
 function isImageSource(src: unknown): src is string | ImageAsset {
   if (typeof src === "string" && src.length > 0) return true;
   if (typeof src === "object" && src !== null && "url" in src && typeof (src as ImageAsset).url === "string") {
@@ -96,7 +111,7 @@ function AvatarBase(props: AvatarProps): JSX.Element {
     if (tw <= 0 || s <= 0) return 1;
     const avail = s - gap * 2;
     if (avail <= 0) return 1;
-    return tw > avail ? clamp(avail / tw, 0.35, 1) : 1;
+    return tw > avail ? clamp(avail / tw, 0.01, 1) : 1;
   });
 
   const clickable = () => Boolean(props.onClick || props.onPress);
@@ -104,10 +119,12 @@ function AvatarBase(props: AvatarProps): JSX.Element {
   const rootCls = () =>
     cx(props.rootClass, props.class);
 
+  const resolvedTextColor = () => extractStyleColor(props.style) ?? token().colorTextLightSolid;
+
   const textStyle = computed<TextStyle>(() => ({
     fontSize: fontSize(),
     lineHeight: Math.round(fontSize() * 1.25),
-    color: token().colorTextLightSolid,
+    color: resolvedTextColor(),
     fontWeight: "400",
     textAlign: "center",
   }));
@@ -161,7 +178,7 @@ function AvatarBase(props: AvatarProps): JSX.Element {
           }}
         />
       </If>
-      <IconColorContext.Provider value={() => token().colorTextLightSolid}>
+      <IconColorContext.Provider value={resolvedTextColor}>
         <If when={!hasImageSrc() && hasCustomSrcNode()}>
           {() => props.src as JSX.Element}
         </If>
@@ -321,7 +338,7 @@ export function AvatarGroup(props: AvatarGroupProps): JSX.Element {
               <Text
                 style={{
                   fontSize: pxSize() <= 24 ? 12 : 14,
-                  color: token().colorText,
+                  color: extractStyleColor(props.max?.style) ?? token().colorText,
                   fontWeight: "400",
                 }}
               >

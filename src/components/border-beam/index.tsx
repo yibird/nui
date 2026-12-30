@@ -94,6 +94,17 @@ export function BorderBeam(props: BorderBeamProps): JSX.Element {
   });
 
   const resolvedOutset = () => toNumber(props.outset, 0);
+  const maxOutset = () => {
+    const base = resolvedOutset();
+    const items = props.items;
+    if (!items || items.length === 0) return base;
+    let m = base;
+    for (const it of items) {
+      const o = toNumber(it.outset, base);
+      if (o > m) m = o;
+    }
+    return m;
+  };
 
   const resolvedBeamDefs = computed(() => {
     const items = props.items && props.items.length > 0 ? props.items : undefined;
@@ -119,10 +130,10 @@ export function BorderBeam(props: BorderBeamProps): JSX.Element {
       <Canvas
         style={{
           position: "absolute",
-          top: -resolvedOutset(),
-          left: -resolvedOutset(),
-          right: -resolvedOutset(),
-          bottom: -resolvedOutset(),
+          top: -maxOutset(),
+          left: -maxOutset(),
+          right: -maxOutset(),
+          bottom: -maxOutset(),
           pointerEvents: "none",
         }}
         draw={(ctx, size) => {
@@ -135,6 +146,8 @@ export function BorderBeam(props: BorderBeamProps): JSX.Element {
           const count = beamDefs.length;
           const defaultLineWidth = toNumber(props.lineWidth, 1) || 1;
           const defaultBeamSize = toNumber(props.size, 100) || 100;
+          const baseOutset = resolvedOutset();
+          const outerOutset = maxOutset();
           const rBase = Math.max(0, Math.min(props.borderRadius ?? token().borderRadiusLG, w / 2, h / 2));
 
           ctx.clearRect(0, 0, w, h);
@@ -147,7 +160,9 @@ export function BorderBeam(props: BorderBeamProps): JSX.Element {
             const item = items?.[i];
             const lw = toNumber(item?.lineWidth, defaultLineWidth) || 2;
             const beamLen = Math.max(16, toNumber(item?.size, defaultBeamSize));
-            const pad = Math.max(1, lw / 2);
+            const itemOutset = toNumber(item?.outset, baseOutset);
+            const inset = Math.max(0, outerOutset - itemOutset);
+            const pad = Math.max(1, lw / 2) + inset;
             const rw = Math.max(1, w - pad * 2);
             const rh = Math.max(1, h - pad * 2);
             const r = Math.max(0, Math.min(rBase - pad, rw / 2, rh / 2));
