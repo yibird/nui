@@ -1,6 +1,7 @@
-import { Animated, cleanup, createAnimatedValue, Image, Overlay, signal, View } from "nsh";
+import { Animated, cleanup, createAnimatedValue, effect, Image, Overlay, signal, View } from "nsh";
 import type { Align, JSX, OverlayPosition, Placement, Point, StyleProp, ViewRef, ViewStyle } from "nsh";
 import { useToken } from "../../theme";
+import { useConfig } from "../config-provider";
 import {
   getTransformOrigin,
   mapAntdPlacement,
@@ -8,7 +9,7 @@ import {
   type AntdPlacement,
 } from "../_utils/floating";
 import { cachedSvgUri, createSvgUriCache } from "../_utils/svg";
-import { EASE_OUT, EASE_OUT_CIRC, EASE_OUT_QUINT } from "../_constant/motion";
+import { EASE_IN_OUT, EASE_OUT, EASE_OUT_CIRC, EASE_OUT_QUINT } from "../_constant/motion";
 
 export {
   mapAntdPlacement,
@@ -25,12 +26,18 @@ export interface PopupOverlayProps {
   arrow?: boolean;
   arrowColor?: string;
   arrowOffset?: number;
+  arrowPointAtCenter?: boolean;
+  arrowClass?: string;
+  arrowStyle?: StyleProp<ViewStyle>;
   motion?: "slide" | "zoom" | "fade";
   duration?: number;
   easing?: "outQuint" | "outCirc" | "out";
   onPosition?: (pos: OverlayPosition) => void;
   onPressOutside?: () => void;
   onCancel?: () => void;
+  onEntered?: () => void;
+  onExited?: () => void;
+  destroyOnHidden?: boolean;
   children?: JSX.Element;
   style?: StyleProp<ViewStyle>;
   zIndex?: number;
@@ -62,7 +69,7 @@ function buildArrowSvgUri(placement: Placement, color: string): string {
   });
 }
 
-function getArrowStyle(placement: Placement, align: Align, arrowOffset?: number): ViewStyle {
+function getArrowStyle(placement: Placement, align: Align, arrowOffset?: number, isRtl = false): ViewStyle {
   const isHoriz = placement === "top" || placement === "bottom";
   const base: ViewStyle = {
     position: "absolute",
@@ -71,12 +78,13 @@ function getArrowStyle(placement: Placement, align: Align, arrowOffset?: number)
     pointerEvents: "none",
     zIndex: 1,
   };
+  const effectiveHAlign = isRtl ? (align === "start" ? "end" : align === "end" ? "start" : "center") : align;
   const hPos: ViewStyle =
     arrowOffset !== undefined
       ? { left: arrowOffset - 8 }
-      : align === "start"
+      : effectiveHAlign === "start"
         ? { left: 12 }
-        : align === "end"
+        : effectiveHAlign === "end"
           ? { right: 12 }
           : { left: "50%", marginLeft: -8 };
   const vPos: ViewStyle =
@@ -94,86 +102,215 @@ function getArrowStyle(placement: Placement, align: Align, arrowOffset?: number)
   return { ...base, ...vPos, left: -8 };
 }
 
+function PopupOverlayActive(props: PopupOverlayProps & { onExitedInternal: () => void; hidden?: boolean }) {
+  const { token } = useToken();
+  const cfg = useConfig();
+  const isRtl = () => cfg.direction() === "rtl";
+  const mapped = () => mapAntdPlacement(props.placement ?? "bottomLeft");
+  const init0 = mapped();
+  const motion0 = props.motion ?? "slide";
+  const useMotion0 = token().motion !== false;
+  const isHoriz0 = init0.placement === "top" || init0.placement === "bottom";
+  const initScaleX = useMotion0 && (motion0 === "zoom" || (motion0 === "slide" && !isHoriz0));
+  const initScaleY = useMotion0 && (motion0 === "zoom" || (motion0 === "slide" && isHoriz0));
+
+  const actualPlacement = signal<Placement>(init0.placement);
+  const measuredArrowOffset = signal<number | undefined>(undefined);
+  const opacity = createAnimatedValue(useMotion0 ? 0 : 1);
+  const scaleX = createAnimatedValue(initScaleX ? 0.8 : 1);
+  const scaleY = createAnimatedValue(initScaleY ? 0.8 : 1);
+
+  let animGen = 0;
+  let activeAnim: { stop: () => void } | null = null;
+  let hasEntered = false;
+
+  cleanup(() => {
+    animGen += 1;
+    activeAnim?.stop();
+    activeAnim = null;
+  });
+
+  effect(() => {
+    const isOpen = Boolean(props.open);
+    const init = mapped();
+    const motion = props.motion ?? "slide";
+    const useMotion = token().motion !== false;
+    const dur = useMotion ? (props.duration ?? 200) : 0;
+    const isHoriz = init.placement === "top" || init.placement === "bottom";
+    const animScaleX = useMotion && (motion === "zoom" || (motion === "slide" && !isHoriz));
+    const animScaleY = useMotion && (motion === "zoom" || (motion === "slide" && isHoriz));
+
+    if (isOpen) {
+      actualPlacement.set(init.placement);
+      if (props.arrow && props.arrowPointAtCenter && props.anchor && "measure" in props.anchor && typeof props.anchor.measure === "function") {
+        props.anchor.measure().then((m) => {
+          if (!m) return;
+          const isH = init.placement === "top" || init.placement === "bottom";
+          const aLen = isH ? m.bounds.size.width : m.bounds.size.height;
+          if (aLen > 0 && init.align === "start") {
+            measuredArrowOffset.set(Math.max(12, Math.round(aLen / 2)));
+          } else {
+            measuredArrowOffset.set(undefined);
+          }
+        }).catch(() => {});
+      } else {
+        measuredArrowOffset.set(undefined);
+      }
+      animGen += 1;
+      const gen = animGen;
+      activeAnim?.stop();
+      activeAnim = null;
+      if (!useMotion || dur <= 0) {
+        opacity.set(1);
+        scaleX.set(1);
+        scaleY.set(1);
+        props.onEntered?.();
+      } else {
+        if (!hasEntered) {
+          opacity.set(0);
+          scaleX.set(animScaleX ? 0.8 : 1);
+          scaleY.set(animScaleY ? 0.8 : 1);
+        }
+        const ease =
+          props.easing === "outCirc" || (props.easing === undefined && motion === "zoom")
+            ? EASE_OUT_CIRC
+            : props.easing === "out"
+              ? EASE_OUT
+              : EASE_OUT_QUINT;
+        const anims = [Animated.timing(opacity, { toValue: 1, duration: dur, easing: ease })];
+        if (animScaleX) anims.push(Animated.timing(scaleX, { toValue: 1, duration: dur, easing: ease }));
+        if (animScaleY) anims.push(Animated.timing(scaleY, { toValue: 1, duration: dur, easing: ease }));
+        const anim = anims.length === 1 ? anims[0] : Animated.parallel(anims);
+        activeAnim = anim;
+        anim.start(({ finished }) => {
+          if (finished && gen === animGen && props.open) {
+            activeAnim = null;
+            props.onEntered?.();
+          }
+        });
+      }
+      hasEntered = true;
+    } else {
+      animGen += 1;
+      const gen = animGen;
+      activeAnim?.stop();
+      activeAnim = null;
+      if (!useMotion || dur <= 0) {
+        opacity.set(0);
+        props.onExitedInternal();
+        props.onExited?.();
+        return;
+      }
+      const leaveDur = Math.min(dur, 120);
+      const anims = [Animated.timing(opacity, { toValue: 0, duration: leaveDur, easing: EASE_IN_OUT })];
+      if (animScaleX) anims.push(Animated.timing(scaleX, { toValue: 0.8, duration: leaveDur, easing: EASE_IN_OUT }));
+      if (animScaleY) anims.push(Animated.timing(scaleY, { toValue: 0.8, duration: leaveDur, easing: EASE_IN_OUT }));
+      const anim = anims.length === 1 ? anims[0] : Animated.parallel(anims);
+      activeAnim = anim;
+      anim.start(({ finished }) => {
+        if (finished && gen === animGen && !props.open) {
+          activeAnim = null;
+          props.onExitedInternal();
+          props.onExited?.();
+        }
+      });
+    }
+  });
+
+  const init = () => mapped();
+  return (
+    <Overlay
+      anchor={props.anchor ?? undefined}
+      placement={init().placement}
+      align={init().align}
+      offset={props.offset ?? (props.arrow ? 10 : 4)}
+      margin={props.margin ?? 8}
+      style={{
+        display: props.hidden ? "none" : "flex",
+        zIndex: props.zIndex ?? token().zIndexPopupBase + 50,
+      }}
+      onPosition={(e) => {
+        actualPlacement.set(e.placement);
+        props.onPosition?.(e);
+      }}
+      onPressOutside={() => {
+        if (props.open) props.onPressOutside?.();
+      }}
+      onCancel={() => {
+        if (props.open) props.onCancel?.();
+      }}
+    >
+      <View
+        onMouseEnter={() => {
+          if (props.open) props.onMouseEnter?.();
+        }}
+        onMouseLeave={() => {
+          if (props.open) props.onMouseLeave?.();
+        }}
+        style={[
+          {
+            position: "relative",
+            direction: isRtl() ? "rtl" : "ltr",
+            opacity,
+            pointerEvents: props.open ? "auto" : "none",
+            transformOrigin: getTransformOrigin(actualPlacement(), init().align),
+            transform: [{ scaleX }, { scaleY }],
+          },
+          props.style,
+        ]}
+      >
+        <If when={props.arrow && props.arrowColor}>
+          <View
+            class={props.arrowClass}
+            style={[
+              getArrowStyle(
+                actualPlacement(),
+                init().align,
+                props.arrowOffset ?? measuredArrowOffset(),
+                isRtl(),
+              ),
+              props.arrowStyle,
+            ]}
+          >
+            <Image
+              src={buildArrowSvgUri(actualPlacement(), props.arrowColor!)}
+              style={{ width: "100%", height: "100%", pointerEvents: "none" }}
+            />
+          </View>
+        </If>
+        {props.children}
+      </View>
+    </Overlay>
+  );
+}
+
 /**
  * Shared 12-placement anchored `<Overlay>` matching antdv-next arrow geometry
- * and `slide-up`/`slide-down`/`slide-left`/`slide-right`/`zoom-big` entrance motion.
+ * and `slide-up`/`slide-down`/`slide-left`/`slide-right`/`zoom-big` enter/leave motion.
+ * Lazy-mounts animation resources only while open or playing its exit transition.
  */
 export function PopupOverlay(props: PopupOverlayProps) {
-  const { token } = useToken();
-  const mapped = () => mapAntdPlacement(props.placement ?? "bottomLeft");
+  const active = signal<boolean>(Boolean(props.open));
+  const hasOpened = signal<boolean>(Boolean(props.open));
+  effect(() => {
+    if (props.open) {
+      hasOpened.set(true);
+      if (!active()) active.set(true);
+    }
+  });
+  const keepAlive = () => props.destroyOnHidden === false;
 
   return (
-    <If when={props.open}>
-      {() => {
-        const init = mapped();
-        const motion = props.motion ?? "slide";
-        const useMotion = token().motion !== false;
-        const dur = useMotion ? (props.duration ?? 200) : 0;
-        const isHoriz = init.placement === "top" || init.placement === "bottom";
-        const actualPlacement = signal<Placement>(init.placement);
-
-        const animScaleX = useMotion && (motion === "zoom" || (motion === "slide" && !isHoriz));
-        const animScaleY = useMotion && (motion === "zoom" || (motion === "slide" && isHoriz));
-        const opacity = createAnimatedValue(useMotion ? 0 : 1);
-        const scaleX = createAnimatedValue(animScaleX ? 0.8 : 1);
-        const scaleY = createAnimatedValue(animScaleY ? 0.8 : 1);
-
-        if (useMotion) {
-          const ease =
-            props.easing === "outCirc" || (props.easing === undefined && motion === "zoom")
-              ? EASE_OUT_CIRC
-              : props.easing === "out"
-                ? EASE_OUT
-                : EASE_OUT_QUINT;
-          const anims = [Animated.timing(opacity, { toValue: 1, duration: dur, easing: ease })];
-          if (animScaleX) anims.push(Animated.timing(scaleX, { toValue: 1, duration: dur, easing: ease }));
-          if (animScaleY) anims.push(Animated.timing(scaleY, { toValue: 1, duration: dur, easing: ease }));
-          const anim = anims.length === 1 ? anims[0] : Animated.parallel(anims);
-          anim.start();
-          cleanup(() => anim.stop());
-        }
-
-        return (
-          <Overlay
-            anchor={props.anchor ?? undefined}
-            placement={init.placement}
-            align={init.align}
-            offset={props.offset ?? (props.arrow ? 10 : 4)}
-            margin={props.margin ?? 8}
-            style={{ zIndex: props.zIndex ?? token().zIndexPopupBase + 50 }}
-            onPosition={(e) => {
-              actualPlacement.set(e.placement);
-              props.onPosition?.(e);
-            }}
-            onPressOutside={() => props.onPressOutside?.()}
-            onCancel={() => props.onCancel?.()}
-          >
-            <View
-              onMouseEnter={() => props.onMouseEnter?.()}
-              onMouseLeave={() => props.onMouseLeave?.()}
-              style={[
-                {
-                  position: "relative",
-                  opacity,
-                  transformOrigin: getTransformOrigin(actualPlacement(), init.align),
-                  transform: [{ scaleX }, { scaleY }],
-                },
-                props.style,
-              ]}
-            >
-              <If when={props.arrow && props.arrowColor}>
-                <View style={getArrowStyle(actualPlacement(), init.align, props.arrowOffset)}>
-                  <Image
-                    src={buildArrowSvgUri(actualPlacement(), props.arrowColor!)}
-                    style={{ width: "100%", height: "100%", pointerEvents: "none" }}
-                  />
-                </View>
-              </If>
-              {props.children}
-            </View>
-          </Overlay>
-        );
-      }}
+    <If when={keepAlive() ? hasOpened() : active()}>
+      {() => (
+        <PopupOverlayActive
+          {...props}
+          hidden={keepAlive() && !active()}
+          onExitedInternal={() => {
+            if (!props.open) active.set(false);
+          }}
+        />
+      )}
     </If>
   );
 }

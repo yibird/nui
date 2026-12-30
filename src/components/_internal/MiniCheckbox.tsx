@@ -1,9 +1,9 @@
 import { View } from "nsh";
 import type { JSX, StyleProp, ViewStyle } from "nsh";
-import { Button } from "nsh/base";
 import { mergeStyles } from "../_utils/style";
 import { Check } from "../_icons";
 import { useToken } from "../../theme";
+import { motionDuration } from "./controlStyle";
 
 export interface MiniCheckboxProps {
   checked: boolean;
@@ -20,10 +20,19 @@ export function MiniCheckbox(props: MiniCheckboxProps): JSX.Element {
   return (
     <View
       role="checkbox"
-      accessibilityState={{ checked: props.checked, disabled: props.disabled }}
+      accessibilityState={{
+        checked: props.indeterminate ? "mixed" : props.checked,
+        disabled: props.disabled,
+      }}
       disabled={props.disabled}
       onPress={props.disabled ? undefined : () => props.onPress?.()}
-      hoverStyle={props.disabled ? undefined : { borderColor: token().colorPrimary }}
+      hoverStyle={
+        props.disabled
+          ? undefined
+          : props.checked
+            ? { backgroundColor: token().colorPrimaryHover, borderColor: token().colorPrimaryHover }
+            : { borderColor: token().colorPrimary }
+      }
       style={mergeStyles(
         {
           width: boxSize(),
@@ -45,6 +54,8 @@ export function MiniCheckbox(props: MiniCheckboxProps): JSX.Element {
           justifyContent: "center",
           flexShrink: 0,
           cursor: props.disabled ? "not-allowed" : "pointer",
+          transitionProperty: "background-color, border-color",
+          transitionDuration: motionDuration(token(), 200),
         },
         props.style,
       )}

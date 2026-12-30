@@ -1,6 +1,7 @@
 export {
   getControlFrameStyle,
   getFieldBoxStyle,
+  motionDuration,
   resolveControlFontSize,
   resolveControlHeight,
   resolveControlRadius,

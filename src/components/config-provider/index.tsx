@@ -1,7 +1,7 @@
 import { batch, computed, context, signal, View } from "nsh";
 import type { JSX } from "nsh";
 import { enUS, zhCN, type Locale } from "../../locale";
-import { DesignTokenContext, getDesignToken, useToken, type GlobalToken, type ThemeConfig } from "../../theme";
+import { DesignTokenContext, getDesignToken, setGlobalThemeConfig, useToken, type GlobalToken, type ThemeConfig } from "../../theme";
 import type { SizeType, ComponentConfigMap, GlobalConfigOptions, ConfigContextValue, ConfigProviderProps } from "./types";
 
 export type { SizeType, VariantType, DirectionType, WaveConfig, CSPConfig, ButtonGlobalConfig, ComponentConfigMap, GlobalConfigOptions, ConfigContextValue, ConfigProviderProps } from "./types";
@@ -120,6 +120,8 @@ function ConfigProviderComponent(props: ConfigProviderProps): JSX.Element {
     hashId: () => "nui",
   };
 
+  const isRootProvider = parent === defaultConfig;
+
   return (
     <ConfigContext.Provider value={value}>
       <DesignTokenContext.Provider value={tokenValue}>
@@ -129,7 +131,7 @@ function ConfigProviderComponent(props: ConfigProviderProps): JSX.Element {
         >
           <View
             style={{
-              flex: 1,
+              flex: isRootProvider ? 1 : undefined,
               direction: value.direction() === "rtl" ? "rtl" : "ltr",
             }}
           >
@@ -156,7 +158,10 @@ export const ConfigProvider = Object.assign(ConfigProviderComponent, {
     batch(() => {
       if (opts.prefixCls) globalPrefixCls.set(opts.prefixCls);
       if (opts.iconPrefixCls) globalIconPrefixCls.set(opts.iconPrefixCls);
-      if (opts.theme) globalTheme.set(opts.theme);
+      if (opts.theme) {
+        globalTheme.set(opts.theme);
+        setGlobalThemeConfig(opts.theme);
+      }
       if (opts.locale) globalLocale.set(opts.locale);
     });
   },

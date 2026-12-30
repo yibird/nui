@@ -32,6 +32,8 @@ export interface FlattenedTreeNode<T extends TreeNodeBase = TreeNodeBase> {
   childrenKeys: TreeKey[];
   isLeaf: boolean;
   disabled: boolean;
+  isLastSibling?: boolean;
+  ancestorIsLast?: boolean[];
 }
 
 export function getTreeNodeKey(node: TreeNodeBase, fieldNames?: TreeFieldNames): TreeKey {
@@ -94,8 +96,16 @@ export function flattenVisibleTree<T extends TreeNodeBase>(
 ): FlattenedTreeNode<T>[] {
   const expanded = expandedKeys instanceof Set ? expandedKeys : new Set(expandedKeys);
   const out: FlattenedTreeNode<T>[] = [];
-  const walk = (list: T[], level: number, parentKey: TreeKey | null, parentDisabled: boolean) => {
-    for (const n of list) {
+  const walk = (
+    list: T[],
+    level: number,
+    parentKey: TreeKey | null,
+    parentDisabled: boolean,
+    ancestorIsLast: boolean[],
+  ) => {
+    for (let i = 0; i < list.length; i += 1) {
+      const n = list[i]!;
+      const isLast = i === list.length - 1;
       const key = getTreeNodeKey(n, fieldNames);
       const kids = getTreeNodeChildren(n, fieldNames);
       const disabled = Boolean(n.disabled) || parentDisabled;
@@ -107,13 +117,15 @@ export function flattenVisibleTree<T extends TreeNodeBase>(
         childrenKeys: kids.map((k) => getTreeNodeKey(k, fieldNames)),
         isLeaf: n.isLeaf ?? kids.length === 0,
         disabled,
+        isLastSibling: isLast,
+        ancestorIsLast,
       });
       if (kids.length > 0 && expanded.has(key)) {
-        walk(kids, level + 1, key, disabled);
+        walk(kids, level + 1, key, disabled, [...ancestorIsLast, isLast]);
       }
     }
   };
-  walk(nodes, 0, null, false);
+  walk(nodes, 0, null, false, []);
   return out;
 }
 

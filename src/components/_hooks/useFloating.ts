@@ -126,15 +126,15 @@ export function useFloating(options: UseFloatingOptions = {}): UseFloatingReturn
 
   const setOpen = (next: boolean, source: "trigger" | "outside" | "cancel" | "api" = "api") => {
     if (disposed) return;
+    const prev = open();
     if (next) {
       if (options.disabled?.()) return;
       if (options.canOpen && !options.canOpen()) return;
-      options.onBeforeOpen?.();
+      if (next !== prev) options.onBeforeOpen?.();
     } else {
       contextPoint.set(null);
-      options.onAfterClose?.();
+      if (next !== prev) options.onAfterClose?.();
     }
-    const prev = open();
     setMergedOpen(next);
     if (next !== prev) {
       options.onOpenChange?.(next, source);
@@ -253,13 +253,11 @@ export function useFloating(options: UseFloatingOptions = {}): UseFloatingReturn
       onFocusOut: () => {
         if (hasTrigger("focus") && !options.preventDismiss?.()) setOpen(false, "trigger");
       },
-      onContextMenu: hasTrigger("contextMenu")
-        ? (e) => {
-            if (options.disabled?.()) return;
-            contextPoint.set(e.pagePosition);
-            setOpen(true, "trigger");
-          }
-        : undefined,
+      onContextMenu: (e) => {
+        if (!hasTrigger("contextMenu") || options.disabled?.()) return;
+        contextPoint.set(e.pagePosition);
+        setOpen(true, "trigger");
+      },
     },
     forwardTriggerPress,
     floatingHandlers: {

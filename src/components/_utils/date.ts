@@ -50,6 +50,13 @@ export function getWeekOfYear(date: Date): number {
   return Math.ceil(((target.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
 }
 
+export function getISOWeekYear(date: Date): number {
+  const target = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const dayNum = target.getUTCDay() || 7;
+  target.setUTCDate(target.getUTCDate() + 4 - dayNum);
+  return target.getUTCFullYear();
+}
+
 export function getQuarter(date: Date): number {
   return Math.floor(date.getMonth() / 3) + 1;
 }

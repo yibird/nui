@@ -1,4 +1,4 @@
-import { context } from "nsh";
+import { context, signal } from "nsh";
 import { compactAlgorithm, darkAlgorithm, defaultAlgorithm } from "./algorithms";
 import { getDesignToken } from "./getDesignToken";
 import type { GlobalToken, MappingAlgorithm, PresetColorKey, SeedToken, ThemeConfig } from "./interface";
@@ -10,11 +10,20 @@ export interface DesignTokenContextValue {
   hashId: () => string;
 }
 
+const EMPTY_GLOBAL_THEME: ThemeConfig = {};
 const defaultToken = getDesignToken();
+const globalThemeConfig = signal<ThemeConfig>(EMPTY_GLOBAL_THEME);
+
+export function setGlobalThemeConfig(next: ThemeConfig): void {
+  globalThemeConfig.set(next);
+}
 
 export const DesignTokenContext = context<DesignTokenContextValue>({
-  token: () => defaultToken,
-  themeConfig: () => ({}),
+  token: () => {
+    const t = globalThemeConfig();
+    return t === EMPTY_GLOBAL_THEME ? defaultToken : getDesignToken(t);
+  },
+  themeConfig: () => globalThemeConfig(),
   hashId: () => "nui-default",
 });
 

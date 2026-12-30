@@ -337,20 +337,10 @@ export const darkAlgorithm: MappingAlgorithm = (token, mapToken) => {
     } as MapToken);
   const palettes = buildPresetPalettesMap(token, true);
   const colorMap = genColorMapToken(token, genDarkColorPalettes, genDarkNeutral);
-  const presetHoverActive: Record<string, string> = {};
-  PRESET_COLORS.forEach((key) => {
-    const base = token[key];
-    if (base) {
-      const p = genDarkColorPalettes(base);
-      presetHoverActive[`${key}Hover`] = p[7];
-      presetHoverActive[`${key}Active`] = p[5];
-    }
-  });
   return {
     ...merged,
     ...palettes,
     ...colorMap,
-    ...presetHoverActive,
     colorPrimaryBg: colorMap.colorPrimaryBorder,
     colorPrimaryBgHover: colorMap.colorPrimaryBorderHover,
     isDark: true,

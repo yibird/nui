@@ -6,6 +6,11 @@ import type { useToken } from "../../theme";
 type Token = ReturnType<ReturnType<typeof useToken>["token"]>;
 export type ControlStatus = "" | "error" | "warning";
 
+/** Returns `0` when reduced/disabled motion is configured via `token.motion === false`. */
+export function motionDuration(t: { motion?: boolean }, ms: number): number {
+  return t.motion === false ? 0 : ms;
+}
+
 export function resolveControlVariant(
   explicit: VariantType | undefined,
   bordered: boolean | undefined,
@@ -66,7 +71,7 @@ export function getControlFrameStyle(
 
   let borderColor: string;
   if (disabled) {
-    borderColor = variant === "filled" ? "transparent" : t.colorBorderDisabled;
+    borderColor = t.colorBorderDisabled;
   } else if (variant === "filled") {
     if (active) {
       borderColor = status === "error" ? t.colorError : status === "warning" ? t.colorWarning : t.colorPrimary;
@@ -107,15 +112,16 @@ export function getControlFrameStyle(
     else boxShadow = `0 0 0 ${w}px ${t.controlOutline}`;
   }
 
-  return {
+  const style: ViewStyle = {
     borderRadius,
     backgroundColor,
     borderWidth: variant === "underlined" ? 0 : t.lineWidth,
     borderBottomWidth: t.lineWidth,
     borderStyle: "solid",
     borderColor,
-    boxShadow,
   };
+  if (boxShadow) style.boxShadow = boxShadow;
+  return style;
 }
 
 /**
@@ -182,12 +188,12 @@ export function getFieldBoxStyle(
             ? hoverBg
             : (statusBg ?? t.colorFillTertiary),
       borderWidth: t.lineWidth,
-      borderColor: active ? (statusBorder ?? t.colorPrimary) : "transparent",
+      borderColor: disabled ? t.colorBorderDisabled : active ? (statusBorder ?? t.colorPrimary) : "transparent",
       borderRadius: radius,
     };
   }
 
-  return {
+  const style: ViewStyle = {
     backgroundColor: disabled ? t.colorBgContainerDisabled : t.colorBgContainer,
     borderWidth: t.lineWidth,
     borderColor: disabled
@@ -198,6 +204,9 @@ export function getFieldBoxStyle(
           ? (statusHoverBorder ?? t.colorPrimaryHover)
           : (statusBorder ?? t.colorBorder),
     borderRadius: radius,
-    boxShadow: active && !disabled && t.focusOutline ? `0 0 0 ${t.controlOutlineWidth}px ${statusOutline}` : undefined,
   };
+  if (active && !disabled && t.focusOutline) {
+    style.boxShadow = `0 0 0 ${t.controlOutlineWidth}px ${statusOutline}`;
+  }
+  return style;
 }

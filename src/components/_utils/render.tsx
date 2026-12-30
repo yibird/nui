@@ -45,9 +45,14 @@ export function renderNode(
   return node;
 }
 
-/** Extract plain text string if node is primitive, else empty string. */
+/** Extract plain text string recursively from primitives, arrays, and reactive thunks. */
 export function nodeToText(node: unknown): string {
-  if (isString(node) || isNumber(node)) return String(node);
+  let cur: unknown = node;
+  for (let i = 0; i < 8 && isFunc(cur); i++) {
+    cur = (cur as () => unknown)();
+  }
+  if (isString(cur) || isNumber(cur)) return String(cur);
+  if (isArray(cur)) return cur.map((child) => nodeToText(child)).join("");
   return "";
 }
 

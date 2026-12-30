@@ -1,8 +1,21 @@
 import { Animated, batch, Canvas, cleanup, createAnimatedValue, signal } from "nsh";
 import type { CanvasNumber, JSX } from "nsh";
-import { useToken } from "../../theme";
+import { parseColorToRgb, useToken } from "../../theme";
 import { EASE_OUT_CIRC } from "../_constant/motion";
 import { useConfig } from "../config-provider";
+
+function isValidWaveColor(raw: string | undefined): boolean {
+  if (!raw) return false;
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed || trimmed === "transparent" || trimmed === "none") return false;
+  if (trimmed === "#fff" || trimmed === "#ffffff" || trimmed === "#000" || trimmed === "#000000") {
+    return false;
+  }
+  const rgb = parseColorToRgb(trimmed);
+  if (rgb.a <= 0) return false;
+  if (rgb.r === rgb.g && rgb.g === rgb.b) return false;
+  return true;
+}
 
 const WAVE_SPREAD = 6;
 const WAVE_PAD = 8;
@@ -43,11 +56,14 @@ export function useWave(): WaveController {
 
   const trigger = (waveColor?: string) => {
     if (cfg.wave()?.disabled || token().motion === false) return;
+    const candidate = isValidWaveColor(waveColor) ? waveColor! : token().colorPrimary;
+    const trimmed = candidate?.trim().toLowerCase();
+    if (!trimmed || trimmed === "transparent" || trimmed === "none") return;
     runId += 1;
     const curRun = runId;
     anim?.stop();
     batch(() => {
-      color.set(waveColor || token().colorPrimary);
+      color.set(candidate);
       progress.set(0);
       opacity.set(WAVE_INITIAL_OPACITY);
       active.set(true);

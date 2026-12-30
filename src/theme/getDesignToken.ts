@@ -179,17 +179,18 @@ function deriveDesignToken(config?: ThemeConfig): GlobalToken {
     finalMap.motionDurationMid = "0s";
     finalMap.motionDurationSlow = "0s";
   }
-  const alias = formatAliasTokens(finalMap);
 
-  // Strip seed keys before merging overrides so derived dark/compact seed values aren't reverted
+  // Strip seed keys before merging non-seed map overrides so derived dark/compact seed values aren't reverted
   if (config?.token) {
     const overrideTokens: Record<string, unknown> = { ...config.token };
     for (let i = 0; i < SEED_KEYS.length; i += 1) {
       delete overrideTokens[SEED_KEYS[i]!];
     }
+    const mapWithOverrides = { ...finalMap, ...overrideTokens } as MapToken;
+    const alias = formatAliasTokens(mapWithOverrides);
     return { ...alias, ...overrideTokens } as GlobalToken;
   }
-  return alias;
+  return formatAliasTokens(finalMap);
 }
 
 export function getDesignToken(config?: ThemeConfig): GlobalToken {
