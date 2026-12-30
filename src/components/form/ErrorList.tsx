@@ -1,6 +1,7 @@
 import { Animated, cleanup, createAnimatedValue, View } from "nsh";
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { EASE_IN_OUT } from "../_constant/motion";
+import { motionDuration } from "../_internal";
 import { renderNode } from "../_utils/render";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
@@ -19,8 +20,8 @@ function HelpMotionItem(props: {
 
   if (useMotion) {
     const anim = Animated.parallel([
-      Animated.timing(opacity, { toValue: 1, duration: 100, easing: EASE_IN_OUT }),
-      Animated.timing(ty, { toValue: 0, duration: 100, easing: EASE_IN_OUT }),
+      Animated.timing(opacity, { toValue: 1, duration: motionDuration(token(), 200), easing: EASE_IN_OUT }),
+      Animated.timing(ty, { toValue: 0, duration: motionDuration(token(), 200), easing: EASE_IN_OUT }),
     ]);
     anim.start();
     cleanup(() => anim.stop());

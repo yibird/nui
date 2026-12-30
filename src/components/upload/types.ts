@@ -32,6 +32,7 @@ export interface UploadRequestOption<T = unknown> {
   method?: string;
   headers?: Record<string, string>;
   data?: Record<string, unknown>;
+  withCredentials?: boolean;
   onProgress?: (event: { percent: number }) => void;
   onSuccess?: (response: T) => void;
   onError?: (error: unknown) => void;
@@ -63,12 +64,13 @@ export interface UploadProps<T = unknown> {
   name?: string;
   method?: "POST" | "PUT" | "PATCH";
   headers?: Record<string, string>;
-  data?: Record<string, unknown>;
+  data?: Record<string, unknown> | ((file: UploadFile<T>) => Record<string, unknown> | Promise<Record<string, unknown>>);
+  withCredentials?: boolean;
   openFileDialogOnClick?: boolean;
   beforeUpload?: (
     file: UploadFile<T>,
     fileList: UploadFile<T>[],
-  ) => boolean | string | void | Promise<boolean | string | void>;
+  ) => boolean | string | Blob | File | void | Promise<boolean | string | Blob | File | void>;
   customRequest?: (options: UploadRequestOption<T>) => void;
   iconRender?: (file: UploadFile<T>, listType?: UploadListType) => JSX.Element;
   itemRender?: (

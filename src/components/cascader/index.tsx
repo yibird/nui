@@ -1,5 +1,5 @@
 import { Button, Input as BaseInput } from "nsh/base";
-import { Scroll, Text, View, computed, signal } from "nsh";
+import { Scroll, Text, View, cleanup, computed, effect, signal } from "nsh";
 import type { JSX, StyleProp, TextStyle, ViewRef, ViewStyle } from "nsh";
 import { useMergedState } from "../_hooks";
 import { getControlFrameStyle, MiniCheckbox, PopupOverlay, resolveControlFontSize, resolveControlHeight, resolveControlRadius, resolveControlStatus, resolveControlVariant } from "../_internal";
@@ -9,7 +9,7 @@ import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { normalizeSize, useConfig, useLocale, type VariantType } from "../config-provider";
 import { useFormItemInputContext, type ValidateStatus } from "../form/context";
-import { CloseCircleFilled, Close, Down, Left, Loading, Right, Search, Up } from "../_icons";
+import { CloseCircleFilled, Close, Down, Left, Loading, renderTintedNode, Right, Search, Up } from "../_icons";
 import type {
   CascaderBaseProps,
   CascaderCheckedStrategy,
@@ -221,6 +221,14 @@ function CascaderColumnsView(props: InternalPanelProps): JSX.Element {
 
   const activePath = signal<CascaderSingleValue>([]);
   const loadingKeys = signal<Record<string, boolean>>({});
+  let hoverExpandTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearHoverExpandTimer = () => {
+    if (hoverExpandTimer !== undefined) {
+      clearTimeout(hoverExpandTimer);
+      hoverExpandTimer = undefined;
+    }
+  };
+  cleanup(clearHoverExpandTimer);
 
   const [mergedValue, setMergedValue] = useMergedState<CascaderValue>([], {
     value: () => props.value,
@@ -231,6 +239,16 @@ function CascaderColumnsView(props: InternalPanelProps): JSX.Element {
     const v = mergedValue();
     if (multiple()) return [];
     return Array.isArray(v) && !Array.isArray(v[0]) ? (v as CascaderSingleValue) : [];
+  });
+
+  effect(() => {
+    const v = mergedValue();
+    if (!multiple()) {
+      const sv = Array.isArray(v) && !Array.isArray(v[0]) ? (v as CascaderSingleValue) : [];
+      activePath.set(sv);
+    } else if (!Array.isArray(v) || v.length === 0) {
+      activePath.set([]);
+    }
   });
 
   const selectedLeafPaths = computed<CascaderSingleValue[]>(() => {
@@ -273,19 +291,24 @@ function CascaderColumnsView(props: InternalPanelProps): JSX.Element {
     if (!multiple()) return map;
     const set = selectedLeafKeySet();
     const f = fn();
-    const walk = (opt: CascaderOption, prefix: CascaderSingleValue): { total: number; hit: number } => {
+    const walk = (
+      opt: CascaderOption,
+      prefix: CascaderSingleValue,
+      parentDisabled = false,
+    ): { total: number; hit: number } => {
+      const disabled = Boolean(opt.disabled) || parentDisabled;
       const curPath = [...prefix, getOptVal(opt, f)];
       const curKey = pathKey(curPath);
       const kids = getOptChildren(opt, f);
       if (kids.length === 0) {
         const hit = set.has(curKey) ? 1 : 0;
         map.set(curKey, { checked: hit === 1, indeterminate: false });
-        return { total: 1, hit };
+        return disabled ? { total: 0, hit: 0 } : { total: 1, hit };
       }
       let total = 0;
       let hit = 0;
       for (const k of kids) {
-        const res = walk(k, curPath);
+        const res = walk(k, curPath, disabled);
         total += res.total;
         hit += res.hit;
       }
@@ -368,6 +391,7 @@ function CascaderColumnsView(props: InternalPanelProps): JSX.Element {
       style={mergeStyles(
         {
           flexDirection: "row",
+          direction: config.direction() === "rtl" ? "rtl" : "ltr",
           backgroundColor: token().colorBgElevated,
           borderRadius: token().borderRadiusLG,
           overflow: "hidden",
@@ -399,8 +423,9 @@ function CascaderColumnsView(props: InternalPanelProps): JSX.Element {
         minWidth: 111,
         height: 180,
         padding: 4,
-        borderLeftWidth: colIdx() > 0 ? 1 : 0,
-        borderLeftColor: token().colorSplit,
+        ...(config.direction() === "rtl"
+          ? { borderRightWidth: colIdx() > 0 ? 1 : 0, borderRightColor: token().colorSplit }
+          : { borderLeftWidth: colIdx() > 0 ? 1 : 0, borderLeftColor: token().colorSplit }),
       }}
     >
       <Each of={col()} key={(item) => String(getOptVal(item, fn()))}>
@@ -426,10 +451,20 @@ function CascaderColumnsView(props: InternalPanelProps): JSX.Element {
             <View
               onMouseEnter={() => {
                 if (props.expandTrigger === "hover") {
-                  handleActivate(opt(), colIdx(), true);
+                  clearHoverExpandTimer();
+                  hoverExpandTimer = setTimeout(() => {
+                    hoverExpandTimer = undefined;
+                    handleActivate(opt(), colIdx(), true);
+                  }, 150);
                 }
               }}
+              onMouseLeave={
+                props.expandTrigger === "hover"
+                  ? () => clearHoverExpandTimer()
+                  : undefined
+              }
               onPress={() => {
+                clearHoverExpandTimer();
                 if (innerPressHandled) {
                   innerPressHandled = false;
                   return;
@@ -447,14 +482,14 @@ function CascaderColumnsView(props: InternalPanelProps): JSX.Element {
                 borderRadius: token().borderRadiusSM,
                 backgroundColor: isSelected() || isActive() ? token().controlItemBgActive : "transparent",
                 cursor: isDisabled() ? "not-allowed" : "pointer",
-                transitionProperty: "all",
+                transitionProperty: "background-color, color",
                 transitionDuration: 200,
                 direction: config.direction() === "rtl" ? "rtl" : "ltr",
               }}
             >
               <If when={multiple()}>
                 <MiniCheckbox
-                            style={{ marginRight: 8 }}
+                  style={config.direction() === "rtl" ? { marginLeft: 8 } : { marginRight: 8 }}
                   checked={checkState().checked}
                   indeterminate={checkState().indeterminate}
                   disabled={isDisabled()}
@@ -467,7 +502,7 @@ function CascaderColumnsView(props: InternalPanelProps): JSX.Element {
                   }}
                 />
               </If>
-              <View style={{ flex: 1, marginRight: showExpand() ? 4 : 0 }}>
+              <View style={{ flex: 1, ...(config.direction() === "rtl" ? { marginLeft: showExpand() ? 4 : 0 } : { marginRight: showExpand() ? 4 : 0 }) }}>
                 {props.optionRender
                   ? renderNode(props.optionRender(opt()), {
                       fontSize: token().fontSize,
@@ -527,6 +562,9 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
   const config = useConfig();
   const locale = useLocale();
   const formCtx = useFormItemInputContext();
+  if (formCtx.registerFeedbackHost) {
+    cleanup(formCtx.registerFeedbackHost());
+  }
 
   const semantic = computed(() => resolveSemantic(props, props.classes, props.styles));
   const fn = computed(() => getFieldNames(props.fieldNames));
@@ -563,15 +601,12 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
   });
 
   const controlRadius = () => resolveControlRadius(mergedSize(), mergedVariant(), token());
-  const tagHeight = () => {
-    const s = mergedSize();
-    if (s === "small") return 16;
-    if (s === "large") return 32;
-    return 24;
-  };
+  const tagHeight = () => Math.max(14, controlHeight() - 8);
 
   const searchText = signal("");
+  const contentWidth = signal(0);
   const hovered = signal(false);
+  const focused = signal(false);
   const clearHovered = signal(false);
   let suppressNextPress = false;
   let triggerRef: ViewRef | null = null;
@@ -613,6 +648,7 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
     const empty: CascaderValue = [];
     handleChange(empty, []);
     searchText.set("");
+    props.onClear?.();
   };
 
   const removeMultiTag = (target: CascaderSingleValue) => {
@@ -630,7 +666,7 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
     const sv = singleValue();
     if (sv.length === 0) return null;
     const opts = findPathOptions(props.options ?? [], sv, fn());
-    const labels = opts.map((o) => getOptLabelText(o, fn()));
+    const labels = opts.length > 0 ? opts.map((o) => getOptLabelText(o, fn())) : sv.map(String);
     if (props.displayRender) {
       return renderNode(props.displayRender(labels, opts), { fontSize: fontSize(), color: token().colorText });
     }
@@ -641,12 +677,38 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
     );
   });
 
+  const selectedLeafPathsForSearch = computed<CascaderSingleValue[]>(() =>
+    props.multiple ? expandToLeafPaths(props.options ?? [], multiValues(), fn()) : [],
+  );
+  const selectedLeafKeySetForSearch = computed<Set<string>>(
+    () => new Set(selectedLeafPathsForSearch().map(pathKey)),
+  );
+
   const visibleTags = computed(() => {
     const all = multiValues();
+    if (props.maxTagCount === "responsive") {
+      const avail = contentWidth();
+      if (avail <= 0 || all.length <= 1) return { shown: all, omitted: [] as CascaderMultipleValue };
+      const reserve = 52;
+      let used = 0;
+      let fit = 0;
+      for (const p of all) {
+        const opts = findPathOptions(props.options ?? [], p, fn());
+        const lbl = (opts.length > 0 ? opts.map((o) => getOptLabelText(o, fn())) : p.map(String)).join(" / ");
+        let px = 0;
+        for (const ch of lbl) px += ch.charCodeAt(0) > 127 ? 12 : 7;
+        const w = Math.max(38, px + 30) + 4;
+        if (fit > 0 && used + w > avail - reserve) break;
+        used += w;
+        fit += 1;
+      }
+      const limit = Math.max(1, fit);
+      return { shown: all.slice(0, limit), omitted: all.slice(limit) };
+    }
     const max = typeof props.maxTagCount === "number" ? props.maxTagCount : all.length;
     return {
       shown: all.slice(0, max),
-      omitted: Math.max(0, all.length - max),
+      omitted: all.slice(max),
     };
   });
 
@@ -695,6 +757,8 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
                 paddingHorizontal: 8,
                 fontSize: token().fontSize,
                 color: token().colorText,
+                placeholderColor: token().colorTextPlaceholder,
+                caretColor: token().colorPrimary,
                 backgroundColor: token().colorBgContainer,
                 borderWidth: 1,
                 borderStyle: "solid",
@@ -747,43 +811,78 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
               <Each of={searchResults()} key={(item) => pathKey(item.path)}>
                 {(entry) => {
                   const cfg = (): CascaderSearchConfig => (typeof props.showSearch === "object" ? props.showSearch : {});
+                  const isEntryChecked = () => {
+                    if (!props.multiple) return false;
+                    const leafSet = selectedLeafKeySetForSearch();
+                    const lastOpt = entry().options[entry().options.length - 1];
+                    const leaves = lastOpt
+                      ? collectLeafPaths(lastOpt, entry().path.slice(0, -1), fn())
+                      : [entry().path];
+                    return leaves.length > 0 && leaves.every((l) => leafSet.has(pathKey(l)));
+                  };
+                  const toggleSearchEntry = () => {
+                    if (entry().disabled) return;
+                    if (props.multiple) {
+                      const lastOpt = entry().options[entry().options.length - 1];
+                      const leaves = lastOpt
+                        ? collectLeafPaths(lastOpt, entry().path.slice(0, -1), fn())
+                        : [entry().path];
+                      const curMap = new Map(selectedLeafPathsForSearch().map((p) => [pathKey(p), p]));
+                      const allChecked = leaves.length > 0 && leaves.every((l) => curMap.has(pathKey(l)));
+                      if (allChecked) {
+                        for (const l of leaves) curMap.delete(pathKey(l));
+                      } else {
+                        for (const l of leaves) curMap.set(pathKey(l), l);
+                      }
+                      const nextLeaves = Array.from(curMap.values());
+                      const displayPaths = collapseToDisplayPaths(
+                        props.options ?? [],
+                        nextLeaves,
+                        props.showCheckedStrategy ?? SHOW_PARENT,
+                        fn(),
+                      );
+                      const nextOpts = displayPaths.map((p) => findPathOptions(props.options ?? [], p, fn()));
+                      handleChange(displayPaths, nextOpts);
+                    } else {
+                      handleChange(entry().path, entry().options);
+                      setOpen(false);
+                    }
+                  };
                   return (
                     <View
-                      onPress={() => {
-                        if (entry().disabled) return;
-                        if (props.multiple) {
-                          const exists = selectedMultiPathKeySet().has(pathKey(entry().path));
-                          const next = exists
-                            ? multiValues().filter((p) => !samePath(p, entry().path))
-                            : [...multiValues(), entry().path];
-                          const nextOpts = next.map((p) => findPathOptions(props.options ?? [], p, fn()));
-                          handleChange(next, nextOpts);
-                        } else {
-                          handleChange(entry().path, entry().options);
-                          setOpen(false);
-                        }
-                      }}
+                      onPress={toggleSearchEntry}
                       hoverStyle={entry().disabled ? undefined : { backgroundColor: token().controlItemBgHover }}
                       style={{
+                        flexDirection: "row",
+                        alignItems: "center",
                         paddingHorizontal: 12,
                         paddingVertical: 5,
                         cursor: entry().disabled ? "not-allowed" : "pointer",
                       }}
                     >
-                      {cfg().render
-                        ? renderNode(
-                            cfg().render!({
-                              inputValue: searchText(),
-                              path: entry().options,
-                              fieldNames: fn(),
-                            }),
-                            { fontSize: token().fontSize, color: entry().disabled ? token().colorTextDisabled : token().colorText },
-                          )
-                        : (
-                          <Text style={{ fontSize: token().fontSize, color: entry().disabled ? token().colorTextDisabled : token().colorText, numberOfLines: 1 }}>
-                            {entry().options.map((o) => getOptLabelText(o, fn())).join(" / ")}
-                          </Text>
-                        )}
+                      <If when={Boolean(props.multiple)}>
+                        <MiniCheckbox
+                          style={{ marginRight: 8 }}
+                          checked={isEntryChecked()}
+                          disabled={entry().disabled}
+                        />
+                      </If>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        {cfg().render
+                          ? renderNode(
+                              cfg().render!({
+                                inputValue: searchText(),
+                                path: entry().options,
+                                fieldNames: fn(),
+                              }),
+                              { fontSize: token().fontSize, color: entry().disabled ? token().colorTextDisabled : token().colorText },
+                            )
+                          : (
+                            <Text style={{ fontSize: token().fontSize, color: entry().disabled ? token().colorTextDisabled : token().colorText, numberOfLines: 1 }}>
+                              {entry().options.map((o) => getOptLabelText(o, fn())).join(" / ")}
+                            </Text>
+                          )}
+                      </View>
                     </View>
                   );
                 }}
@@ -801,6 +900,25 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
       ref={(r) => {
         triggerRef = r;
       }}
+      role="combobox"
+      focusable={!mergedDisabled()}
+      accessibilityState={{ expanded: open(), disabled: mergedDisabled() }}
+      onFocus={() => focused.set(true)}
+      onBlur={() => {
+        focused.set(false);
+        formCtx.onFieldBlur?.();
+      }}
+      onKeyDown={
+        mergedDisabled()
+          ? undefined
+          : (e) => {
+              if (e.key === "ArrowDown") {
+                if (!open()) setOpen(true);
+              } else if (e.key === "Escape" && open()) {
+                setOpen(false);
+              }
+            }
+      }
       class={cx(props.rootClass, props.class, semantic().classes.root)}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
@@ -821,22 +939,25 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
           cursor: mergedDisabled() ? "not-allowed" : "pointer",
           minWidth: 184,
           gap: 4,
-          transitionProperty: "all",
+          transitionProperty: "colors",
           transitionDuration: 200,
         },
-        getControlFrameStyle(token(), mergedVariant(), mergedStatus(), open(), hovered(), mergedDisabled(), controlRadius()),
+        getControlFrameStyle(token(), mergedVariant(), mergedStatus(), open() || focused(), hovered(), mergedDisabled(), controlRadius()),
         props.style,
         semantic().styles.root,
       )}
     >
       <If when={props.prefix !== undefined}>
         <View class={semantic().classes.prefix} style={mergeStyles({ flexShrink: 0 }, semantic().styles.prefix)}>
-          {renderNode(props.prefix, { fontSize: fontSize(), color: token().colorTextSecondary })}
+          {renderTintedNode(props.prefix, () => token().colorTextSecondary, { fontSize: fontSize(), color: token().colorTextSecondary })}
         </View>
       </If>
 
       <View
         class={semantic().classes.content}
+        onLayout={(e) => {
+          if (e.bounds.size.width > 0) contentWidth.set(e.bounds.size.width);
+        }}
         style={mergeStyles(
           { flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4, overflow: "hidden" },
           semantic().styles.content,
@@ -856,10 +977,32 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
         <If when={props.multiple && hasValue()}>
           <Each of={visibleTags().shown} key={(p) => pathKey(p)}>
             {(tagPath) => {
-              const labelText = () =>
-                findPathOptions(props.options ?? [], tagPath(), fn())
-                  .map((o) => getOptLabelText(o, fn()))
-                  .join(" / ");
+              const tagContent = () => {
+                const opts = findPathOptions(props.options ?? [], tagPath(), fn());
+                const labels = opts.length > 0 ? opts.map((o) => getOptLabelText(o, fn())) : tagPath().map(String);
+                if (props.displayRender) {
+                  return renderNode(props.displayRender(labels, opts), {
+                    fontSize: token().fontSizeSM,
+                    color: mergedDisabled() ? token().colorTextDisabled : token().colorText,
+                  });
+                }
+                return (
+                  <Text
+                    style={{ fontSize: token().fontSizeSM, color: mergedDisabled() ? token().colorTextDisabled : token().colorText, numberOfLines: 1 }}
+                  >
+                    {labels.join(" / ")}
+                  </Text>
+                );
+              };
+              if (props.tagRender) {
+                return props.tagRender({
+                  label: tagContent(),
+                  value: tagPath(),
+                  disabled: mergedDisabled(),
+                  closable: !mergedDisabled(),
+                  onClose: () => removeMultiTag(tagPath()),
+                });
+              }
               return (
                 <View
                   class={semantic().classes.item}
@@ -879,11 +1022,7 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
                     semantic().styles.item,
                   )}
                 >
-                  <Text
-                    style={{ fontSize: token().fontSizeSM, color: mergedDisabled() ? token().colorTextDisabled : token().colorText, numberOfLines: 1 }}
-                  >
-                    {labelText()}
-                  </Text>
+                  {tagContent()}
                   <If when={!mergedDisabled()}>
                     <View
                       class={semantic().classes.itemRemove}
@@ -897,7 +1036,7 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
               );
             }}
           </Each>
-          <If when={visibleTags().omitted > 0}>
+          <If when={visibleTags().omitted.length > 0}>
             <View
               style={{
                 backgroundColor: token().colorFillSecondary,
@@ -907,13 +1046,28 @@ function CascaderComponent(props: CascaderProps): JSX.Element {
                 justifyContent: "center",
               }}
             >
-              <Text style={{ fontSize: token().fontSizeSM, color: token().colorText }}>
-                {`+${visibleTags().omitted}...`}
-              </Text>
+              {props.maxTagPlaceholder !== undefined
+                ? renderNode(
+                    typeof props.maxTagPlaceholder === "function"
+                      ? props.maxTagPlaceholder(visibleTags().omitted)
+                      : props.maxTagPlaceholder,
+                    { fontSize: token().fontSizeSM, color: token().colorText },
+                  )
+                : (
+                  <Text style={{ fontSize: token().fontSizeSM, color: token().colorText }}>
+                    {`+${visibleTags().omitted.length}...`}
+                  </Text>
+                )}
             </View>
           </If>
         </If>
       </View>
+
+      <If when={formCtx.hasFeedback() && formCtx.status() !== "" && Boolean(formCtx.feedbackIcon)}>
+        <View style={{ flexShrink: 0, alignItems: "center", justifyContent: "center" }}>
+          {() => formCtx.feedbackIcon!()}
+        </View>
+      </If>
 
       <If
         when={canClear() && (hovered() || open())}

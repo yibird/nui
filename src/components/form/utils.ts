@@ -41,6 +41,24 @@ export function setByPath(
   return clone;
 }
 
+export function deleteByPath(
+  obj: Record<string, unknown>,
+  path: InternalNamePath,
+): Record<string, unknown> {
+  if (path.length === 0) return obj;
+  const clone: Record<string, unknown> = Array.isArray(obj) ? ([...obj] as unknown as Record<string, unknown>) : { ...obj };
+  const [head, ...rest] = path;
+  if (rest.length === 0) {
+    delete (clone as Record<string | number, unknown>)[head];
+  } else {
+    const existing = (clone as Record<string | number, unknown>)[head];
+    if (existing && typeof existing === "object") {
+      (clone as Record<string | number, unknown>)[head] = deleteByPath(existing as Record<string, unknown>, rest);
+    }
+  }
+  return clone;
+}
+
 export function mergeDeep(target: Record<string, unknown>, source: Record<string, unknown>): Record<string, unknown> {
   const out = { ...target };
   for (const [k, v] of Object.entries(source)) {

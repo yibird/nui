@@ -1,6 +1,7 @@
 import { Animated, batch, cleanup, computed, createAnimatedValue, signal, Text, View } from "nsh";
-import type { JSX, KeyEvent, ViewRef, ViewStyle } from "nsh";
+import type { JSX, KeyEvent, TextStyle, ViewRef, ViewStyle } from "nsh";
 import { useMeasurePan, useMergedState } from "../_hooks";
+import { motionDuration } from "../_internal";
 import { EASE_OUT } from "../_constant/motion";
 import { isArray, isNumber, isObject, isPlainObject } from "../_utils/is";
 import { renderNode } from "../_utils/render";
@@ -181,7 +182,8 @@ export function Slider(props: SliderProps): JSX.Element {
   const max = () => props.max ?? 100;
   const isVertical = () =>
     props.orientation !== undefined ? props.orientation === "vertical" : Boolean(props.vertical);
-  const isReverse = () => Boolean(props.reverse);
+  const isReverse = () =>
+    !isVertical() && cfg.direction() === "rtl" ? !props.reverse : Boolean(props.reverse);
   const isRange = () => Boolean(props.range);
   const rangeConfig = (): SliderRangeConfig =>
     isObject(props.range) ? props.range : {};
@@ -503,7 +505,12 @@ export function Slider(props: SliderProps): JSX.Element {
     const arr = values();
     const cur = arr[idx]!;
     const step = props.step ?? 1;
-    const stepDir = (delta: number) => (isReverse() && (key === "ArrowLeft" || key === "ArrowRight") ? -delta : delta);
+    const stepDir = (delta: number) => {
+      if (!isReverse()) return delta;
+      if (isVertical() && (key === "ArrowUp" || key === "ArrowDown")) return -delta;
+      if (!isVertical() && (key === "ArrowLeft" || key === "ArrowRight")) return -delta;
+      return delta;
+    };
 
     let nextVal: number | undefined;
     if (props.step === null) {
@@ -696,7 +703,7 @@ export function Slider(props: SliderProps): JSX.Element {
               borderRadius: token().borderRadiusXS,
               backgroundColor: trackHovered() && !isAllDisabled() ? token().colorFillSecondary : token().colorFillTertiary,
               transitionProperty: "colors",
-              transitionDuration: 200,
+              transitionDuration: motionDuration(token(), 200),
             },
             sem().styles.rail,
           )}
@@ -710,12 +717,12 @@ export function Slider(props: SliderProps): JSX.Element {
                 {
                   borderRadius: token().borderRadiusXS,
                   backgroundColor: isAllDisabled()
-                    ? token().colorFillTertiary
+                    ? token().colorTextQuaternary
                     : trackHovered() || trackDragging()
                       ? token().colorPrimaryBorderHover
                       : token().colorPrimaryBorder,
                   transitionProperty: "colors",
-                  transitionDuration: 200,
+                  transitionDuration: motionDuration(token(), 200),
                 },
                 sem().styles.tracks,
                 sem().styles.track,
@@ -738,7 +745,7 @@ export function Slider(props: SliderProps): JSX.Element {
                     backgroundColor: token().colorBgContainer,
                     borderWidth: 2,
                     borderColor: isAllDisabled()
-                      ? token().colorFillTertiary
+                      ? token().colorTextQuaternary
                       : active()
                         ? trackHovered() || trackDragging()
                           ? token().colorPrimaryBorderHover
@@ -752,7 +759,7 @@ export function Slider(props: SliderProps): JSX.Element {
                     marginBottom: isVertical() ? -4 : 0,
                     pointerEvents: "none",
                     transitionProperty: "colors",
-                    transitionDuration: 300,
+                    transitionDuration: motionDuration(token(), 300),
                   }}
                 />
               );
@@ -766,7 +773,7 @@ export function Slider(props: SliderProps): JSX.Element {
               const rPct = () => `${ratioOf(hv()) * 100}%` as `${number}%`;
               const active = () => draggingIdx() === idx() || hoveredIdx() === idx() || focusedIdx() === idx();
               const disabled = () => isHandleDisabled(idx());
-              const sz = () => (active() && !disabled() ? 12 : handleSize);
+              const isScaled = () => active() && !disabled();
               return (
                 <View
                   ref={(el) => {
@@ -779,32 +786,22 @@ export function Slider(props: SliderProps): JSX.Element {
                   accessibilityState={{ disabled: disabled() }}
                   accessibilityValue={{ min: min(), max: max(), now: hv() }}
                   onFocus={() => { if (!disabled()) focusedIdx.set(idx()); }}
-                  onBlur={() => { if (focusedIdx() === idx()) focusedIdx.set(-1); }}
+                  onBlur={() => {
+                    if (focusedIdx() === idx()) focusedIdx.set(-1);
+                    formCtx.onFieldBlur?.();
+                  }}
                   onKeyDown={(e) => handleKeyDown(idx(), e)}
                   onMouseEnter={() => { if (!disabled()) hoveredIdx.set(idx()); }}
                   onMouseLeave={() => { if (hoveredIdx() === idx() && draggingIdx() !== idx()) hoveredIdx.set(-1); }}
                   style={mergeStyles(
                     {
                       position: "absolute",
-                      width: sz(),
-                      height: sz(),
-                      borderRadius: sz() / 2,
-                      backgroundColor: token().colorBgElevated,
-                      borderWidth: active() && !disabled() ? 2.5 : 2,
-                      borderColor: disabled()
-                        ? disabledHandleColor()
-                        : active()
-                          ? token().colorPrimary
-                          : trackHovered() || trackDragging()
-                            ? token().colorPrimaryBorderHover
-                            : token().colorPrimaryBorder,
-                      left: isVertical() ? -(sz() - railThickness) / 2 : rPct(),
-                      bottom: isVertical() ? rPct() : -(sz() - railThickness) / 2,
-                      marginLeft: isVertical() ? 0 : -sz() / 2,
-                      marginBottom: isVertical() ? -sz() / 2 : 0,
-                      boxShadow: active() && !disabled()
-                        ? `0 0 0 6px ${alphaColor(token().colorPrimary, 0.2)}`
-                        : undefined,
+                      width: handleSize,
+                      height: handleSize,
+                      left: isVertical() ? -(handleSize - railThickness) / 2 : rPct(),
+                      bottom: isVertical() ? rPct() : -(handleSize - railThickness) / 2,
+                      marginLeft: isVertical() ? 0 : -handleSize / 2,
+                      marginBottom: isVertical() ? -handleSize / 2 : 0,
                       zIndex: active() ? 3 : 2,
                       alignItems: "center",
                       justifyContent: "center",
@@ -813,16 +810,38 @@ export function Slider(props: SliderProps): JSX.Element {
                         : draggingIdx() === idx()
                           ? "grabbing"
                           : "pointer",
-                      transitionProperty: "all",
-                      transitionDuration: draggingIdx() >= 0 || trackDragging() ? 0 : 200,
                     },
                     sem().styles.handle,
                   )}
                 >
+                  <View
+                    style={{
+                      width: handleSize,
+                      height: handleSize,
+                      borderRadius: handleSize / 2,
+                      backgroundColor: token().colorBgElevated,
+                      borderWidth: isScaled() ? 2.5 : 2,
+                      borderColor: disabled()
+                        ? disabledHandleColor()
+                        : active()
+                          ? token().colorPrimary
+                          : trackHovered() || trackDragging()
+                            ? token().colorPrimaryBorderHover
+                            : token().colorPrimaryBorder,
+                      transform: [{ scale: isScaled() ? 1.2 : 1 }],
+                      boxShadow:
+                        (focusedIdx() === idx() || draggingIdx() === idx()) && !disabled() && token().focusOutline
+                          ? `0 0 0 6px ${alphaColor(token().colorPrimary, 0.2)}`
+                          : undefined,
+                      pointerEvents: "none",
+                      transitionProperty: "transform, border-color, box-shadow",
+                      transitionDuration: draggingIdx() >= 0 || trackDragging() ? 0 : motionDuration(token(), 200),
+                    }}
+                  />
                   <If when={shouldShowTooltip(idx())}>
                     <SliderTooltipBubble
                       placement={tooltipPlacement()}
-                      handleSize={sz()}
+                      handleSize={isScaled() ? 12 : handleSize}
                       content={formatTooltip(hv())}
                     />
                   </If>
@@ -894,15 +913,29 @@ export function Slider(props: SliderProps): JSX.Element {
                       customStyle(),
                     )}
                   >
-                    {renderNode(label(), {
-                      fontSize: token().fontSize,
-                      lineHeight: 18,
-                      color: isAllDisabled()
-                        ? token().colorTextDisabled
-                        : active()
-                          ? token().colorText
-                          : token().colorTextDescription,
-                    })}
+                    {renderNode(
+                      label(),
+                      mergeStyles<TextStyle>(
+                        {
+                          fontSize: token().fontSize,
+                          lineHeight: 18,
+                          color: isAllDisabled()
+                            ? token().colorTextDisabled
+                            : active()
+                              ? token().colorText
+                              : token().colorTextDescription,
+                        },
+                        (() => {
+                          const cs = customStyle() as Record<string, unknown> | undefined;
+                          if (!cs) return undefined;
+                          const out: TextStyle = {};
+                          for (const k of ["color", "fontSize", "fontWeight", "fontStyle", "lineHeight", "letterSpacing", "textDecorationLine", "fontFamily"] as const) {
+                            if (cs[k] !== undefined) (out as Record<string, unknown>)[k] = cs[k];
+                          }
+                          return out;
+                        })(),
+                      ),
+                    )}
                   </View>
                 </View>
               );

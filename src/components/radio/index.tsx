@@ -1,7 +1,10 @@
-import { cleanup, computed, context, signal, View } from "nsh";
-import type { JSX, ViewStyle } from "nsh";
+import { Animated, cleanup, computed, context, createAnimatedValue, effect, keymap, signal, View } from "nsh";
+import type { JSX, ViewRef, ViewStyle } from "nsh";
+import { EASE_OUT_BACK } from "../_constant/motion";
 import { useMergedState } from "../_hooks";
-import { genUid, renderNode } from "../_utils/render";
+import { motionDuration, useWave } from "../_internal";
+import { renderTintedNode } from "../_icons";
+import { genUid } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { normalizeSize, useConfig } from "../config-provider";
@@ -13,12 +16,47 @@ export type { RadioGroupButtonStyle, RadioGroupOptionType, RadioOptionType, Radi
 
 export const RadioGroupContext = context<RadioGroupContextValue | null>(null);
 
+function RadioInnerDot(props: { color: string; motion: boolean }): JSX.Element {
+  const sc = createAnimatedValue(props.motion ? 0 : 1);
+  if (props.motion) {
+    const anim = Animated.timing(sc, { toValue: 1, duration: 160, easing: EASE_OUT_BACK });
+    anim.start();
+    cleanup(() => anim.stop());
+  }
+  return (
+    <View
+      style={{
+        width: 6,
+        height: 6,
+        borderRadius: 999,
+        backgroundColor: props.color,
+        transform: [{ scale: sc }],
+      }}
+    />
+  );
+}
+
 function RadioComponent(props: RadioProps): JSX.Element {
   const { token } = useToken();
   const cfg = useConfig();
   const formCtx = useFormItemInputContext();
   const groupCtx = RadioGroupContext();
   const hovered = signal(false);
+  const focused = signal(false);
+  const wave = useWave();
+  let radioRef: ViewRef | null = null;
+  let didAutoFocus = false;
+  let unbindFocusKeys: (() => void) | null = null;
+  const clearFocusKeys = () => {
+    unbindFocusKeys?.();
+    unbindFocusKeys = null;
+  };
+  cleanup(clearFocusKeys);
+  const effectiveOptionType = (): RadioGroupOptionType => props.optionType ?? groupCtx?.optionType() ?? "default";
+  const optId = genUid("radio-opt");
+  if (groupCtx?.registerOption && effectiveOptionType() !== "button") {
+    cleanup(groupCtx.registerOption(optId, () => props.value, () => Boolean(props.disabled)));
+  }
 
   const isFormBound = () => !groupCtx && formCtx.isFormItemInput() && Boolean(formCtx.name?.());
   const [innerChecked, setInnerChecked] = useMergedState<boolean>(false, {
@@ -34,20 +72,25 @@ function RadioComponent(props: RadioProps): JSX.Element {
     defaultValue: () => props.defaultChecked ?? false,
   });
 
-  const effectiveOptionType = (): RadioGroupOptionType => props.optionType ?? groupCtx?.optionType() ?? "default";
   const isChecked = () => (groupCtx ? groupCtx.value() === props.value : innerChecked());
   const isDisabled = () => Boolean(props.disabled ?? groupCtx?.disabled() ?? cfg.componentDisabled());
+  effect(() => {
+    if (props.autoFocus && effectiveOptionType() !== "button" && !isDisabled() && !didAutoFocus) {
+      didAutoFocus = true;
+      queueMicrotask(() => radioRef?.focus());
+    }
+  });
   const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
   const circleSize = () => token().controlInteractiveSize || 16;
 
   const handlePress = () => {
     if (isDisabled()) return;
     props.onClick?.();
+    if (isChecked()) return;
+    wave.trigger(token().colorPrimary);
     if (groupCtx) {
-      if (groupCtx.value() !== props.value) {
-        groupCtx.select(props.value);
-      }
-    } else if (!innerChecked()) {
+      groupCtx.select(props.value);
+    } else {
       if (!isFormBound()) setInnerChecked(true);
       formCtx.onFieldChange?.(props.value ?? true);
     }
@@ -63,16 +106,34 @@ function RadioComponent(props: RadioProps): JSX.Element {
       when={effectiveOptionType() === "button"}
       else={
         <View
+          ref={(node) => { radioRef = node; }}
           role="radio"
           class={cx(props.class ?? props.rootClass, sem().classes.root)}
           accessibilityState={{ checked: isChecked(), disabled: isDisabled() }}
           focusable={!isDisabled()}
           onMouseEnter={() => { if (!isDisabled()) hovered.set(true); }}
           onMouseLeave={() => hovered.set(false)}
-          onFocus={() => props.onFocus?.()}
+          onFocus={() => {
+            focused.set(true);
+            clearFocusKeys();
+            if (!isDisabled() && groupCtx?.onArrowKey) {
+              unbindFocusKeys = keymap.bind(
+                {
+                  left: () => groupCtx.onArrowKey?.("ArrowLeft"),
+                  right: () => groupCtx.onArrowKey?.("ArrowRight"),
+                  up: () => groupCtx.onArrowKey?.("ArrowUp"),
+                  down: () => groupCtx.onArrowKey?.("ArrowDown"),
+                },
+                { forFocus: true },
+              );
+            }
+            props.onFocus?.();
+          }}
           onBlur={() => {
+            clearFocusKeys();
+            focused.set(false);
             props.onBlur?.();
-            if (!groupCtx) formCtx.onFieldBlur?.();
+            formCtx.onFieldBlur?.();
           }}
           onPress={handlePress}
           style={mergeStyles(
@@ -91,6 +152,7 @@ function RadioComponent(props: RadioProps): JSX.Element {
             class={sem().classes.icon}
             style={mergeStyles(
               {
+                position: "relative",
                 width: circleSize(),
                 height: circleSize(),
                 borderRadius: circleSize() / 2,
@@ -109,31 +171,30 @@ function RadioComponent(props: RadioProps): JSX.Element {
                       ? token().colorPrimaryHover
                       : token().colorPrimary
                     : token().colorBgContainer,
+                boxShadow: focused() && !isDisabled() && token().focusOutline ? `0 0 0 ${token().controlOutlineWidth}px ${token().controlOutline}` : undefined,
                 alignItems: "center",
                 justifyContent: "center",
                 flexShrink: 0,
-                transitionProperty: "all",
-                transitionDuration: 200,
+                transitionProperty: "background-color, border-color",
+                transitionDuration: motionDuration(token(), 200),
               },
               sem().styles.icon,
             )}
           >
             <If when={isChecked()}>
-              <View
-                style={{
-                  width: 6,
-                  height: 6,
-                  borderRadius: 999,
-                  backgroundColor: isDisabled() ? token().colorTextDisabled : token().colorWhite,
-                }}
+              <RadioInnerDot
+                color={isDisabled() ? token().colorTextDisabled : token().colorWhite}
+                motion={token().motion !== false}
               />
             </If>
+            {wave.view({ borderRadius: circleSize() / 2, borderWidth: token().lineWidth })}
           </View>
 
           <If when={props.children !== undefined}>
             <View class={sem().classes.label} style={{ flexShrink: 1 }}>
-              {renderNode(
+              {renderTintedNode(
                 props.children,
+                () => (isDisabled() ? token().colorTextDisabled : token().colorText),
                 mergeStyles(
                   {
                     fontSize: token().fontSize,
@@ -152,12 +213,15 @@ function RadioComponent(props: RadioProps): JSX.Element {
         value={props.value}
         checked={props.checked}
         defaultChecked={props.defaultChecked}
+        autoFocus={props.autoFocus}
         disabled={props.disabled}
         name={props.name}
         class={props.class ?? props.rootClass}
         style={props.style}
         onChange={props.onChange}
         onClick={props.onClick}
+        onFocus={props.onFocus}
+        onBlur={props.onBlur}
       >
         {props.children}
       </RadioButton>
@@ -172,8 +236,23 @@ function RadioComponent(props: RadioProps): JSX.Element {
 export function RadioButton(props: RadioButtonProps): JSX.Element {
   const { token } = useToken();
   const cfg = useConfig();
+  const formCtx = useFormItemInputContext();
   const groupCtx = RadioGroupContext();
   const hovered = signal(false);
+  const focused = signal(false);
+  const wave = useWave();
+  let btnRef: ViewRef | null = null;
+  let didAutoFocus = false;
+  let unbindFocusKeys: (() => void) | null = null;
+  const clearFocusKeys = () => {
+    unbindFocusKeys?.();
+    unbindFocusKeys = null;
+  };
+  cleanup(clearFocusKeys);
+  const optId = genUid("radio-opt");
+  if (groupCtx?.registerOption) {
+    cleanup(groupCtx.registerOption(optId, () => props.value, () => Boolean(props.disabled)));
+  }
   const btnId = genUid("radio-btn");
 
   if (groupCtx) {
@@ -185,13 +264,28 @@ export function RadioButton(props: RadioButtonProps): JSX.Element {
   const isFirst = () => props._isFirst ?? pos()?.isFirst;
   const isLast = () => props._isLast ?? pos()?.isLast;
 
+  const isFormBound = () => !groupCtx && formCtx.isFormItemInput() && Boolean(formCtx.name?.());
   const [innerChecked, setInnerChecked] = useMergedState<boolean>(false, {
-    value: () => props.checked,
+    value: () => {
+      if (props.checked !== undefined) return props.checked;
+      if (isFormBound()) {
+        const fv = formCtx.value?.();
+        if (fv === undefined) return false;
+        return props.value !== undefined ? fv === props.value : Boolean(fv);
+      }
+      return undefined;
+    },
     defaultValue: () => props.defaultChecked ?? false,
   });
 
   const isChecked = () => (groupCtx ? groupCtx.value() === props.value : innerChecked());
   const isDisabled = () => Boolean(props.disabled ?? groupCtx?.disabled() ?? cfg.componentDisabled());
+  effect(() => {
+    if (props.autoFocus && !isDisabled() && !didAutoFocus) {
+      didAutoFocus = true;
+      queueMicrotask(() => btnRef?.focus());
+    }
+  });
   const btnStyle = (): RadioGroupButtonStyle => groupCtx?.buttonStyle() ?? "outline";
   const size = () => groupCtx?.size() ?? normalizeSize(cfg.componentSize());
   const isBlock = () => Boolean(groupCtx?.block());
@@ -238,10 +332,13 @@ export function RadioButton(props: RadioButtonProps): JSX.Element {
   const handlePress = () => {
     if (isDisabled()) return;
     props.onClick?.();
+    if (isChecked()) return;
+    wave.trigger(token().colorPrimary);
     if (groupCtx) {
-      if (groupCtx.value() !== props.value) groupCtx.select(props.value);
-    } else if (!innerChecked()) {
-      setInnerChecked(true);
+      groupCtx.select(props.value);
+    } else {
+      if (!isFormBound()) setInnerChecked(true);
+      formCtx.onFieldChange?.(props.value ?? true);
     }
     props.onChange?.({
       target: { checked: true, value: props.value, name: props.name ?? groupCtx?.name() },
@@ -265,25 +362,50 @@ export function RadioButton(props: RadioButtonProps): JSX.Element {
         borderBottomRightRadius: last ? r : 0,
       };
     }
+    const startIsLeft = cfg.direction() !== "rtl";
     return {
-      borderTopLeftRadius: first ? r : 0,
-      borderBottomLeftRadius: first ? r : 0,
-      borderTopRightRadius: last ? r : 0,
-      borderBottomRightRadius: last ? r : 0,
+      borderTopLeftRadius: (startIsLeft ? first : last) ? r : 0,
+      borderBottomLeftRadius: (startIsLeft ? first : last) ? r : 0,
+      borderTopRightRadius: (startIsLeft ? last : first) ? r : 0,
+      borderBottomRightRadius: (startIsLeft ? last : first) ? r : 0,
     };
   };
 
   return (
     <View
+      ref={(node) => { btnRef = node; }}
       role="radio"
       class={props.class ?? props.rootClass}
       accessibilityState={{ checked: isChecked(), disabled: isDisabled() }}
       focusable={!isDisabled()}
+      onFocus={() => {
+        focused.set(true);
+        clearFocusKeys();
+        if (!isDisabled() && groupCtx?.onArrowKey) {
+          unbindFocusKeys = keymap.bind(
+            {
+              left: () => groupCtx.onArrowKey?.("ArrowLeft"),
+              right: () => groupCtx.onArrowKey?.("ArrowRight"),
+              up: () => groupCtx.onArrowKey?.("ArrowUp"),
+              down: () => groupCtx.onArrowKey?.("ArrowDown"),
+            },
+            { forFocus: true },
+          );
+        }
+        props.onFocus?.();
+      }}
+      onBlur={() => {
+        clearFocusKeys();
+        focused.set(false);
+        props.onBlur?.();
+        formCtx.onFieldBlur?.();
+      }}
       onMouseEnter={() => { if (!isDisabled()) hovered.set(true); }}
       onMouseLeave={() => hovered.set(false)}
       onPress={handlePress}
       style={mergeStyles(
         {
+          position: "relative",
           height: metrics().height,
           paddingHorizontal: metrics().paddingH,
           alignItems: "center",
@@ -291,19 +413,38 @@ export function RadioButton(props: RadioButtonProps): JSX.Element {
           backgroundColor: visual().bg,
           borderWidth: token().lineWidth,
           borderColor: visual().border,
-          marginLeft: !isVertical() && isFirst() === false ? -token().lineWidth : 0,
+          boxShadow: focused() && !isDisabled() && token().focusOutline ? `0 0 0 ${token().controlOutlineWidth}px ${token().controlOutline}` : undefined,
+          ...(cfg.direction() === "rtl"
+            ? { marginRight: !isVertical() && isFirst() === false ? -token().lineWidth : 0 }
+            : { marginLeft: !isVertical() && isFirst() === false ? -token().lineWidth : 0 }),
           marginTop: isVertical() && isFirst() === false ? -token().lineWidth : 0,
-          zIndex: isChecked() ? 1 : 0,
+          zIndex: isChecked() || focused() ? 1 : 0,
           flex: isBlock() && !isVertical() ? 1 : undefined,
           cursor: isDisabled() ? "not-allowed" : "pointer",
-          transitionProperty: "color, background-color, border-color",
-          transitionDuration: 200,
+          transitionProperty: "background-color, border-color",
+          transitionDuration: motionDuration(token(), 200),
         },
         radiusStyle(),
         props.style,
       )}
     >
-      {renderNode(props.children, { fontSize: metrics().fontSize, color: visual().text })}
+      {renderTintedNode(props.children, () => visual().text, { fontSize: metrics().fontSize, color: visual().text })}
+      {wave.view({
+        borderWidth: token().lineWidth,
+        borderRadii: (() => {
+          const rs = radiusStyle();
+          if (rs.borderRadius !== undefined) {
+            const rv = Number(rs.borderRadius);
+            return [rv, rv, rv, rv] as [number, number, number, number];
+          }
+          return [
+            Number(rs.borderTopLeftRadius ?? 0),
+            Number(rs.borderTopRightRadius ?? 0),
+            Number(rs.borderBottomRightRadius ?? 0),
+            Number(rs.borderBottomLeftRadius ?? 0),
+          ] as [number, number, number, number];
+        })(),
+      })}
     </View>
   );
 }
@@ -336,6 +477,14 @@ export function RadioGroup(props: RadioGroupProps): JSX.Element {
   const effSize = () => normalizeSize(props.size ?? cfg.componentSize());
   const sem = computed(() => resolveSemantic(props, props.classes, props.styles));
   const buttonIds = signal<string[]>([]);
+  const registeredOpts = signal<Array<{ id: string; getValue: () => unknown; getDisabled: () => boolean }>>([]);
+
+  const registerOption = (id: string, getValue: () => unknown, getDisabled: () => boolean): (() => void) => {
+    registeredOpts.update((prev) => (prev.some((o) => o.id === id) ? prev : [...prev, { id, getValue, getDisabled }]));
+    return () => {
+      registeredOpts.update((prev) => prev.filter((o) => o.id !== id));
+    };
+  };
 
   const registerButton = (id: string): (() => void) => {
     buttonIds.update((prev) => (prev.includes(id) ? prev : [...prev, id]));
@@ -363,9 +512,36 @@ export function RadioGroup(props: RadioGroupProps): JSX.Element {
     ),
   );
 
+  const handleGroupArrowKey = (key: string) => {
+    if (props.disabled || cfg.componentDisabled()) return;
+    if (key !== "ArrowRight" && key !== "ArrowDown" && key !== "ArrowLeft" && key !== "ArrowUp") return;
+    const opts =
+      props.options !== undefined
+        ? normalizedOptions().map((o) => ({ value: o.value, disabled: Boolean(o.disabled) }))
+        : registeredOpts().map((o) => ({ value: o.getValue(), disabled: o.getDisabled() }));
+    if (!opts.length) return;
+    const isRtlHoriz = !isVertical() && cfg.direction() === "rtl";
+    const step =
+      key === "ArrowDown"
+        ? 1
+        : key === "ArrowUp"
+          ? -1
+          : key === "ArrowRight"
+            ? (isRtlHoriz ? -1 : 1)
+            : (isRtlHoriz ? 1 : -1);
+    let idx = opts.findIndex((o) => o.value === val());
+    for (let i = 0; i < opts.length; i += 1) {
+      idx = idx < 0 ? (step === 1 ? 0 : opts.length - 1) : (idx + step + opts.length) % opts.length;
+      if (!opts[idx]?.disabled) {
+        ctxValue.select(opts[idx]!.value);
+        break;
+      }
+    }
+  };
+
   const ctxValue: RadioGroupContextValue = {
     value: val,
-    disabled: () => props.disabled,
+    disabled: () => props.disabled ?? cfg.componentDisabled(),
     name: () => props.name,
     optionType: effOptionType,
     buttonStyle: effButtonStyle,
@@ -385,6 +561,8 @@ export function RadioGroup(props: RadioGroupProps): JSX.Element {
     registerButton,
     getButtonPos,
     hasButtons,
+    registerOption,
+    onArrowKey: handleGroupArrowKey,
   };
 
   return (

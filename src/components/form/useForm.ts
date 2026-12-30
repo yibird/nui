@@ -16,7 +16,7 @@ import type {
   RequiredMark,
   ValidateErrorEntity,
 } from "./types";
-import { getByPath, mergeDeep, pathToKey, runSingleRule, setByPath, toNamePath } from "./utils";
+import { deleteByPath, getByPath, mergeDeep, pathToKey, runSingleRule, setByPath, toNamePath } from "./utils";
 
 export interface FormContextValue {
   form: FormInstance;
@@ -28,6 +28,7 @@ export interface FormContextValue {
   labelWrap: () => boolean;
   colon: () => boolean;
   requiredMark: () => RequiredMark;
+  preserve: () => boolean;
   disabled: () => boolean;
   size: () => SizeType;
   variant: () => VariantType | undefined;
@@ -59,6 +60,8 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
   const warnings = new Map<string, string[]>();
   const touched = new Set<string>();
   const validating = new Set<string>();
+  const validated = new Set<string>();
+  const validateSeq = new Map<string, number>();
   const fields = new Map<string, RegisteredField>();
 
   const bump = () => version.set(version() + 1);
@@ -99,18 +102,29 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
     });
   };
 
-  const validateSingleField = async (key: string, validateOnly = false): Promise<FieldError> => {
+  const validateSingleField = async (key: string, validateOnly = false, trigger?: string): Promise<FieldError> => {
     const reg = fields.get(key);
     if (!reg) return { name: [key], errors: [], warnings: [] };
-    const rules = reg.rules().map((r) => (typeof r === "function" ? r(instance as FormInstance) : r));
+    const allRules = reg.rules().map((r) => (typeof r === "function" ? r(instance as FormInstance) : r));
+    const normTrig = (t?: string) => (t === "change" ? "onChange" : t === "blur" ? "onBlur" : t);
+    const wanted = normTrig(trigger);
+    const rules = wanted
+      ? allRules.filter((r) => {
+          if (r.validateTrigger === undefined) return true;
+          const list = Array.isArray(r.validateTrigger) ? r.validateTrigger : [r.validateTrigger];
+          return list.some((t) => normTrig(t) === wanted);
+        })
+      : allRules;
     if (rules.length === 0) {
-      if (!validateOnly) {
+      if (!validateOnly && !wanted) {
         errors.delete(key);
         warnings.delete(key);
       }
       return { name: reg.namePath, errors: [], warnings: [] };
     }
+    const nextSeq = (validateSeq.get(key) ?? 0) + 1;
     if (!validateOnly) {
+      validateSeq.set(key, nextSeq);
       validating.add(key);
       notifyPathKeys([key]);
     }
@@ -119,17 +133,37 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
     const label = reg.label ?? reg.namePath.join(".");
     const errs: string[] = [];
     const warns: string[] = [];
+    const vf = reg.validateFirst?.() ?? false;
 
-    for (const rule of rules) {
-      const msg = await runSingleRule(rule, value, label, validateMessages);
-      if (msg) {
-        if (rule.warningOnly) warns.push(msg);
-        else errs.push(msg);
+    if (vf === "parallel") {
+      const msgs = await Promise.all(
+        rules.map((rule) => runSingleRule(rule, value, label, validateMessages)),
+      );
+      for (let i = 0; i < rules.length; i += 1) {
+        const msg = msgs[i];
+        if (!msg) continue;
+        if (rules[i]!.warningOnly) warns.push(msg);
+        else if (errs.length === 0) errs.push(msg);
+      }
+    } else {
+      for (const rule of rules) {
+        const msg = await runSingleRule(rule, value, label, validateMessages);
+        if (msg) {
+          if (rule.warningOnly) warns.push(msg);
+          else {
+            errs.push(msg);
+            if (vf === true) break;
+          }
+        }
       }
     }
 
     if (!validateOnly) {
+      if (validateSeq.get(key) !== nextSeq) {
+        return { name: reg.namePath, errors: errors.get(key) ?? [], warnings: warnings.get(key) ?? [] };
+      }
       validating.delete(key);
+      validated.add(key);
       if (errs.length > 0) errors.set(key, errs);
       else errors.delete(key);
       if (warns.length > 0) warnings.set(key, warns);
@@ -157,6 +191,7 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
   const clearFieldValidation = (key: string) => {
     errors.delete(key);
     warnings.delete(key);
+    validated.delete(key);
   };
 
   const collectChangedKeys = (obj: Record<string, unknown>, prefix = ""): string[] => {
@@ -197,8 +232,6 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
       touched.add(k);
       clearFieldValidation(k);
       notifyPathKeys([k]);
-      const changed = setByPath({}, p, value);
-      callbacks.onValuesChange?.(changed, { ...store } as Values);
       triggerDependents([k]);
     },
     setFieldsValue: (values) => {
@@ -209,7 +242,6 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
         clearFieldValidation(k);
       }
       notifyPathKeys(keys);
-      callbacks.onValuesChange?.(values as Record<string, unknown>, { ...store } as Values);
       triggerDependents(keys);
     },
     setFields: (list) => {
@@ -250,6 +282,11 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
         errors.clear();
         warnings.clear();
         touched.clear();
+        validating.clear();
+        validated.clear();
+        for (const k of validateSeq.keys()) {
+          validateSeq.set(k, (validateSeq.get(k) ?? 0) + 1);
+        }
         notifyAllFields();
       } else {
         const resetKeys: string[] = [];
@@ -263,6 +300,9 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
           errors.delete(k);
           warnings.delete(k);
           touched.delete(k);
+          validating.delete(k);
+          validated.delete(k);
+          validateSeq.set(k, (validateSeq.get(k) ?? 0) + 1);
         }
         notifyPathKeys(resetKeys);
       }
@@ -271,6 +311,11 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
       if (!nameList) {
         errors.clear();
         warnings.clear();
+        validating.clear();
+        validated.clear();
+        for (const k of validateSeq.keys()) {
+          validateSeq.set(k, (validateSeq.get(k) ?? 0) + 1);
+        }
         notifyAllFields();
       } else {
         const clearedKeys: string[] = [];
@@ -279,6 +324,9 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
           clearedKeys.push(k);
           errors.delete(k);
           warnings.delete(k);
+          validating.delete(k);
+          validated.delete(k);
+          validateSeq.set(k, (validateSeq.get(k) ?? 0) + 1);
         }
         notifyPathKeys(clearedKeys);
       }
@@ -288,7 +336,8 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
         ? nameList.map((n) => pathToKey(toNamePath(n)))
         : Array.from(fields.keys());
       const validateOnly = Boolean(options?.validateOnly);
-      const results = await Promise.all(targets.map((k) => validateSingleField(k, validateOnly)));
+      const trigger = options?.__trigger;
+      const results = await Promise.all(targets.map((k) => validateSingleField(k, validateOnly, trigger)));
       const errorFields = results
         .filter((r) => r.errors.length > 0)
         .map((r) => ({ name: r.name, errors: r.errors }));
@@ -336,15 +385,26 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
       return allTouched ? keys.length > 0 && keys.every((k) => touched.has(k)) : keys.some((k) => touched.has(k));
     },
     isFieldValidating: (name) => validating.has(pathToKey(toNamePath(name))),
-    scrollToField: (name) => {
+    scrollToField: (name, options) => {
       const ref = fields.get(pathToKey(toNamePath(name)))?.getRef();
-      ref?.reveal({ vertical: "center" });
+      const vertical =
+        options?.block === "start"
+          ? "start"
+          : options?.block === "end"
+            ? "end"
+            : options?.block === "nearest"
+              ? "nearest"
+              : "center";
+      ref?.reveal({ vertical });
     },
     focusField: (name) => {
-      const ref = fields.get(pathToKey(toNamePath(name)))?.getRef();
-      ref?.focus();
+      const reg = fields.get(pathToKey(toNamePath(name)));
+      const inputEl = reg?.getInputRef?.();
+      if (inputEl?.focus) inputEl.focus();
+      else reg?.getRef()?.focus();
     },
     getFieldInstance: (name) => fields.get(pathToKey(toNamePath(name)))?.getRef() ?? null,
+    __isFieldValidated: (name) => validated.has(pathToKey(toNamePath(name))),
     __subscribeVersion: () => version(),
     __subscribeField: (name) => fieldNotifier.subscribe(pathToKey(toNamePath(name))),
     __registerField: (entry) => {
@@ -352,9 +412,19 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
       const iv = entry.initialValue();
       if (iv !== undefined && getByPath(store, entry.namePath) === undefined) {
         store = setByPath(store, entry.namePath, iv);
+        queueMicrotask(() => notifyPathKeys([entry.key]));
       }
       return () => {
         fields.delete(entry.key);
+        if (entry.preserve && entry.preserve() === false) {
+          store = deleteByPath(store, entry.namePath);
+          errors.delete(entry.key);
+          warnings.delete(entry.key);
+          touched.delete(entry.key);
+          validating.delete(entry.key);
+          validated.delete(entry.key);
+          queueMicrotask(() => notifyPathKeys([entry.key]));
+        }
       };
     },
     __notifyValuesChange: (changed) => {
@@ -366,6 +436,7 @@ export function useForm<Values = Record<string, unknown>>(form?: FormInstance<Va
     __setInitialValues: (vals) => {
       initialValues = { ...vals };
       store = mergeDeep({ ...vals }, store);
+      queueMicrotask(() => notifyAllFields());
     },
     __setValidateMessages: (msgs) => {
       validateMessages = msgs;
@@ -384,6 +455,11 @@ export function useWatch(name: NamePath, form?: FormInstance): () => unknown {
   return () => {
     const target = form ?? ctx?.form;
     if (!target) return undefined;
+    const path = toNamePath(name);
+    if (path.length === 0) {
+      target.__subscribeVersion();
+      return target.getFieldsValue();
+    }
     if (target.__subscribeField) target.__subscribeField(name);
     else target.__subscribeVersion();
     return target.getFieldValue(name);

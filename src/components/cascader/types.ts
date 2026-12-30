@@ -86,6 +86,14 @@ export interface CascaderProps extends CascaderBaseProps {
   displayRender?: (labels: string[], selectedOptions: CascaderOption[]) => JSX.Element;
   placement?: AntdPlacement;
   maxTagCount?: number | "responsive";
+  maxTagPlaceholder?: JSX.Element | ((omittedValues: CascaderSingleValue[]) => JSX.Element);
+  tagRender?: (info: {
+    label: JSX.Element;
+    value: CascaderSingleValue;
+    disabled: boolean;
+    closable: boolean;
+    onClose: () => void;
+  }) => JSX.Element;
   open?: boolean;
   defaultOpen?: boolean;
   suffix?: JSX.Element;
@@ -96,6 +104,7 @@ export interface CascaderProps extends CascaderBaseProps {
   classes?: SemanticClassNamesType<CascaderProps, CascaderSemanticName>;
   styles?: SemanticStylesType<CascaderProps, CascaderSemanticName, ViewStyle>;
   onSearch?: (search: string) => void;
+  onClear?: () => void;
   onOpenChange?: (open: boolean) => void;
   onDropdownVisibleChange?: (open: boolean) => void;
   onPopupVisibleChange?: (open: boolean) => void;

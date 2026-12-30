@@ -23,6 +23,7 @@ export interface TimePickerProps {
   secondStep?: number;
   showNow?: boolean;
   needConfirm?: boolean;
+  order?: boolean;
   allowClear?: boolean | { clearIcon?: JSX.Element };
   disabled?: boolean;
   disabledTime?: () => DisabledTimeConfig;
@@ -59,8 +60,10 @@ export interface TimeRangePickerProps {
   minuteStep?: number;
   secondStep?: number;
   needConfirm?: boolean;
+  order?: boolean;
   allowClear?: boolean | { clearIcon?: JSX.Element };
-  disabled?: boolean;
+  disabled?: boolean | [boolean, boolean];
+  disabledTime?: (date?: Date, partial?: "start" | "end") => DisabledTimeConfig;
   size?: SizeType;
   variant?: VariantType;
   /** @deprecated Use `variant` instead. */
@@ -71,6 +74,10 @@ export interface TimeRangePickerProps {
   placement?: AntdPlacement;
   open?: boolean;
   defaultOpen?: boolean;
+  renderExtraFooter?: () => JSX.Element;
+  prefix?: JSX.Element;
+  suffix?: JSX.Element;
+  suffixIcon?: JSX.Element;
   rootClass?: string;
   class?: string;
   style?: StyleProp<ViewStyle>;

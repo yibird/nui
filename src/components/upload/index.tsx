@@ -1,7 +1,8 @@
 import { Button } from "nsh/base";
-import { Image, Picker, Text, View, computed, signal } from "nsh";
-import type { JSX, PickFileFilter } from "nsh";
+import { cleanup, effect, Image, Picker, Text, View, computed, signal } from "nsh";
+import type { JSX, PickFileFilter, ViewRef } from "nsh";
 import { useMergedState } from "../_hooks";
+import { motionDuration, useWave } from "../_internal";
 import { TriggerActionContext } from "../_internal/TriggerContext";
 import { genUid } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
@@ -9,7 +10,7 @@ import { clamp, cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { useConfig, useLocale } from "../config-provider";
 import { useFormItemInputContext } from "../form/context";
-import { Delete, Download, Eye, File as FileIcon, Inbox, Loading, PaperClip, Plus, Upload as UploadIcon } from "../_icons";
+import { Delete, Download, Eye, File as FileIcon, Inbox, Loading, PaperClip, Plus, renderTintedNode, Upload as UploadIcon } from "../_icons";
 import type { UploadListType, UploadFile, ShowUploadListInterface, UploadProps, UploadDraggerProps } from "./types";
 
 export type { UploadFileStatus, UploadListType, UploadFile, UploadChangeParam, UploadRequestOption, ShowUploadListInterface, UploadSemanticName, UploadProps, UploadDraggerProps } from "./types";
@@ -63,6 +64,32 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
   const showList = () => props.showUploadList !== false;
   const listCfg = (): ShowUploadListInterface<T> =>
     typeof props.showUploadList === "object" ? props.showUploadList : {};
+  const triggerWave = useWave();
+  const lastPercents = new Map<string, number>();
+  const createdUrls = new Set<string>();
+  const trackThumbUrl = (file: File | null | undefined, type?: string): string | undefined => {
+    const url = createThumbUrl(file, type);
+    if (url) createdUrls.add(url);
+    return url;
+  };
+  const revokeIfOwned = (url?: string) => {
+    if (url && createdUrls.has(url) && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {}
+      createdUrls.delete(url);
+    }
+  };
+  cleanup(() => {
+    for (const url of Array.from(createdUrls)) revokeIfOwned(url);
+  });
+
+  const formStatusBorderColor = (fallback: string) => {
+    const st = formCtx.status();
+    if (st === "error") return token().colorError;
+    if (st === "warning") return token().colorWarning;
+    return fallback;
+  };
 
   const isFormBound = () => formCtx.isFormItemInput() && Boolean(formCtx.name?.());
   const [fileList, setFileList] = useMergedState<UploadFile<T>[]>([], {
@@ -77,14 +104,20 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
     defaultValue: () => props.defaultFileList,
   });
 
+  let latestList = fileList();
+  effect(() => {
+    latestList = fileList();
+  });
+
   const emitList = (next: UploadFile<T>[], changed: UploadFile<T>, event?: { percent: number }) => {
+    latestList = next;
     setFileList(next);
     props.onChange?.({ file: changed, fileList: next, event });
     formCtx.onFieldChange?.(next);
   };
 
   const patchFile = (uid: string, patch: Partial<UploadFile<T>>, event?: { percent: number }) => {
-    const cur = fileList();
+    const cur = latestList;
     let target: UploadFile<T> | null = null;
     const next = cur.map((f) => {
       if (f.uid === uid) {
@@ -96,7 +129,7 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
     if (target) emitList(next, target, event);
   };
 
-  const runUpload = (item: UploadFile<T>) => {
+  const runUpload = async (item: UploadFile<T>) => {
     const onProgress = (event: { percent: number }) => {
       patchFile(item.uid, { status: "uploading", percent: clamp(event.percent, 0, 100) }, event);
     };
@@ -107,6 +140,9 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
       patchFile(item.uid, { status: "error", error });
     };
 
+    const resolvedData =
+      typeof props.data === "function" ? await props.data(item) : props.data;
+
     if (props.customRequest) {
       const actionUrl = typeof props.action === "function" ? props.action(item) : props.action;
       props.customRequest({
@@ -115,7 +151,8 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
         action: actionUrl,
         method: props.method ?? "POST",
         headers: props.headers,
-        data: props.data,
+        data: resolvedData,
+        withCredentials: props.withCredentials,
         onProgress,
         onSuccess,
         onError,
@@ -127,14 +164,15 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
       const url = typeof props.action === "function" ? props.action(item) : props.action;
       const fd = new FormData();
       fd.append(props.name ?? "file", item.originFileObj, item.name);
-      if (props.data) {
-        for (const [k, v] of Object.entries(props.data)) {
+      if (resolvedData) {
+        for (const [k, v] of Object.entries(resolvedData)) {
           fd.append(k, String(v));
         }
       }
       fetch(url, {
         method: props.method ?? "POST",
         headers: props.headers,
+        credentials: props.withCredentials ? "include" : undefined,
         body: fd,
       })
         .then(async (res) => {
@@ -162,19 +200,38 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
     const shouldUpload: UploadFile<T>[] = [];
 
     for (const f of incoming) {
+      let currentFile = f;
       if (props.beforeUpload) {
-        const res = await props.beforeUpload(f, incoming);
-        if (res === LIST_IGNORE) continue;
-        if (res === false) {
-          accepted.push({ ...f, status: f.status === "error" ? "error" : "done" });
+        let res: unknown;
+        try {
+          res = await props.beforeUpload(f, incoming);
+        } catch {
           continue;
         }
+        if (res === LIST_IGNORE) continue;
+        if (res === false) {
+          accepted.push({ ...f, status: f.status === "error" ? "error" : undefined });
+          continue;
+        }
+        if (typeof Blob !== "undefined" && res instanceof Blob) {
+          const maybeFile = res as File;
+          const nextType = res.type || f.type;
+          revokeIfOwned(f.thumbUrl);
+          currentFile = {
+            ...f,
+            originFileObj: res as File,
+            size: res.size,
+            type: nextType,
+            name: typeof maybeFile.name === "string" && maybeFile.name ? maybeFile.name : f.name,
+            thumbUrl: trackThumbUrl(res as File, nextType) ?? f.thumbUrl,
+          };
+        }
       }
-      if (f.status === "error") {
-        accepted.push(f);
+      if (currentFile.status === "error") {
+        accepted.push(currentFile);
         continue;
       }
-      const nextItem: UploadFile<T> = { ...f, status: props.customRequest || props.action ? "uploading" : "done", percent: props.customRequest || props.action ? 0 : 100 };
+      const nextItem: UploadFile<T> = { ...currentFile, status: props.customRequest || props.action ? "uploading" : "done", percent: props.customRequest || props.action ? 0 : 100 };
       accepted.push(nextItem);
       if (props.customRequest || props.action) shouldUpload.push(nextItem);
     }
@@ -193,8 +250,9 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
     }
 
     emitList(merged, accepted[accepted.length - 1]);
+    formCtx.onFieldBlur?.();
     for (const u of shouldUpload) {
-      if (merged.some((m) => m.uid === u.uid)) runUpload(u);
+      if (merged.some((m) => m.uid === u.uid)) void runUpload(u);
     }
   };
 
@@ -214,7 +272,7 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
           name: img.file.name,
           size: img.file.size,
           type: img.file.type || "image/jpeg",
-          thumbUrl: createThumbUrl(img.file, img.file.type || "image/jpeg"),
+          thumbUrl: trackThumbUrl(img.file, img.file.type || "image/jpeg"),
           originFileObj: img.file,
           percent: 0,
         }));
@@ -230,7 +288,7 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
           name: pf.name,
           size: pf.size,
           type: pf.type,
-          thumbUrl: createThumbUrl(pf.file, pf.type),
+          thumbUrl: trackThumbUrl(pf.file, pf.type),
           originFileObj: pf.file,
           status: pf.status === "tooLarge" ? "error" : undefined,
           percent: 0,
@@ -239,6 +297,7 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
       }
     } catch {
       // Cancelled or capability unavailable
+      formCtx.onFieldBlur?.();
     }
   };
 
@@ -249,6 +308,7 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
       if (ok === false) return;
     }
     const next = fileList().filter((f) => f.uid !== file.uid);
+    revokeIfOwned(file.thumbUrl);
     emitList(next, { ...file, status: "removed" });
   };
 
@@ -265,7 +325,7 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
             name: pf.name,
             size: pf.size,
             type: pf.type,
-            thumbUrl: createThumbUrl(pf.file, pf.type),
+            thumbUrl: trackThumbUrl(pf.file, pf.type),
             originFileObj: pf.file,
             status: pf.status === "tooLarge" ? "error" : undefined,
             percent: 0,
@@ -298,7 +358,14 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
   };
 
   const isCardMode = () => listType() === "picture-card" || listType() === "picture-circle";
-  const showTriggerTile = () => !isCardMode() || props.maxCount === undefined || fileList().length < props.maxCount;
+  const showTriggerTile = () =>
+    props.children !== null &&
+    props.children !== false &&
+    (!isCardMode() ||
+      !showList() ||
+      props.maxCount === undefined ||
+      props.maxCount === 1 ||
+      fileList().length < props.maxCount);
   const parentTrigger = TriggerActionContext();
   let triggerFiredThisTurn = false;
   const fireUploadTrigger = () => {
@@ -368,13 +435,23 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
           <View style={{ width: "100%", paddingHorizontal: 8, gap: 6, alignItems: "center" }}>
             <Text style={{ fontSize: 11, color: token().colorTextSecondary }}>{locale().Upload.uploading}</Text>
             <View style={{ width: "100%", height: 2, borderRadius: 1, backgroundColor: token().colorFillSecondary, overflow: "hidden" }}>
-              <View style={{ width: `${clamp(file.percent ?? 0, 0, 100)}%`, height: 2, backgroundColor: token().colorPrimary }} />
+              <View
+                ref={(r: ViewRef | null) => {
+                  const pct = clamp(file.percent ?? 0, 0, 100);
+                  const prev = lastPercents.get(file.uid);
+                  lastPercents.set(file.uid, pct);
+                  if (r && prev !== undefined && prev !== pct && token().motion !== false) {
+                    r.animateLayout({ type: "bezier", bezier: [0.4, 0, 0.2, 1], duration: 200 });
+                  }
+                }}
+                style={{ width: `${clamp(file.percent ?? 0, 0, 100)}%`, height: 2, backgroundColor: token().colorPrimary }}
+              />
             </View>
           </View>
         </If>
 
         {/* Full mask hover actions overlay */}
-        <If when={(!isUploading && canShowPreview(file)) || (canShowRemove(file) && !mergedDisabled())}>
+        <If when={(!isUploading && file.status !== "error" && (canShowPreview(file) || canShowDownload(file))) || (canShowRemove(file) && !mergedDisabled())}>
           <View
             style={{
               position: "absolute",
@@ -390,18 +467,71 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
               gap: 8,
               opacity: tileHovered() ? 1 : 0,
               pointerEvents: tileHovered() ? "auto" : "none",
-              transitionProperty: "all",
-              transitionDuration: 300,
+              transitionProperty: "opacity",
+              transitionDuration: motionDuration(token(), 300),
             }}
           >
-            <If when={!isUploading && canShowPreview(file)}>
-              <View onPress={() => actions.preview()} style={{ cursor: "pointer", padding: 2 }}>
-                <Eye size={16} color={token().colorTextLightSolid} />
+            <If when={!isUploading && file.status !== "error" && canShowPreview(file)}>
+              <View
+                focusable
+                focusVisibleStyle={{
+                  outlineWidth: 2,
+                  outlineOffset: 1,
+                  outlineColor: token().colorPrimaryBorder,
+                  outlineStyle: "solid",
+                }}
+                onPress={() => actions.preview()}
+                style={{ cursor: "pointer", padding: 2, borderRadius: token().borderRadiusXS }}
+              >
+                {(() => {
+                  const custom = listCfg().previewIcon;
+                  const node = typeof custom === "function" ? custom(file) : custom;
+                  return node !== undefined
+                    ? renderTintedNode(node, () => token().colorTextLightSolid)
+                    : <Eye size={16} color={token().colorTextLightSolid} />;
+                })()}
+              </View>
+            </If>
+            <If when={!isUploading && file.status !== "error" && canShowDownload(file)}>
+              <View
+                focusable
+                focusVisibleStyle={{
+                  outlineWidth: 2,
+                  outlineOffset: 1,
+                  outlineColor: token().colorPrimaryBorder,
+                  outlineStyle: "solid",
+                }}
+                onPress={() => actions.download()}
+                style={{ cursor: "pointer", padding: 2, borderRadius: token().borderRadiusXS }}
+              >
+                {(() => {
+                  const custom = listCfg().downloadIcon;
+                  const node = typeof custom === "function" ? custom(file) : custom;
+                  return node !== undefined
+                    ? renderTintedNode(node, () => token().colorTextLightSolid)
+                    : <Download size={16} color={token().colorTextLightSolid} />;
+                })()}
               </View>
             </If>
             <If when={canShowRemove(file) && !mergedDisabled()}>
-              <View onPress={() => actions.remove()} style={{ cursor: "pointer", padding: 2 }}>
-                <Delete size={16} color={token().colorTextLightSolid} />
+              <View
+                focusable
+                focusVisibleStyle={{
+                  outlineWidth: 2,
+                  outlineOffset: 1,
+                  outlineColor: token().colorPrimaryBorder,
+                  outlineStyle: "solid",
+                }}
+                onPress={() => actions.remove()}
+                style={{ cursor: "pointer", padding: 2, borderRadius: token().borderRadiusXS }}
+              >
+                {(() => {
+                  const custom = listCfg().removeIcon;
+                  const node = typeof custom === "function" ? custom(file) : custom;
+                  return node !== undefined
+                    ? renderTintedNode(node, () => token().colorTextLightSolid)
+                    : <Delete size={16} color={token().colorTextLightSolid} />;
+                })()}
               </View>
             </If>
           </View>
@@ -454,7 +584,10 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
             when={isPic}
             else={
               props.iconRender ? (
-                props.iconRender(file, listType())
+                renderTintedNode(
+                  props.iconRender(file, listType()),
+                  () => (isErr ? token().colorError : token().colorIcon),
+                )
               ) : (
                 isUploading
                   ? <Loading size={14} spin color={isErr ? token().colorError : token().colorIcon} />
@@ -497,24 +630,67 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
             </Text>
           </View>
 
+          <If when={listCfg().extra !== undefined}>
+            <View style={{ flexShrink: 0 }}>
+              {(() => {
+                const ex = listCfg().extra;
+                const node = typeof ex === "function" ? ex(file) : ex;
+                return renderTintedNode(node, () => token().colorTextDescription, { fontSize: token().fontSizeSM, color: token().colorTextDescription });
+              })()}
+            </View>
+          </If>
+
           <View
             style={{
               flexDirection: "row",
               alignItems: "center",
               gap: 6,
               opacity: isErr || rowHovered() ? 1 : 0,
-              transitionProperty: "all",
-              transitionDuration: 300,
+              pointerEvents: isErr || rowHovered() ? "auto" : "none",
+              transitionProperty: "opacity",
+              transitionDuration: motionDuration(token(), 300),
             }}
           >
             <If when={canShowDownload(file)}>
-              <View onPress={() => actions.download()} style={{ cursor: "pointer", padding: 2 }}>
-                <Download size={14} color={isErr ? token().colorError : token().colorTextDescription} />
+              <View
+                focusable
+                focusVisibleStyle={{
+                  outlineWidth: 2,
+                  outlineOffset: 1,
+                  outlineColor: token().colorPrimaryBorder,
+                  outlineStyle: "solid",
+                }}
+                onPress={() => actions.download()}
+                style={{ cursor: "pointer", padding: 2, borderRadius: token().borderRadiusXS }}
+              >
+                {(() => {
+                  const custom = listCfg().downloadIcon;
+                  const node = typeof custom === "function" ? custom(file) : custom;
+                  return node !== undefined
+                    ? renderTintedNode(node, () => (isErr ? token().colorError : token().colorTextDescription))
+                    : <Download size={14} color={isErr ? token().colorError : token().colorTextDescription} />;
+                })()}
               </View>
             </If>
             <If when={canShowRemove(file) && !mergedDisabled()}>
-              <View onPress={() => actions.remove()} style={{ cursor: "pointer", padding: 2 }}>
-                <Delete size={14} color={isErr ? token().colorError : token().colorTextDescription} />
+              <View
+                focusable
+                focusVisibleStyle={{
+                  outlineWidth: 2,
+                  outlineOffset: 1,
+                  outlineColor: token().colorPrimaryBorder,
+                  outlineStyle: "solid",
+                }}
+                onPress={() => actions.remove()}
+                style={{ cursor: "pointer", padding: 2, borderRadius: token().borderRadiusXS }}
+              >
+                {(() => {
+                  const custom = listCfg().removeIcon;
+                  const node = typeof custom === "function" ? custom(file) : custom;
+                  return node !== undefined
+                    ? renderTintedNode(node, () => (isErr ? token().colorError : token().colorTextDescription))
+                    : <Delete size={14} color={isErr ? token().colorError : token().colorTextDescription} />;
+                })()}
               </View>
             </If>
           </View>
@@ -522,7 +698,17 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
 
         <If when={isUploading}>
           <View style={{ height: 2, backgroundColor: token().colorFillSecondary, borderRadius: 1, overflow: "hidden", marginLeft: isPic ? 56 : 22 }}>
-            <View style={{ width: `${clamp(file.percent ?? 0, 0, 100)}%`, height: 2, backgroundColor: token().colorPrimary }} />
+            <View
+              ref={(r: ViewRef | null) => {
+                const pct = clamp(file.percent ?? 0, 0, 100);
+                const prev = lastPercents.get(file.uid);
+                lastPercents.set(file.uid, pct);
+                if (r && prev !== undefined && prev !== pct && token().motion !== false) {
+                  r.animateLayout({ type: "bezier", bezier: [0.4, 0, 0.2, 1], duration: 200 });
+                }
+              }}
+              style={{ width: `${clamp(file.percent ?? 0, 0, 100)}%`, height: 2, backgroundColor: token().colorPrimary }}
+            />
           </View>
         </If>
       </View>
@@ -570,9 +756,15 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
               },
             }}
           >
-            {props.children ?? (
-            isCardMode() ? (
+            {isCardMode() ? (
               <View
+                focusable={!mergedDisabled()}
+                focusVisibleStyle={{
+                  outlineWidth: 2,
+                  outlineOffset: 1,
+                  outlineColor: token().colorPrimaryBorder,
+                  outlineStyle: "solid",
+                }}
                 hoverStyle={mergedDisabled() ? undefined : { borderColor: token().colorPrimary }}
                 style={{
                   width: 102,
@@ -580,7 +772,7 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
                   borderRadius: listType() === "picture-circle" ? 51 : token().borderRadiusLG,
                   borderWidth: 1,
                   borderStyle: "dashed",
-                  borderColor: mergedDisabled() ? token().colorBorderDisabled : token().colorBorder,
+                  borderColor: mergedDisabled() ? token().colorBorderDisabled : formStatusBorderColor(token().colorBorder),
                   backgroundColor: mergedDisabled() ? token().colorBgContainerDisabled : token().colorFillAlter,
                   alignItems: "center",
                   justifyContent: "center",
@@ -589,14 +781,30 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
                   transitionDuration: 300,
                 }}
               >
-                <Plus size={18} color={mergedDisabled() ? token().colorTextDisabled : token().colorTextSecondary} />
-                <Text style={{ fontSize: token().fontSizeSM, color: mergedDisabled() ? token().colorTextDisabled : token().colorTextSecondary }}>Upload</Text>
+                {props.children !== undefined ? props.children : (
+                  <>
+                    <Plus size={18} color={mergedDisabled() ? token().colorTextDisabled : token().colorTextSecondary} />
+                    <Text style={{ fontSize: token().fontSizeSM, color: mergedDisabled() ? token().colorTextDisabled : token().colorTextSecondary }}>Upload</Text>
+                  </>
+                )}
               </View>
             ) : (
+              props.children !== undefined ? props.children : (
               <Button
                 disabled={mergedDisabled()}
-                onPress={fireUploadTrigger}
+                focusVisibleStyle={{
+                  outlineWidth: 2,
+                  outlineOffset: 1,
+                  outlineColor: token().colorPrimaryBorder,
+                  outlineStyle: "solid",
+                }}
+                hoverStyle={mergedDisabled() ? undefined : { borderColor: token().colorPrimaryHover }}
+                onPress={() => {
+                  if (!mergedDisabled()) triggerWave.trigger(token().colorPrimary);
+                  fireUploadTrigger();
+                }}
                 style={{
+                  position: "relative",
                   flexDirection: "row",
                   alignItems: "center",
                   gap: 6,
@@ -605,17 +813,20 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
                   borderRadius: token().borderRadius,
                   borderWidth: 1,
                   borderStyle: "solid",
-                  borderColor: mergedDisabled() ? token().colorBorderDisabled : token().colorBorder,
+                  borderColor: mergedDisabled() ? token().colorBorderDisabled : formStatusBorderColor(token().colorBorder),
                   backgroundColor: mergedDisabled() ? token().colorBgContainerDisabled : token().colorBgContainer,
                   width: "fit-content",
                   cursor: mergedDisabled() ? "not-allowed" : "pointer",
+                  transitionProperty: "colors",
+                  transitionDuration: 200,
                 }}
               >
+                {triggerWave.view({ borderRadius: token().borderRadius, borderWidth: 1 })}
                 <UploadIcon size={14} color={mergedDisabled() ? token().colorTextDisabled : token().colorText} />
                 <Text style={{ fontSize: token().fontSize, color: mergedDisabled() ? token().colorTextDisabled : token().colorText }}>Click to Upload</Text>
               </Button>
-            )
-          )}
+              )
+            )}
           </TriggerActionContext.Provider>
         </View>
       </If>
@@ -633,21 +844,44 @@ function UploadComponent<T = unknown>(props: UploadProps<T>): JSX.Element {
 
 export function UploadDragger<T = unknown>(props: UploadDraggerProps<T>): JSX.Element {
   const { token } = useToken();
+  const config = useConfig();
+  const formCtx = useFormItemInputContext();
   const dragOver = signal(false);
+  const draggerDisabled = () => Boolean(props.disabled ?? config.componentDisabled());
+  const borderColor = () => {
+    if (draggerDisabled()) return token().colorBorderDisabled;
+    if (dragOver()) return token().colorPrimary;
+    const st = formCtx.status();
+    if (st === "error") return token().colorError;
+    if (st === "warning") return token().colorWarning;
+    return token().colorBorder;
+  };
 
   return (
     <View
       onFileDragEnter={() => {
-        if (!props.disabled) dragOver.set(true);
+        if (!draggerDisabled()) dragOver.set(true);
       }}
       onFileDragLeave={() => dragOver.set(false)}
       onFileDrop={() => dragOver.set(false)}
     >
       <UploadComponent
         {...props}
+        onDrop={(files) => {
+          dragOver.set(false);
+          props.onDrop?.(files);
+        }}
       >
         <View
-          hoverStyle={props.disabled ? undefined : { borderColor: token().colorPrimaryHover }}
+          role="button"
+          focusable={!draggerDisabled()}
+          focusVisibleStyle={{
+            outlineWidth: 2,
+            outlineOffset: 1,
+            outlineColor: token().colorPrimaryBorder,
+            outlineStyle: "solid",
+          }}
+          hoverStyle={draggerDisabled() ? undefined : { borderColor: token().colorPrimaryHover }}
           style={{
             width: "100%",
             minHeight: props.height ?? 163,
@@ -656,24 +890,24 @@ export function UploadDragger<T = unknown>(props: UploadDraggerProps<T>): JSX.El
             borderRadius: token().borderRadiusLG,
             borderWidth: 1,
             borderStyle: "dashed",
-            borderColor: dragOver() ? token().colorPrimary : token().colorBorder,
-            backgroundColor: dragOver() ? token().colorPrimaryBg : token().colorFillAlter,
+            borderColor: borderColor(),
+            backgroundColor: draggerDisabled() ? token().colorBgContainerDisabled : dragOver() ? token().colorPrimaryBg : token().colorFillAlter,
             alignItems: "center",
             justifyContent: "center",
             gap: 8,
             transitionProperty: "border-color",
-            transitionDuration: 300,
+            transitionDuration: motionDuration(token(), 300),
           }}
         >
           {props.children ?? (
             <View style={{ alignItems: "center" }}>
               <View style={{ marginBottom: 16 }}>
-                <Inbox size={48} color={props.disabled ? token().colorTextDisabled : token().colorPrimary} />
+                <Inbox size={48} color={draggerDisabled() ? token().colorTextDisabled : token().colorPrimary} />
               </View>
-              <Text style={{ fontSize: token().fontSizeLG, color: props.disabled ? token().colorTextDisabled : token().colorTextHeading, marginBottom: 4 }}>
+              <Text style={{ fontSize: token().fontSizeLG, color: draggerDisabled() ? token().colorTextDisabled : token().colorTextHeading, marginBottom: 4 }}>
                 Click or drag file to this area to upload
               </Text>
-              <Text style={{ fontSize: token().fontSize, color: props.disabled ? token().colorTextDisabled : token().colorTextDescription }}>
+              <Text style={{ fontSize: token().fontSize, color: draggerDisabled() ? token().colorTextDisabled : token().colorTextDescription }}>
                 Support for a single or bulk upload.
               </Text>
             </View>

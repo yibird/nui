@@ -1,11 +1,11 @@
-import { computed, effect, signal, Text, untracked, View } from "nsh";
+import { computed, context, effect, signal, Text, untracked, View } from "nsh";
 import type { JSX, StyleProp, TextStyle, ViewRef, ViewStyle } from "nsh";
 import { renderNode } from "../_utils/render";
 import { shallowEqual } from "../_utils/shallowEqual";
 import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { normalizeSize, useConfig, useLocale } from "../config-provider";
-import { QuestionCircle } from "../_icons";
+import { QuestionCircle, renderTintedNode } from "../_icons";
 import { Tooltip } from "../tooltip";
 import { FormItemInputContext, type ValidateStatus } from "./context";
 import { ErrorList } from "./ErrorList";
@@ -22,16 +22,31 @@ import type {
   Rule,
 } from "./types";
 import { FormContext } from "./useForm";
-import { pathToKey, resolveColStyle, toNamePath } from "./utils";
+import { pathToKey, resolveColStyle, setByPath, toNamePath } from "./utils";
+
+const FormListPrefixContext = context<InternalNamePath>([]);
+
+function joinListPrefix(prefix: InternalNamePath, raw: InternalNamePath): InternalNamePath {
+  if (prefix.length === 0) return raw;
+  const alreadyPrefixed =
+    raw.length > prefix.length &&
+    prefix.every((seg, i) => String(raw[i]) === String(seg)) &&
+    typeof raw[prefix.length] === "number";
+  return alreadyPrefixed ? raw : [...prefix, ...raw];
+}
 
 export function FormItem(props: FormItemProps): JSX.Element {
   const { token } = useToken();
   const locale = useLocale();
   const formCtx = FormContext();
+  const listPrefix = FormListPrefixContext();
 
-  const namePath = computed<InternalNamePath>(() => (props.name !== undefined ? toNamePath(props.name) : []));
+  const namePath = computed<InternalNamePath>(() =>
+    props.name !== undefined ? joinListPrefix(listPrefix, toNamePath(props.name)) : [],
+  );
   const fieldKey = computed(() => (props.name !== undefined ? pathToKey(namePath()) : ""));
   let fieldRef: ViewRef | null = null;
+  let inputElRef: { focus?: () => void } | null = null;
 
   const effectiveRules = computed<Rule[]>(() => {
     const base = props.rules ? [...props.rules] : [];
@@ -51,7 +66,10 @@ export function FormItem(props: FormItemProps): JSX.Element {
       label: typeof props.label === "string" || typeof props.label === "number" ? String(props.label) : key,
       rules: effectiveRules,
       dependencies: () => props.dependencies ?? [],
+      validateFirst: () => props.validateFirst ?? false,
+      preserve: () => props.preserve ?? formCtx?.preserve() ?? true,
       getRef: () => fieldRef,
+      getInputRef: () => inputElRef,
       initialValue: () => props.initialValue,
     });
   });
@@ -104,6 +122,14 @@ export function FormItem(props: FormItemProps): JSX.Element {
     if (validating()) return "validating";
     if (errors().length > 0) return "error";
     if (warnings().length > 0) return "warning";
+    if (
+      formCtx &&
+      fieldKey() &&
+      effectiveRules().length > 0 &&
+      formCtx.form.__isFieldValidated?.(namePath())
+    ) {
+      return "success";
+    }
     return "";
   });
 
@@ -123,15 +149,16 @@ export function FormItem(props: FormItemProps): JSX.Element {
   const handleFieldChange = (val: unknown) => {
     if (!formCtx || !fieldKey()) return;
     formCtx.form.setFieldValue(namePath(), val);
+    formCtx.form.__notifyValuesChange(setByPath({}, namePath(), val));
     if (triggers().includes("onChange") || triggers().includes("change")) {
-      void formCtx.form.validateFields([namePath()]).catch(() => {});
+      void formCtx.form.validateFields([namePath()], { __trigger: "onChange" }).catch(() => {});
     }
   };
 
   const handleFieldBlur = () => {
     if (!formCtx || !fieldKey()) return;
     if (triggers().includes("onBlur") || triggers().includes("blur")) {
-      void formCtx.form.validateFields([namePath()]).catch(() => {});
+      void formCtx.form.validateFields([namePath()], { __trigger: "onBlur" }).catch(() => {});
     }
   };
 
@@ -157,6 +184,9 @@ export function FormItem(props: FormItemProps): JSX.Element {
     isFormItemInput: () => true,
     feedbackIcon: renderFeedbackIcon,
     registerFeedbackHost,
+    registerInputRef: (el: { focus?: () => void } | null) => {
+      inputElRef = el;
+    },
     onFieldChange: handleFieldChange,
     onFieldBlur: handleFieldBlur,
   };
@@ -165,7 +195,7 @@ export function FormItem(props: FormItemProps): JSX.Element {
   const layout = (): FormLayout => props.layout ?? formCtx?.layout() ?? "horizontal";
   const labelAlign = (): FormLabelAlign => props.labelAlign ?? formCtx?.labelAlign() ?? "right";
   const labelWrap = () => props.labelWrap ?? formCtx?.labelWrap() ?? false;
-  const showColon = () => (props.colon ?? formCtx?.colon() ?? true) && layout() === "horizontal";
+  const showColon = () => (props.colon ?? formCtx?.colon() ?? true) && layout() !== "vertical";
   const reqMark = () => formCtx?.requiredMark() ?? true;
   const effectiveSize = () => normalizeSize(formCtx?.size() ?? config.componentSize());
   const labelHeight = () => {
@@ -194,7 +224,7 @@ export function FormItem(props: FormItemProps): JSX.Element {
 
   const renderControl = () => {
     if (typeof props.children === "function") {
-      return untracked(() => (props.children as (ctx: FormItemRenderContext) => JSX.Element)(renderCtx));
+      return () => (props.children as (ctx: FormItemRenderContext) => JSX.Element)(renderCtx);
     }
     return props.children;
   };
@@ -207,38 +237,33 @@ export function FormItem(props: FormItemProps): JSX.Element {
   const tooltipIcon = () => {
     const tt = props.tooltip;
     if (tt && typeof tt === "object" && "icon" in tt && tt.icon !== undefined) {
-      return tt.icon;
+      return renderTintedNode(tt.icon, () => token().colorTextDescription);
     }
     return <QuestionCircle size={14} color={token().colorTextDescription} />;
   };
 
-  if (props.hidden) return null;
-
-  if (props.noStyle) {
-    return (
-      <FormItemInputContext.Provider value={inputCtxValue}>
-        {renderControl()}
-      </FormItemInputContext.Provider>
-    );
-  }
-
   return (
-    <View
-      ref={(r) => {
-        fieldRef = r;
-      }}
-      class={cx(props.rootClass, props.class)}
-      style={mergeStyles(
-        {
-          flexDirection: layout() === "vertical" ? "column" : "row",
-          alignItems: layout() === "vertical" ? "stretch" : "flex-start",
-          marginBottom: layout() === "inline" ? 0 : hasHelp() ? 0 : token().marginLG,
-        },
-        props.style,
-      )}
-    >
+    <If
+      when={Boolean(props.noStyle)}
+      else={
+        <View
+          ref={(r) => {
+            fieldRef = r;
+          }}
+          class={cx(props.rootClass, props.class)}
+          style={mergeStyles(
+            {
+              display: props.hidden ? "none" : "flex",
+              flexDirection: layout() === "vertical" ? "column" : "row",
+              alignItems: layout() === "vertical" ? "stretch" : "flex-start",
+              marginBottom: layout() === "inline" ? 0 : hasHelp() ? 0 : token().marginLG,
+            },
+            props.style,
+          )}
+        >
       <If when={props.label !== undefined}>
         <View
+          onPress={() => inputElRef?.focus?.()}
           class={formCtx?.classes().label}
           style={mergeStyles(
             {
@@ -263,7 +288,22 @@ export function FormItem(props: FormItemProps): JSX.Element {
             <Text style={{ fontSize: token().fontSize, lineHeight: token().fontSize, color: token().colorError, marginRight: 4 }}>*</Text>
           </If>
           {typeof reqMark() === "function"
-            ? (reqMark() as (label: JSX.Element, info: { required: boolean }) => JSX.Element)(props.label, { required: isRequired() })
+            ? renderNode(
+                (reqMark() as (label: JSX.Element, info: { required: boolean }) => JSX.Element)(
+                  renderNode(props.label, {
+                    fontSize: token().fontSize,
+                    lineHeight: lineH(),
+                    color: token().colorText,
+                    numberOfLines: labelWrap() || layout() === "vertical" ? undefined : 1,
+                  } as TextStyle),
+                  { required: isRequired() },
+                ),
+                {
+                  fontSize: token().fontSize,
+                  lineHeight: lineH(),
+                  color: token().colorText,
+                },
+              )
             : renderNode(props.label, {
                 fontSize: token().fontSize,
                 lineHeight: lineH(),
@@ -337,6 +377,19 @@ export function FormItem(props: FormItemProps): JSX.Element {
         </If>
       </View>
     </View>
+      }
+    >
+      <View
+        ref={(r) => {
+          fieldRef = r;
+        }}
+        style={props.hidden ? { display: "none" } : undefined}
+      >
+        <FormItemInputContext.Provider value={inputCtxValue}>
+          {renderControl()}
+        </FormItemInputContext.Provider>
+      </View>
+    </If>
   );
 }
 
@@ -344,12 +397,29 @@ let listUidCounter = 0;
 
 export function FormList(props: FormListProps): JSX.Element {
   const formCtx = FormContext();
+  const parentPrefix = FormListPrefixContext();
+  const listPath = computed<InternalNamePath>(() => joinListPrefix(parentPrefix, toNamePath(props.name)));
+
+  effect(() => {
+    if (!formCtx) return;
+    const path = listPath();
+    const key = pathToKey(path);
+    return formCtx.form.__registerField({
+      namePath: path,
+      key,
+      rules: () => [],
+      dependencies: () => [],
+      initialValue: () => props.initialValue,
+      getRef: () => null,
+      getInputRef: () => null,
+    });
+  });
 
   const getListValue = (): unknown[] => {
     if (!formCtx) return props.initialValue ?? [];
-    if (formCtx.form.__subscribeField) formCtx.form.__subscribeField(props.name);
+    if (formCtx.form.__subscribeField) formCtx.form.__subscribeField(listPath());
     else formCtx.form.__subscribeVersion();
-    const raw = formCtx.form.getFieldValue(props.name);
+    const raw = formCtx.form.getFieldValue(listPath());
     if (Array.isArray(raw)) return raw;
     return props.initialValue ?? [];
   };
@@ -379,7 +449,8 @@ export function FormList(props: FormListProps): JSX.Element {
       cur.splice(idx, 0, defaultValue);
       km.splice(idx, 0, ++listUidCounter);
       keyMap.set(km);
-      formCtx.form.setFieldValue(props.name, cur);
+      formCtx.form.setFieldValue(listPath(), cur);
+      formCtx.form.__notifyValuesChange(setByPath({}, listPath(), cur));
     },
     remove: (index) => {
       if (!formCtx) return;
@@ -387,7 +458,8 @@ export function FormList(props: FormListProps): JSX.Element {
       const cur = getListValue().filter((_, i) => !removeSet.has(i));
       const km = keyMap().filter((_, i) => !removeSet.has(i));
       keyMap.set(km);
-      formCtx.form.setFieldValue(props.name, cur);
+      formCtx.form.setFieldValue(listPath(), cur);
+      formCtx.form.__notifyValuesChange(setByPath({}, listPath(), cur));
     },
     move: (from, to) => {
       if (!formCtx) return;
@@ -399,9 +471,14 @@ export function FormList(props: FormListProps): JSX.Element {
       const [k] = km.splice(from, 1);
       km.splice(to, 0, k);
       keyMap.set(km);
-      formCtx.form.setFieldValue(props.name, cur);
+      formCtx.form.setFieldValue(listPath(), cur);
+      formCtx.form.__notifyValuesChange(setByPath({}, listPath(), cur));
     },
   };
 
-  return <View>{props.children(fields(), operation)}</View>;
+  return (
+    <FormListPrefixContext.Provider value={listPath()}>
+      <View>{props.children(fields(), operation)}</View>
+    </FormListPrefixContext.Provider>
+  );
 }

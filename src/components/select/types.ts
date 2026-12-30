@@ -63,6 +63,7 @@ export interface SelectProps {
   options?: SelectOptionItem[];
   fieldNames?: SelectFieldNames;
   showSearch?: boolean | SelectSearchConfig;
+  defaultActiveFirstOption?: boolean;
   optionFilterProp?: string | string[];
   filterOption?: boolean | ((input: string, option: SelectOptionItem) => boolean);
   filterSort?: (optionA: SelectOptionItem, optionB: SelectOptionItem, info: { searchValue: string }) => number;
@@ -77,7 +78,7 @@ export interface SelectProps {
   status?: "" | "warning" | "error";
   placeholder?: JSX.Element;
   maxTagCount?: number | "responsive";
-  maxTagPlaceholder?: (omittedValues: LabeledValue[]) => JSX.Element;
+  maxTagPlaceholder?: JSX.Element | ((omittedValues: LabeledValue[]) => JSX.Element);
   tagRender?: (props: SelectTagRenderProps) => JSX.Element;
   labelRender?: (props: LabeledValue) => JSX.Element;
   labelInValue?: boolean;

@@ -36,6 +36,7 @@ export type CheckboxSemanticName = "root" | "icon" | "label";
 export interface CheckboxProps {
   checked?: CheckedValueType;
   defaultChecked?: CheckedValueType;
+  autoFocus?: boolean;
   indeterminate?: boolean;
   disabled?: boolean;
   value?: unknown;

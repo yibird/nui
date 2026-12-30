@@ -162,7 +162,7 @@ export function ColorBoard(props: ColorBoardProps): JSX.Element {
               <Canvas
                 style={{ width: BAR_W, height: BAR_H, pointerEvents: "none" }}
                 draw={(cx, size) => {
-                  drawCheckerboard(cx, size.width, size.height, 4);
+                  drawCheckerboard(cx, size.width, size.height, 4, token().isDark);
                   const rgb = props.rgbNow();
                   const grad = cx.createLinearGradient(0, 0, size.width, 0);
                   grad.addColorStop(0, `rgba(${rgb.r},${rgb.g},${rgb.b},0)`);
@@ -204,7 +204,7 @@ export function ColorBoard(props: ColorBoardProps): JSX.Element {
           <Canvas
             style={{ width: 28, height: 28 }}
             draw={(cx, size) => {
-              drawCheckerboard(cx, size.width, size.height, 6);
+              drawCheckerboard(cx, size.width, size.height, 6, token().isDark);
               const rgb = props.rgbNow();
               cx.fillStyle = `rgba(${rgb.r},${rgb.g},${rgb.b},${props.disabledAlpha ? 1 : props.alpha()})`;
               cx.fillRect(0, 0, size.width, size.height);

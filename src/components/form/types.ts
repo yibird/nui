@@ -11,7 +11,11 @@ export type FormLayout = "horizontal" | "vertical" | "inline";
 
 export type FormLabelAlign = "left" | "right" | "start" | "end";
 
-export type RequiredMark = boolean | "optional" | ((label: JSX.Element, info: { required: boolean }) => JSX.Element);
+export type RequiredMark =
+  | boolean
+  | "optional"
+  | "hidden"
+  | ((label: JSX.Element, info: { required: boolean }) => JSX.Element);
 
 export type RuleType =
   | "string"
@@ -80,6 +84,13 @@ export interface ColLayoutSpec {
 export interface ValidateFieldsOptions {
   validateOnly?: boolean;
   recursive?: boolean;
+  /** @internal */
+  __trigger?: string;
+}
+
+export interface ScrollToFieldOptions {
+  block?: "start" | "center" | "end" | "nearest";
+  behavior?: "auto" | "smooth";
 }
 
 export interface FormInstance<Values = Record<string, unknown>> {
@@ -102,9 +113,11 @@ export interface FormInstance<Values = Record<string, unknown>> {
   isFieldTouched: (name: NamePath) => boolean;
   isFieldsTouched: (nameList?: NamePath[] | boolean, allFieldsTouched?: boolean) => boolean;
   isFieldValidating: (name: NamePath) => boolean;
-  scrollToField: (name: NamePath) => void;
+  scrollToField: (name: NamePath, options?: ScrollToFieldOptions) => void;
   focusField: (name: NamePath) => void;
   getFieldInstance: (name: NamePath) => ViewRef | null;
+  /** @internal */
+  __isFieldValidated?: (name: NamePath) => boolean;
   /** @internal */
   __subscribeVersion: () => number;
   /** @internal */
@@ -127,7 +140,10 @@ export interface RegisteredField {
   label?: string;
   rules: () => Rule[];
   dependencies: () => NamePath[];
+  validateFirst?: () => boolean | "parallel";
+  preserve?: () => boolean;
   getRef: () => ViewRef | null;
+  getInputRef?: () => { focus?: () => void } | null;
   initialValue: () => unknown;
 }
 
@@ -153,10 +169,11 @@ export interface FormProps<Values = Record<string, unknown>> {
   disabled?: boolean;
   variant?: VariantType;
   requiredMark?: RequiredMark;
+  preserve?: boolean;
   initialValues?: Partial<Values>;
   validateTrigger?: string | string[] | false;
   validateMessages?: Record<string, unknown>;
-  scrollToFirstError?: boolean;
+  scrollToFirstError?: boolean | ScrollToFieldOptions;
   rootClass?: string;
   class?: string;
   style?: StyleProp<ViewStyle>;
@@ -193,6 +210,8 @@ export interface FormItemProps {
   validateStatus?: ValidateStatus;
   hasFeedback?: boolean;
   validateTrigger?: string | string[] | false;
+  validateFirst?: boolean | "parallel";
+  preserve?: boolean;
   initialValue?: unknown;
   labelCol?: ColLayoutSpec;
   wrapperCol?: ColLayoutSpec;

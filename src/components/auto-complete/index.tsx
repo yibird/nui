@@ -2,8 +2,9 @@ import { cleanup, computed, context, Scroll, signal, View } from "nsh";
 import type { InputStyle, JSX, ViewRef, ViewStyle } from "nsh";
 import { Input as BaseInput } from "nsh/base";
 import { useMergedState } from "../_hooks";
-import { getFieldBoxStyle, PopupOverlay } from "../_internal";
+import { getFieldBoxStyle, motionDuration, PopupOverlay } from "../_internal";
 import { cx, mergeStyles } from "../_utils/style";
+import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { normalizeSize, useConfig, type VariantType } from "../config-provider";
 import { useFormItemInputContext } from "../form/context";
@@ -36,15 +37,20 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
   const { token } = useToken();
   const cfg = useConfig();
   const formCtx = useFormItemInputContext();
+  if (formCtx.registerFeedbackHost) {
+    cleanup(formCtx.registerFeedbackHost());
+  }
   const triggerRef = signal<ViewRef | null>(null);
   const triggerWidth = signal(180);
   const focused = signal(false);
   const hovered = signal(false);
+  const popupHovered = signal(false);
   const clearHovered = signal(false);
   const activeIdx = signal(-1);
   const backfillPreview = signal<string | null>(null);
   const childOptions = signal<AutoCompleteOptionItem[]>([]);
   let blurTimer: ReturnType<typeof setTimeout> | undefined;
+  let suppressFocusOpenUntil = 0;
 
   const cancelBlurTimer = () => {
     if (blurTimer !== undefined) {
@@ -111,20 +117,53 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
     return childOptions();
   });
 
-  const filteredOptions = computed<AutoCompleteOptionItem[]>(() => {
-    const q = val();
-    const all = normalizedOptions();
-    if (!q || props.filterOption === false) return all;
-    if (typeof props.filterOption === "function") {
-      return all.filter((opt) => (props.filterOption as (i: string, o: AutoCompleteOptionItem) => boolean)(q, opt));
+  const effectiveFilterOpt = () => {
+    if (typeof props.showSearch === "object" && props.showSearch.filterOption !== undefined) {
+      return props.showSearch.filterOption;
     }
-    const lowerQ = q.toLowerCase();
-    return all.filter((opt) => {
+    return props.filterOption;
+  };
+
+  interface ACRow {
+    kind: "group" | "option";
+    key: string;
+    label?: JSX.Element;
+    option?: AutoCompleteOptionItem;
+    optIdx?: number;
+  }
+
+  const displayRows = computed<ACRow[]>(() => {
+    const q = val();
+    const fo = effectiveFilterOpt();
+    const match = (opt: AutoCompleteOptionItem) => {
+      if (!q || fo === false) return true;
+      if (typeof fo === "function") return fo(q, opt);
+      const lowerQ = q.toLowerCase();
       const vStr = String(opt.value).toLowerCase();
       const lStr = typeof opt.label === "string" || typeof opt.label === "number" ? String(opt.label).toLowerCase() : "";
       return vStr.includes(lowerQ) || lStr.includes(lowerQ);
-    });
+    };
+    const rows: ACRow[] = [];
+    let oi = 0;
+    for (const opt of normalizedOptions()) {
+      if (Array.isArray(opt.options)) {
+        const matched = opt.options.filter(match);
+        if (matched.length > 0) {
+          rows.push({ kind: "group", key: `g-${String(opt.label ?? oi)}`, label: opt.label });
+          for (const sub of matched) {
+            rows.push({ kind: "option", key: `o-${sub.value}-${oi}`, option: sub, optIdx: oi++ });
+          }
+        }
+      } else if (match(opt)) {
+        rows.push({ kind: "option", key: `o-${opt.value}-${oi}`, option: opt, optIdx: oi++ });
+      }
+    }
+    return rows;
   });
+
+  const filteredOptions = computed<AutoCompleteOptionItem[]>(() =>
+    displayRows().filter((r) => r.kind === "option" && r.option).map((r) => r.option!),
+  );
 
   const selectOption = (opt: AutoCompleteOptionItem) => {
     if (isDisabled() || opt.disabled) return;
@@ -189,6 +228,8 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
 
   const shouldRenderPopup = () => open() && (filteredOptions().length > 0 || props.notFoundContent !== undefined);
 
+  const hasCustomInput = () => props.options !== undefined && props.children !== undefined;
+
   return (
     <View style={{ position: "relative" }}>
       <If when={props.options === undefined && props.children !== undefined}>
@@ -197,116 +238,156 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
         </AutoCompleteCollectionContext.Provider>
       </If>
 
-      <View
-        ref={(n) => triggerRef.set(n)}
-        class={cx(props.class ?? props.rootClass, sem().classes.root)}
-        onLayout={(e) => {
-          if (e.bounds.size.width > 0) triggerWidth.set(e.bounds.size.width);
-        }}
-        onMouseEnter={() => { if (!isDisabled()) hovered.set(true); }}
-        onMouseLeave={() => hovered.set(false)}
-        style={mergeStyles(
-          {
-            flexDirection: "row",
-            alignItems: "center",
-            height: metrics().height,
-            paddingHorizontal: metrics().paddingH,
-            gap: 4,
-            transitionProperty: "colors",
-            transitionDuration: 200,
-          },
-          boxStyle(),
-          props.style,
-          sem().styles.root,
-        )}
-      >
-        <BaseInput
-          class={sem().classes.input}
-          value={backfillPreview() ?? val()}
-          placeholder={props.placeholder}
-          disabled={isDisabled()}
-          readonly={isReadonly()}
-          autoFocus={props.autoFocus}
-          onChange={(e) => {
-            backfillPreview.set(null);
-            activeIdx.set(-1);
-            setVal(e.value);
-            props.onChange?.(e.value);
-            props.onSearch?.(e.value);
-            formCtx.onFieldChange?.(e.value);
-            if (!open()) setOpen(true);
-          }}
-          onKeyPress={handleKeyPress}
-          onFocus={() => {
-            if (isDisabled() || isReadonly()) return;
-            cancelBlurTimer();
-            focused.set(true);
-            setOpen(true);
-            props.onFocus?.();
-          }}
-          onBlur={() => {
-            focused.set(false);
-            props.onBlur?.();
-            formCtx.onFieldBlur?.();
-            cancelBlurTimer();
-            blurTimer = setTimeout(() => {
-              blurTimer = undefined;
-              setOpen(false);
-            }, 140);
-          }}
-          style={mergeStyles<InputStyle>(
-            {
-              flex: 1,
-              minWidth: 0,
-              height: Math.max(16, metrics().height - 4),
-              paddingHorizontal: 0,
-              paddingVertical: 0,
-              borderWidth: 0,
-              backgroundColor: "transparent",
-              fontSize: metrics().fontSize,
-              color: isDisabled() ? token().colorTextDisabled : token().colorText,
-              placeholderColor: token().colorTextPlaceholder,
-              caretColor: effectiveStatus() === "error" ? token().colorError : token().colorPrimary,
-            },
-            sem().styles.input,
-          )}
-        />
-
-        <If when={Boolean(props.allowClear) && !isDisabled() && !isReadonly() && val().length > 0}>
+      <If
+        when={hasCustomInput()}
+        else={
           <View
-            class={sem().classes.clear}
-            role="button"
-            accessibilityLabel="Clear"
-            onMouseEnter={() => clearHovered.set(true)}
-            onMouseLeave={() => clearHovered.set(false)}
-            onPress={() => {
-              cancelBlurTimer();
-              backfillPreview.set(null);
-              activeIdx.set(-1);
-              setVal("");
-              props.onChange?.("");
-              props.onSearch?.("");
-              props.onClear?.();
-              formCtx.onFieldChange?.("");
-              setOpen(false);
+            ref={(n) => triggerRef.set(n)}
+            class={cx(props.class ?? props.rootClass, sem().classes.root)}
+            onLayout={(e) => {
+              if (e.bounds.size.width > 0) triggerWidth.set(e.bounds.size.width);
             }}
-            style={mergeStyles({ flexShrink: 0, cursor: "pointer", alignItems: "center", justifyContent: "center" }, sem().styles.clear)}
+            onMouseEnter={() => { if (!isDisabled()) hovered.set(true); }}
+            onMouseLeave={() => hovered.set(false)}
+            style={mergeStyles(
+              {
+                flexDirection: "row",
+                alignItems: "center",
+                height: metrics().height,
+                paddingHorizontal: metrics().paddingH,
+                gap: 4,
+                transitionProperty: "colors",
+                transitionDuration: motionDuration(token(), 200),
+              },
+              boxStyle(),
+              props.style,
+              sem().styles.root,
+            )}
           >
-            {typeof props.allowClear === "object" && props.allowClear?.clearIcon !== undefined
-              ? renderTintedNode(
-                  props.allowClear.clearIcon,
-                  () => (clearHovered() ? token().colorTextTertiary : token().colorTextQuaternary),
-                  { fontSize: 12, color: clearHovered() ? token().colorTextTertiary : token().colorTextQuaternary },
-                )
-              : (
-                <CloseCircleFilled
-                  size={12}
-                  color={clearHovered() ? token().colorTextTertiary : token().colorTextQuaternary}
-                />
+            <If when={props.prefix !== undefined}>
+              <View class={sem().classes.prefix} style={mergeStyles({ flexShrink: 0, alignItems: "center", justifyContent: "center" }, sem().styles.prefix)}>
+                {renderTintedNode(props.prefix, () => token().colorTextSecondary, { fontSize: metrics().fontSize, color: token().colorTextSecondary })}
+              </View>
+            </If>
+            <BaseInput
+              class={sem().classes.input}
+              value={backfillPreview() ?? val()}
+              placeholder={props.placeholder}
+              disabled={isDisabled()}
+              readonly={isReadonly()}
+              autoFocus={props.autoFocus}
+              onChange={(e) => {
+                suppressFocusOpenUntil = 0;
+                backfillPreview.set(null);
+                activeIdx.set(-1);
+                setVal(e.value);
+                props.onChange?.(e.value);
+                props.onSearch?.(e.value);
+                formCtx.onFieldChange?.(e.value);
+                if (!open()) setOpen(true);
+              }}
+              onKeyPress={handleKeyPress}
+              onFocus={() => {
+                if (isDisabled() || isReadonly()) return;
+                cancelBlurTimer();
+                focused.set(true);
+                if (Date.now() >= suppressFocusOpenUntil) {
+                  setOpen(true);
+                }
+                props.onFocus?.();
+              }}
+              onBlur={() => {
+                focused.set(false);
+                props.onBlur?.();
+                formCtx.onFieldBlur?.();
+                cancelBlurTimer();
+                blurTimer = setTimeout(() => {
+                  blurTimer = undefined;
+                  if (!popupHovered()) setOpen(false);
+                }, 140);
+              }}
+              style={mergeStyles<InputStyle>(
+                {
+                  flex: 1,
+                  minWidth: 0,
+                  height: Math.max(16, metrics().height - 4),
+                  paddingHorizontal: 0,
+                  paddingVertical: 0,
+                  borderWidth: 0,
+                  backgroundColor: "transparent",
+                  fontSize: metrics().fontSize,
+                  color: isDisabled() ? token().colorTextDisabled : token().colorText,
+                  placeholderColor: token().colorTextPlaceholder,
+                  caretColor: effectiveStatus() === "error" ? token().colorError : token().colorPrimary,
+                },
+                sem().styles.input,
               )}
+            />
+
+            <If when={Boolean(props.allowClear) && !isDisabled() && !isReadonly() && val().length > 0}>
+              <View
+                class={sem().classes.clear}
+                role="button"
+                accessibilityLabel="Clear"
+                onMouseEnter={() => clearHovered.set(true)}
+                onMouseLeave={() => clearHovered.set(false)}
+                onPress={() => {
+                  cancelBlurTimer();
+                  suppressFocusOpenUntil = Date.now() + 250;
+                  backfillPreview.set(null);
+                  activeIdx.set(-1);
+                  setVal("");
+                  props.onChange?.("");
+                  props.onSearch?.("");
+                  props.onClear?.();
+                  formCtx.onFieldChange?.("");
+                  setOpen(false);
+                }}
+                style={mergeStyles({ flexShrink: 0, cursor: "pointer", alignItems: "center", justifyContent: "center" }, sem().styles.clear)}
+              >
+                {typeof props.allowClear === "object" && props.allowClear?.clearIcon !== undefined
+                  ? renderTintedNode(
+                      props.allowClear.clearIcon,
+                      () => (clearHovered() ? token().colorTextTertiary : token().colorTextQuaternary),
+                      { fontSize: 12, color: clearHovered() ? token().colorTextTertiary : token().colorTextQuaternary },
+                    )
+                  : (
+                    <CloseCircleFilled
+                      size={12}
+                      color={clearHovered() ? token().colorTextTertiary : token().colorTextQuaternary}
+                    />
+                  )}
+              </View>
+            </If>
+
+            <If when={formCtx.hasFeedback() && formCtx.status() !== "" && Boolean(formCtx.feedbackIcon)}>
+              <View style={{ flexShrink: 0, alignItems: "center", justifyContent: "center" }}>
+                {() => formCtx.feedbackIcon!()}
+              </View>
+            </If>
+
+            <If when={props.suffix !== undefined || props.suffixIcon !== undefined}>
+              <View style={{ flexShrink: 0, alignItems: "center", justifyContent: "center" }}>
+                {renderTintedNode(props.suffix ?? props.suffixIcon, () => token().colorTextQuaternary, { fontSize: metrics().fontSize, color: token().colorTextQuaternary })}
+              </View>
+            </If>
           </View>
-        </If>
-      </View>
+        }
+      >
+        <View
+          ref={(n) => triggerRef.set(n)}
+          class={cx(props.class ?? props.rootClass, sem().classes.root)}
+          onLayout={(e) => {
+            if (e.bounds.size.width > 0) triggerWidth.set(e.bounds.size.width);
+          }}
+          onPress={() => {
+            if (!isDisabled() && !isReadonly()) setOpen(true);
+          }}
+          style={props.style}
+        >
+          {props.children}
+        </View>
+      </If>
 
       <PopupOverlay
         open={shouldRenderPopup()}
@@ -314,8 +395,19 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
         placement={props.placement ?? "bottomLeft"}
         motion="slide"
         duration={200}
-        onPressOutside={() => setOpen(false)}
-        onCancel={() => setOpen(false)}
+        onPressOutside={() => {
+          popupHovered.set(false);
+          setOpen(false);
+        }}
+        onCancel={() => {
+          popupHovered.set(false);
+          setOpen(false);
+        }}
+        onMouseEnter={() => {
+          popupHovered.set(true);
+          cancelBlurTimer();
+        }}
+        onMouseLeave={() => popupHovered.set(false)}
         style={{
           width: popupWidth(),
           minWidth: props.popupMatchSelectWidth === false ? 120 : undefined,
@@ -325,58 +417,88 @@ function AutoCompleteComponent(props: AutoCompleteProps): JSX.Element {
           overflow: "hidden",
         }}
       >
-        <Scroll style={{ maxHeight: 256 }}>
-          <If
-            when={filteredOptions().length > 0}
-            else={
-              <View style={{ paddingVertical: 16, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" }}>
-                {renderTintedNode(props.notFoundContent, () => token().colorTextDescription, { fontSize: token().fontSize, color: token().colorTextDescription })}
-              </View>
-            }
-          >
-            <View style={{ padding: 4, gap: 2 }}>
-              <Each of={filteredOptions()} key="index">
-                {(opt, idx) => {
-                  const isActive = () => activeIdx() === idx();
-                  const isSelected = () => val() !== "" && opt().value === val();
-                  return (
-                    <View
-                      role="option"
-                      accessibilityState={{ selected: isSelected() || isActive(), disabled: Boolean(opt().disabled) }}
-                      hoverStyle={!opt().disabled ? { backgroundColor: token().controlItemBgHover } : undefined}
-                      onPress={() => selectOption(opt())}
-                      style={{
-                        minHeight: token().controlHeight,
-                        paddingHorizontal: 12,
-                        paddingVertical: 5,
-                        justifyContent: "center",
-                        borderRadius: token().borderRadiusSM,
-                        backgroundColor: isSelected()
-                          ? token().controlItemBgActive
-                          : isActive()
-                            ? token().controlItemBgHover
-                            : "transparent",
-                        cursor: opt().disabled ? "not-allowed" : "pointer",
-                        transitionProperty: "background-color",
-                        transitionDuration: 200,
-                      }}
-                    >
-                      {renderTintedNode(
-                        opt().label ?? opt().value,
-                        () => (opt().disabled ? token().colorTextDisabled : token().colorText),
-                        {
-                          fontSize: token().fontSize,
-                          fontWeight: isSelected() ? "600" : "400",
-                          color: opt().disabled ? token().colorTextDisabled : token().colorText,
-                        },
-                      )}
-                    </View>
-                  );
-                }}
-              </Each>
-            </View>
-          </If>
-        </Scroll>
+        {(() => {
+          const listNode = (
+            <Scroll style={{ maxHeight: 256 }}>
+              <If
+                when={filteredOptions().length > 0}
+                else={
+                  <View style={{ paddingVertical: 16, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" }}>
+                    {renderTintedNode(props.notFoundContent, () => token().colorTextDescription, { fontSize: token().fontSize, color: token().colorTextDescription })}
+                  </View>
+                }
+              >
+                <View style={{ padding: 4, gap: 2 }}>
+                  <Each of={displayRows()} key={(r) => r.key}>
+                    {(row) => {
+                      const isGroup = () => row().kind === "group";
+                      const opt = () => row().option!;
+                      const isActive = () => activeIdx() === row().optIdx;
+                      const isSelected = () => !isGroup() && val() !== "" && opt().value === val();
+                      return (
+                        <If
+                          when={isGroup()}
+                          else={
+                            <View
+                              role="option"
+                              accessibilityState={{ selected: isSelected() || isActive(), disabled: Boolean(opt().disabled) }}
+                              hoverStyle={
+                                !opt().disabled
+                                  ? { backgroundColor: isSelected() ? token().controlItemBgActiveHover : token().controlItemBgHover }
+                                  : undefined
+                              }
+                              onPress={() => selectOption(opt())}
+                              style={{
+                                minHeight: token().controlHeight,
+                                paddingHorizontal: 12,
+                                paddingVertical: 5,
+                                justifyContent: "center",
+                                borderRadius: token().borderRadiusSM,
+                                backgroundColor: isSelected()
+                                  ? token().controlItemBgActive
+                                  : isActive()
+                                    ? token().controlItemBgHover
+                                    : "transparent",
+                                cursor: opt().disabled ? "not-allowed" : "pointer",
+                                transitionProperty: "background-color",
+                                transitionDuration: motionDuration(token(), 200),
+                              }}
+                            >
+                              {props.optionRender
+                                ? renderTintedNode(
+                                    props.optionRender({ option: opt(), index: row().optIdx ?? 0 }),
+                                    () => (opt().disabled ? token().colorTextDisabled : token().colorText),
+                                    {
+                                      fontSize: token().fontSize,
+                                      color: opt().disabled ? token().colorTextDisabled : token().colorText,
+                                    },
+                                  )
+                                : renderTintedNode(
+                                    opt().label ?? opt().value,
+                                    () => (opt().disabled ? token().colorTextDisabled : token().colorText),
+                                    {
+                                      fontSize: token().fontSize,
+                                      fontWeight: isSelected() ? "600" : "400",
+                                      color: opt().disabled ? token().colorTextDisabled : token().colorText,
+                                    },
+                                  )}
+                            </View>
+                          }
+                        >
+                          <View style={{ paddingHorizontal: 12, paddingTop: 6, paddingBottom: 4 }}>
+                            {renderNode(row().label, { fontSize: token().fontSizeSM, color: token().colorTextDescription })}
+                          </View>
+                        </If>
+                      );
+                    }}
+                  </Each>
+                </View>
+              </If>
+            </Scroll>
+          );
+          const renderer = props.popupRender ?? props.dropdownRender;
+          return renderer ? renderer(listNode) : listNode;
+        })()}
       </PopupOverlay>
     </View>
   );

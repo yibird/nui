@@ -14,6 +14,7 @@ export interface RateProps {
   defaultValue?: number;
   allowHalf?: boolean;
   allowClear?: boolean;
+  keyboard?: boolean;
   disabled?: boolean;
   character?: JSX.Element | ((info: RateCharacterInfo) => JSX.Element);
   tooltips?: Array<string | { title?: string }>;

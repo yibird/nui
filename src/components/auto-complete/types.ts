@@ -7,6 +7,7 @@ export interface AutoCompleteOptionItem {
   value: string;
   label?: JSX.Element;
   disabled?: boolean;
+  options?: AutoCompleteOptionItem[];
   [key: string]: unknown;
 }
 
@@ -23,10 +24,17 @@ export interface AutoCompleteProps {
   readonly?: boolean;
   readOnly?: boolean;
   filterOption?: boolean | ((inputValue: string, option: AutoCompleteOptionItem) => boolean);
+  showSearch?: boolean | { filterOption?: boolean | ((inputValue: string, option: AutoCompleteOptionItem) => boolean) };
   size?: SizeType;
   variant?: VariantType;
   bordered?: boolean;
   status?: "" | "warning" | "error";
+  prefix?: JSX.Element;
+  suffix?: JSX.Element;
+  suffixIcon?: JSX.Element;
+  optionRender?: (params: { option: AutoCompleteOptionItem; index: number }) => JSX.Element;
+  popupRender?: (menu: JSX.Element) => JSX.Element;
+  dropdownRender?: (menu: JSX.Element) => JSX.Element;
   notFoundContent?: JSX.Element;
   popupMatchSelectWidth?: boolean | number;
   placement?: AntdPlacement;

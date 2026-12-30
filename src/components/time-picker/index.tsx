@@ -1,8 +1,8 @@
 import { Button } from "nsh/base";
-import { batch, Scroll, Text, View, computed, signal } from "nsh";
-import type { JSX, StyleProp, TextStyle, ViewRef } from "nsh";
+import { batch, cleanup, effect, Scroll, Text, View, computed, signal } from "nsh";
+import type { JSX, ScrollRef, StyleProp, TextStyle, ViewRef } from "nsh";
 import { useMergedState } from "../_hooks";
-import { getControlFrameStyle, PopupOverlay, resolveControlFontSize, resolveControlHeight, resolveControlRadius, resolveControlStatus, resolveControlVariant } from "../_internal";
+import { getControlFrameStyle, motionDuration, PopupOverlay, resolveControlFontSize, resolveControlHeight, resolveControlRadius, resolveControlStatus, resolveControlVariant } from "../_internal";
 import { formatTime, pad2, parseDate, type DateInput } from "../_utils/date";
 import { memoize } from "../_utils/memoize";
 import { renderNode } from "../_utils/render";
@@ -11,7 +11,7 @@ import { cx, mergeStyles } from "../_utils/style";
 import { useToken } from "../../theme";
 import { normalizeSize, useConfig, useLocale, type VariantType } from "../config-provider";
 import { useFormItemInputContext, type ValidateStatus } from "../form/context";
-import { ClockCircle, CloseCircleFilled, SwapRight } from "../_icons";
+import { ClockCircle, CloseCircleFilled, renderTintedNode, SwapRight } from "../_icons";
 import type { DisabledTimeConfig, TimePickerProps, TimeRangePickerProps } from "./types";
 
 export type { TimePickerSemanticName, DisabledTimeConfig, TimePickerProps, TimeRangePickerProps } from "./types";
@@ -47,8 +47,19 @@ function TimeColumn(props: {
   borderedLeft?: boolean;
 }): JSX.Element {
   const { token } = useToken();
+  let scrollRef: ScrollRef | null = null;
+  let didMount = false;
+  effect(() => {
+    const idx = props.items.findIndex((it) => it.value === props.selected);
+    if (idx >= 0 && scrollRef) {
+      const animated = didMount && token().motion !== false;
+      didMount = true;
+      queueMicrotask(() => scrollRef?.scrollTo({ y: idx * 28, animated }));
+    }
+  });
   return (
     <Scroll
+      ref={(el) => { scrollRef = el; }}
       style={{
         width: 56,
         height: 224,
@@ -75,7 +86,7 @@ function TimeColumn(props: {
                 backgroundColor: active() ? token().controlItemBgActive : "transparent",
                 cursor: it().disabled ? "not-allowed" : "pointer",
                 transitionProperty: "background-color",
-                transitionDuration: 200,
+                transitionDuration: motionDuration(token(), 200),
               }}
             >
               <Text
@@ -202,12 +213,23 @@ function TimePickerComponent(props: TimePickerProps): JSX.Element {
   const config = useConfig();
   const locale = useLocale();
   const formCtx = useFormItemInputContext();
+  if (formCtx.registerFeedbackHost) {
+    cleanup(formCtx.registerFeedbackHost());
+  }
 
   const semantic = computed(() => resolveSemantic(props, props.classes, props.styles));
   const fmt = () => getEffectiveFormat(props.format, props.use12Hours);
   const needConfirm = () => props.needConfirm ?? true;
   const mergedSize = () => normalizeSize(props.size ?? config.componentSize());
-  const mergedDisabled = () => Boolean(props.disabled ?? config.componentDisabled());
+  const startDisabled = () =>
+    Array.isArray(props.disabled)
+      ? Boolean(props.disabled[0])
+      : Boolean(props.disabled ?? config.componentDisabled());
+  const endDisabled = () =>
+    Array.isArray(props.disabled)
+      ? Boolean(props.disabled[1])
+      : Boolean(props.disabled ?? config.componentDisabled());
+  const mergedDisabled = () => startDisabled() && endDisabled();
   const mergedVariant = () => resolveControlVariant(props.variant, props.bordered, config.variant());
   const mergedStatus = (): ValidateStatus => resolveControlStatus(props.status, formCtx.status());
 
@@ -227,6 +249,7 @@ function TimePickerComponent(props: TimePickerProps): JSX.Element {
   const selectedDate = computed(() => parseDate(mergedValue()));
   const draftDate = signal<Date>(new Date());
   const hovered = signal(false);
+  const focused = signal(false);
   const clearHovered = signal(false);
   let suppressNextPress = false;
   let triggerRef: ViewRef | null = null;
@@ -268,6 +291,25 @@ function TimePickerComponent(props: TimePickerProps): JSX.Element {
       ref={(r) => {
         triggerRef = r;
       }}
+      role="combobox"
+      focusable={!mergedDisabled()}
+      accessibilityState={{ expanded: open(), disabled: mergedDisabled() }}
+      onFocus={() => focused.set(true)}
+      onBlur={() => {
+        focused.set(false);
+        formCtx.onFieldBlur?.();
+      }}
+      onKeyDown={
+        mergedDisabled()
+          ? undefined
+          : (e) => {
+              if (e.key === "ArrowDown") {
+                if (!open()) setOpen(true);
+              } else if (e.key === "Escape" && open()) {
+                setOpen(false);
+              }
+            }
+      }
       class={cx(props.rootClass, props.class, semantic().classes.root)}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
@@ -287,17 +329,17 @@ function TimePickerComponent(props: TimePickerProps): JSX.Element {
           minWidth: 136,
           gap: 6,
           cursor: mergedDisabled() ? "not-allowed" : "pointer",
-          transitionProperty: "all",
+          transitionProperty: "colors",
           transitionDuration: 200,
         },
-        getControlFrameStyle(token(), mergedVariant(), mergedStatus(), open(), hovered(), mergedDisabled(), controlRadius()),
+        getControlFrameStyle(token(), mergedVariant(), mergedStatus(), open() || focused(), hovered(), mergedDisabled(), controlRadius()),
         props.style,
         semantic().styles.root,
       )}
     >
       <If when={props.prefix !== undefined}>
         <View class={semantic().classes.prefix} style={mergeStyles({ flexShrink: 0 }, semantic().styles.prefix)}>
-          {renderNode(props.prefix, { fontSize: fontSize(), color: token().colorTextSecondary })}
+          {renderTintedNode(props.prefix, () => token().colorTextSecondary, { fontSize: fontSize(), color: token().colorTextSecondary })}
         </View>
       </If>
 
@@ -320,8 +362,14 @@ function TimePickerComponent(props: TimePickerProps): JSX.Element {
         {displayStr() || props.placeholder || locale().TimePicker.placeholder}
       </Text>
 
+      <If when={formCtx.hasFeedback() && formCtx.status() !== "" && Boolean(formCtx.feedbackIcon)}>
+        <View style={{ flexShrink: 0, alignItems: "center", justifyContent: "center" }}>
+          {() => formCtx.feedbackIcon!()}
+        </View>
+      </If>
+
       <If
-        when={canClear() && hovered()}
+        when={canClear() && (hovered() || open())}
         else={
           <View class={semantic().classes.suffix} style={mergeStyles({ flexShrink: 0 }, semantic().styles.suffix)}>
             {props.suffix ?? props.suffixIcon ?? <ClockCircle size={14} color={token().colorTextQuaternary} />}
@@ -390,7 +438,7 @@ function TimePickerComponent(props: TimePickerProps): JSX.Element {
               style={{
                 flexDirection: "row",
                 alignItems: "center",
-                justifyContent: "space-between",
+                justifyContent: (props.showNow ?? true) && needConfirm() ? "space-between" : needConfirm() ? "flex-end" : "flex-start",
                 paddingHorizontal: 10,
                 paddingVertical: 6,
                 borderTopWidth: 1,
@@ -398,40 +446,74 @@ function TimePickerComponent(props: TimePickerProps): JSX.Element {
               }}
             >
               <If when={props.showNow ?? true}>
-                <Button
-                  onPress={() => {
+                {(() => {
+                  const isNowDisabled = () => {
+                    const cfg = props.disabledTime?.();
+                    if (!cfg) return false;
                     const now = new Date();
-                    draftDate.set(now);
-                    commit(now, true);
-                  }}
-                  style={{ cursor: "pointer" }}
-                >
-                  <Text style={{ fontSize: token().fontSizeSM, color: token().colorPrimary }}>
-                    {locale().TimePicker.now}
-                  </Text>
-                </Button>
+                    const h = now.getHours();
+                    const m = now.getMinutes();
+                    const s = now.getSeconds();
+                    if (cfg.disabledHours?.().includes(h)) return true;
+                    if (cfg.disabledMinutes?.(h).includes(m)) return true;
+                    if (cfg.disabledSeconds?.(h, m).includes(s)) return true;
+                    return false;
+                  };
+                  return (
+                    <Button
+                      disabled={isNowDisabled()}
+                      onPress={() => {
+                        if (isNowDisabled()) return;
+                        const now = new Date();
+                        draftDate.set(now);
+                        commit(now, true);
+                      }}
+                      style={{ cursor: isNowDisabled() ? "not-allowed" : "pointer" }}
+                    >
+                      <Text style={{ fontSize: token().fontSizeSM, color: isNowDisabled() ? token().colorTextDisabled : token().colorPrimary }}>
+                        {locale().TimePicker.now}
+                      </Text>
+                    </Button>
+                  );
+                })()}
               </If>
               <If when={needConfirm()}>
-                <Button
-                  onPress={() => {
-                    const val = draftDate();
-                    props.onOk?.(val);
-                    commit(val, true);
-                  }}
-                  style={{
-                    backgroundColor: token().colorPrimary,
-                    borderRadius: token().borderRadiusSM,
-                    paddingHorizontal: 10,
-                    height: 24,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    cursor: "pointer",
-                  }}
-                >
-                  <Text style={{ fontSize: token().fontSizeSM, color: "#ffffff" }}>
-                    {locale().TimePicker.ok}
-                  </Text>
-                </Button>
+                {(() => {
+                  const isOkDisabled = () => {
+                    if (!props.disabledTime) return false;
+                    const d = draftDate();
+                    const dt = props.disabledTime();
+                    if (dt?.disabledHours?.().includes(d.getHours())) return true;
+                    if (dt?.disabledMinutes?.(d.getHours()).includes(d.getMinutes())) return true;
+                    if (dt?.disabledSeconds?.(d.getHours(), d.getMinutes()).includes(d.getSeconds())) return true;
+                    return false;
+                  };
+                  return (
+                    <Button
+                      disabled={isOkDisabled()}
+                      onPress={() => {
+                        if (isOkDisabled()) return;
+                        const val = draftDate();
+                        props.onOk?.(val);
+                        commit(val, true);
+                      }}
+                      style={{
+                        backgroundColor: token().colorPrimary,
+                        borderRadius: token().borderRadiusSM,
+                        paddingHorizontal: 10,
+                        height: 24,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        opacity: isOkDisabled() ? 0.45 : 1,
+                        cursor: isOkDisabled() ? "not-allowed" : "pointer",
+                      }}
+                    >
+                      <Text style={{ fontSize: token().fontSizeSM, color: token().colorTextLightSolid }}>
+                        {locale().TimePicker.ok}
+                      </Text>
+                    </Button>
+                  );
+                })()}
               </If>
             </View>
           </If>
@@ -446,10 +528,21 @@ export function TimeRangePicker(props: TimeRangePickerProps): JSX.Element {
   const config = useConfig();
   const locale = useLocale();
   const formCtx = useFormItemInputContext();
+  if (formCtx.registerFeedbackHost) {
+    cleanup(formCtx.registerFeedbackHost());
+  }
 
   const fmt = () => getEffectiveFormat(props.format, props.use12Hours);
   const mergedSize = () => normalizeSize(props.size ?? config.componentSize());
-  const mergedDisabled = () => Boolean(props.disabled ?? config.componentDisabled());
+  const startDisabled = () =>
+    Array.isArray(props.disabled)
+      ? Boolean(props.disabled[0])
+      : Boolean(props.disabled ?? config.componentDisabled());
+  const endDisabled = () =>
+    Array.isArray(props.disabled)
+      ? Boolean(props.disabled[1])
+      : Boolean(props.disabled ?? config.componentDisabled());
+  const mergedDisabled = () => startDisabled() && endDisabled();
   const mergedVariant = () => resolveControlVariant(props.variant, props.bordered, config.variant());
   const mergedStatus = (): ValidateStatus => resolveControlStatus(props.status, formCtx.status());
 
@@ -474,6 +567,8 @@ export function TimeRangePicker(props: TimeRangePickerProps): JSX.Element {
   const draftStart = signal<Date>(new Date());
   const draftEnd = signal<Date>(new Date());
   const hovered = signal(false);
+  const focused = signal(false);
+  const clearHovered = signal(false);
   let suppressNextPress = false;
   let triggerRef: ViewRef | null = null;
 
@@ -499,9 +594,12 @@ export function TimeRangePicker(props: TimeRangePickerProps): JSX.Element {
   };
 
   const commit = (s: Date, e: Date, close = true) => {
-    setMergedValue([s, e]);
-    props.onChange?.([s, e], [formatTime(s, fmt()), formatTime(e, fmt())]);
-    formCtx.onFieldChange?.([s, e]);
+    const toSec = (d: Date) => d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+    const canSwap = props.order !== false && !startDisabled() && !endDisabled();
+    const [a, b] = canSwap && toSec(s) > toSec(e) ? [e, s] : [s, e];
+    setMergedValue([a, b]);
+    props.onChange?.([a, b], [formatTime(a, fmt()), formatTime(b, fmt())]);
+    formCtx.onFieldChange?.([a, b]);
     if (close) setOpen(false);
   };
 
@@ -519,6 +617,25 @@ export function TimeRangePicker(props: TimeRangePickerProps): JSX.Element {
       ref={(r) => {
         triggerRef = r;
       }}
+      role="combobox"
+      focusable={!mergedDisabled()}
+      accessibilityState={{ expanded: open(), disabled: mergedDisabled() }}
+      onFocus={() => focused.set(true)}
+      onBlur={() => {
+        focused.set(false);
+        formCtx.onFieldBlur?.();
+      }}
+      onKeyDown={
+        mergedDisabled()
+          ? undefined
+          : (e) => {
+              if (e.key === "ArrowDown") {
+                if (!open()) setOpen(true);
+              } else if (e.key === "Escape" && open()) {
+                setOpen(false);
+              }
+            }
+      }
       class={cx(props.rootClass, props.class)}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
@@ -538,14 +655,19 @@ export function TimeRangePicker(props: TimeRangePickerProps): JSX.Element {
           minWidth: 262,
           gap: 6,
           cursor: mergedDisabled() ? "not-allowed" : "pointer",
-          transitionProperty: "all",
+          transitionProperty: "colors",
           transitionDuration: 200,
         },
-        getControlFrameStyle(token(), mergedVariant(), mergedStatus(), open(), hovered(), mergedDisabled(), controlRadius()),
+        getControlFrameStyle(token(), mergedVariant(), mergedStatus(), open() || focused(), hovered(), mergedDisabled(), controlRadius()),
         props.style,
       )}
     >
-      <Text style={{ flex: 1, fontSize: fontSize(), numberOfLines: 1, color: startStr() ? (mergedDisabled() ? token().colorTextDisabled : token().colorText) : token().colorTextPlaceholder }}>
+      <If when={props.prefix !== undefined}>
+        <View style={{ flexShrink: 0 }}>
+          {renderTintedNode(props.prefix, () => token().colorTextSecondary, { fontSize: fontSize(), color: token().colorTextSecondary })}
+        </View>
+      </If>
+      <Text style={{ flex: 1, fontSize: fontSize(), numberOfLines: 1, color: startStr() ? (startDisabled() ? token().colorTextDisabled : token().colorText) : token().colorTextPlaceholder }}>
         {startStr() || ph()[0]}
       </Text>
       <View style={{ flexShrink: 0 }}>
@@ -553,14 +675,26 @@ export function TimeRangePicker(props: TimeRangePickerProps): JSX.Element {
           ? renderNode(props.separator, { color: token().colorTextQuaternary })
           : <SwapRight size={14} color={token().colorTextQuaternary} />}
       </View>
-      <Text style={{ flex: 1, fontSize: fontSize(), numberOfLines: 1, color: endStr() ? (mergedDisabled() ? token().colorTextDisabled : token().colorText) : token().colorTextPlaceholder }}>
+      <Text style={{ flex: 1, fontSize: fontSize(), numberOfLines: 1, color: endStr() ? (endDisabled() ? token().colorTextDisabled : token().colorText) : token().colorTextPlaceholder }}>
         {endStr() || ph()[1]}
       </Text>
+      <If when={formCtx.hasFeedback() && formCtx.status() !== "" && Boolean(formCtx.feedbackIcon)}>
+        <View style={{ flexShrink: 0, alignItems: "center", justifyContent: "center" }}>
+          {() => formCtx.feedbackIcon!()}
+        </View>
+      </If>
       <If
-        when={canClear() && (hovered() || open())}
-        else={<ClockCircle size={14} color={token().colorTextQuaternary} />}
+        when={canClear() && (hovered() || open()) && !startDisabled() && !endDisabled()}
+        else={
+          <View style={{ flexShrink: 0 }}>
+            {props.suffix ?? props.suffixIcon ?? <ClockCircle size={14} color={token().colorTextQuaternary} />}
+          </View>
+        }
       >
         <View
+          accessibilityLabel="Clear"
+          onMouseEnter={() => clearHovered.set(true)}
+          onMouseLeave={() => clearHovered.set(false)}
           onPress={() => {
             suppressNextPress = true;
             queueMicrotask(() => {
@@ -573,9 +707,9 @@ export function TimeRangePicker(props: TimeRangePickerProps): JSX.Element {
           }}
           style={{ flexShrink: 0, cursor: "pointer" }}
         >
-          {(typeof props.allowClear === "object" && props.allowClear.clearIcon) || (
-            <CloseCircleFilled size={14} color={token().colorTextQuaternary} />
-          )}
+          {typeof props.allowClear === "object" && props.allowClear.clearIcon
+            ? renderTintedNode(props.allowClear.clearIcon, () => (clearHovered() ? token().colorIcon : token().colorTextQuaternary))
+            : <CloseCircleFilled size={14} color={clearHovered() ? token().colorIcon : token().colorTextQuaternary} />}
         </View>
       </If>
 
@@ -597,7 +731,7 @@ export function TimeRangePicker(props: TimeRangePickerProps): JSX.Element {
           }}
         >
           <View style={{ flexDirection: "row" }}>
-            <View>
+            <View style={{ opacity: startDisabled() ? 0.5 : 1, pointerEvents: startDisabled() ? "none" : "auto" }}>
               <View style={{ paddingVertical: 6, alignItems: "center", borderBottomWidth: 1, borderBottomColor: token().colorSplit }}>
                 <Text style={{ fontSize: token().fontSizeSM, color: token().colorTextSecondary }}>
                   {formatTime(draftStart(), fmt())}
@@ -610,14 +744,16 @@ export function TimeRangePicker(props: TimeRangePickerProps): JSX.Element {
                 hourStep={props.hourStep}
                 minuteStep={props.minuteStep}
                 secondStep={props.secondStep}
+                disabledTime={props.disabledTime ? () => props.disabledTime!(draftStart(), "start") : undefined}
                 onChange={(d) => {
+                  if (startDisabled()) return;
                   draftStart.set(d);
                   if (props.needConfirm === false) commit(d, draftEnd(), false);
                 }}
               />
             </View>
             <View style={{ width: 1, backgroundColor: token().colorSplit }} />
-            <View>
+            <View style={{ opacity: endDisabled() ? 0.5 : 1, pointerEvents: endDisabled() ? "none" : "auto" }}>
               <View style={{ paddingVertical: 6, alignItems: "center", borderBottomWidth: 1, borderBottomColor: token().colorSplit }}>
                 <Text style={{ fontSize: token().fontSizeSM, color: token().colorTextSecondary }}>
                   {formatTime(draftEnd(), fmt())}
@@ -630,13 +766,21 @@ export function TimeRangePicker(props: TimeRangePickerProps): JSX.Element {
                 hourStep={props.hourStep}
                 minuteStep={props.minuteStep}
                 secondStep={props.secondStep}
+                disabledTime={props.disabledTime ? () => props.disabledTime!(draftEnd(), "end") : undefined}
                 onChange={(d) => {
+                  if (endDisabled()) return;
                   draftEnd.set(d);
                   if (props.needConfirm === false) commit(draftStart(), d, false);
                 }}
               />
             </View>
           </View>
+
+          <If when={props.renderExtraFooter}>
+            <View style={{ paddingHorizontal: 10, paddingVertical: 6, borderTopWidth: 1, borderTopColor: token().colorSplit }}>
+              {renderNode(props.renderExtraFooter?.(), { fontSize: token().fontSizeSM, color: token().colorText })}
+            </View>
+          </If>
 
           <If when={props.needConfirm ?? true}>
             <View
@@ -649,25 +793,45 @@ export function TimeRangePicker(props: TimeRangePickerProps): JSX.Element {
                 borderTopColor: token().colorSplit,
               }}
             >
-              <Button
-                onPress={() => {
-                  props.onOk?.([draftStart(), draftEnd()]);
-                  commit(draftStart(), draftEnd(), true);
-                }}
-                style={{
-                  backgroundColor: token().colorPrimary,
-                  borderRadius: token().borderRadiusSM,
-                  paddingHorizontal: 12,
-                  height: 24,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  cursor: "pointer",
-                }}
-              >
-                <Text style={{ fontSize: token().fontSizeSM, color: "#ffffff" }}>
-                  {locale().TimePicker.ok}
-                </Text>
-              </Button>
+              {(() => {
+                const isSideDisabled = (d: Date, side: "start" | "end") => {
+                  const cfg = props.disabledTime?.(d, side);
+                  if (!cfg) return false;
+                  const h = d.getHours();
+                  const m = d.getMinutes();
+                  const s = d.getSeconds();
+                  if (cfg.disabledHours?.().includes(h)) return true;
+                  if (cfg.disabledMinutes?.(h).includes(m)) return true;
+                  if (cfg.disabledSeconds?.(h, m).includes(s)) return true;
+                  return false;
+                };
+                const isOkDisabled = () =>
+                  isSideDisabled(draftStart(), "start") || isSideDisabled(draftEnd(), "end");
+                return (
+                  <Button
+                    disabled={isOkDisabled()}
+                    onPress={() => {
+                      if (isOkDisabled()) return;
+                      props.onOk?.([draftStart(), draftEnd()]);
+                      commit(draftStart(), draftEnd(), true);
+                    }}
+                    style={{
+                      backgroundColor: token().colorPrimary,
+                      borderRadius: token().borderRadiusSM,
+                      paddingHorizontal: 12,
+                      height: 24,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      opacity: isOkDisabled() ? 0.45 : 1,
+                      cursor: isOkDisabled() ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    <Text style={{ fontSize: token().fontSizeSM, color: token().colorTextLightSolid }}>
+                      {locale().TimePicker.ok}
+                    </Text>
+                  </Button>
+                );
+              })()}
             </View>
           </If>
         </View>

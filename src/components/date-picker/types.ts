@@ -1,6 +1,7 @@
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 import type { AntdPlacement } from "../_internal";
 import type { DateInput } from "../_utils/date";
+import type { DisabledTimeConfig } from "../time-picker/types";
 import type { SemanticClassNamesType, SemanticStylesType } from "../_utils/semantic";
 import type { SizeType, VariantType } from "../config-provider";
 import type { ValidateStatus } from "../form/context";
@@ -32,6 +33,7 @@ export interface DatePickerProps {
   showNow?: boolean;
   presets?: DatePresetItem<DateInput>[];
   disabledDate?: (date: Date) => boolean;
+  disabledTime?: (date: Date | null) => DisabledTimeConfig;
   allowClear?: boolean | { clearIcon?: JSX.Element };
   disabled?: boolean;
   size?: SizeType;
@@ -70,6 +72,7 @@ export interface DateRangePickerProps {
   showTime?: boolean | ShowTimeOptions;
   presets?: DatePresetItem<[DateInput, DateInput]>[];
   disabledDate?: (date: Date) => boolean;
+  disabledTime?: (date: Date | null, partial: "start" | "end") => DisabledTimeConfig;
   allowClear?: boolean | { clearIcon?: JSX.Element };
   disabled?: boolean | [boolean, boolean];
   size?: SizeType;

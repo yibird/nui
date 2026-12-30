@@ -7,6 +7,7 @@ export interface MentionsOptionProps {
   value: string;
   label?: JSX.Element;
   content?: JSX.Element;
+  children?: JSX.Element;
   disabled?: boolean;
   key?: string | number;
   [k: string]: unknown;
@@ -36,6 +37,7 @@ export interface MentionsProps {
   allowClear?: boolean | { clearIcon?: JSX.Element };
   disabled?: boolean;
   readonly?: boolean;
+  readOnly?: boolean;
   loading?: boolean;
   size?: SizeType;
   variant?: VariantType;

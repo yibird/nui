@@ -12,6 +12,7 @@ export interface FormItemInputContextValue {
   isFormItemInput: () => boolean;
   feedbackIcon?: () => JSX.Element;
   registerFeedbackHost?: () => () => void;
+  registerInputRef?: (el: { focus?: () => void } | null) => void;
   onFieldChange?: (value: unknown) => void;
   onFieldBlur?: () => void;
 }

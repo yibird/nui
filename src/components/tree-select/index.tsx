@@ -1,8 +1,9 @@
 import { Button, Input as BaseInput } from "nsh/base";
-import { Scroll, Text, View, computed, signal } from "nsh";
+import { Animated, Scroll, Text, View, cleanup, computed, context, createAnimatedValue, effect, signal } from "nsh";
 import type { JSX, StyleProp, TextStyle, ViewRef } from "nsh";
+import { EASE_IN_OUT } from "../_constant/motion";
 import { useMergedState } from "../_hooks";
-import { getControlFrameStyle, PopupOverlay, resolveControlFontSize, resolveControlHeight, resolveControlRadius, resolveControlStatus, resolveControlVariant } from "../_internal";
+import { getControlFrameStyle, motionDuration, PopupOverlay, resolveControlFontSize, resolveControlHeight, resolveControlRadius, resolveControlStatus, resolveControlVariant } from "../_internal";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
@@ -10,7 +11,7 @@ import { buildTreeMap, collectAllTreeKeys, computeCascadeCheck, flattenVisibleTr
 import { useToken } from "../../theme";
 import { normalizeSize, useConfig, useLocale, type VariantType } from "../config-provider";
 import { useFormItemInputContext, type ValidateStatus } from "../form/context";
-import { CaretDown, Check, CloseCircleFilled, Close, Down, File, Search, Up } from "../_icons";
+import { CaretDown, Check, CloseCircleFilled, Close, Down, File, renderTintedNode, Search, Up } from "../_icons";
 import type { TreeSelectDataNode, TreeSelectLabeledValue, TreeSelectValue, TreeSelectProps } from "./types";
 
 export type { TreeSelectDataNode, TreeSelectLabeledValue, TreeSelectValue, TreeSelectSemanticName, TreeSelectProps } from "./types";
@@ -124,7 +125,7 @@ function TreeCheckbox(props: {
       }}
     >
       <If when={props.checked}>
-        <Check size={11} strokeWidth={2.5} color={props.disabled ? token().colorTextDisabled : "#ffffff"} />
+        <Check size={11} strokeWidth={2.5} color={props.disabled ? token().colorTextDisabled : token().colorTextLightSolid} />
       </If>
       <If when={!props.checked && props.indeterminate}>
         <View
@@ -140,8 +141,59 @@ function TreeCheckbox(props: {
   );
 }
 
-/** Placeholder node component for API parity with antdv-next `<TreeSelect.TreeNode>`. */
-export function TreeSelectNode(_props: TreeSelectDataNode): JSX.Element {
+interface TreeSelectNodeCollector {
+  register: (node: TreeSelectDataNode) => () => void;
+}
+
+const TreeSelectCollectionContext = context<TreeSelectNodeCollector | null>(null);
+
+function TreeSelectCaret(props: { expanded: () => boolean; color: () => string; motion: () => boolean }): JSX.Element {
+  const rot = createAnimatedValue(props.expanded() ? 0 : -90);
+  let anim: { start: () => void; stop: () => void } | null = null;
+  effect(() => {
+    const target = props.expanded() ? 0 : -90;
+    anim?.stop();
+    if (!props.motion()) {
+      rot.set(target);
+      return;
+    }
+    anim = Animated.timing(rot, { toValue: target, duration: 300, easing: EASE_IN_OUT });
+    anim.start();
+  });
+  cleanup(() => anim?.stop());
+  return (
+    <View style={{ transform: [{ rotate: rot.interpolate({ inputRange: [-90, 0], outputRange: ["-90deg", "0deg"] }) }] }}>
+      <CaretDown size={10} color={props.color()} />
+    </View>
+  );
+}
+
+/** Declarative tree node component for API parity with antdv-next `<TreeSelect.TreeNode>`. */
+export function TreeSelectNode(props: TreeSelectDataNode): JSX.Element {
+  const parent = TreeSelectCollectionContext();
+  if (!parent) return null;
+  const kids = signal<TreeSelectDataNode[]>([]);
+  const childCollector: TreeSelectNodeCollector = {
+    register: (n) => {
+      kids.update((prev) => [...prev, n]);
+      return () => kids.update((prev) => prev.filter((item) => item !== n));
+    },
+  };
+  const { children, ...rest } = props;
+  const entry: TreeSelectDataNode = {
+    ...rest,
+    get children() {
+      return kids().length > 0 ? kids() : undefined;
+    },
+  };
+  cleanup(parent.register(entry));
+  if (children !== undefined) {
+    return (
+      <TreeSelectCollectionContext.Provider value={childCollector}>
+        <View style={{ display: "none" }}>{children as unknown as JSX.Element}</View>
+      </TreeSelectCollectionContext.Provider>
+    );
+  }
   return null;
 }
 
@@ -150,10 +202,21 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
   const config = useConfig();
   const locale = useLocale();
   const formCtx = useFormItemInputContext();
+  if (formCtx.registerFeedbackHost) {
+    cleanup(formCtx.registerFeedbackHost());
+  }
+  const isRtl = () => config.direction() === "rtl";
+  const childNodes = signal<TreeSelectDataNode[]>([]);
+  const nodeCollector: TreeSelectNodeCollector = {
+    register: (n) => {
+      childNodes.update((prev) => [...prev, n]);
+      return () => childNodes.update((prev) => prev.filter((item) => item !== n));
+    },
+  };
 
   const semantic = computed(() => resolveSemantic(props, props.classes, props.styles));
   const fn = computed(() => getEffectiveFieldNames(props.fieldNames));
-  const treeData = () => props.treeData ?? [];
+  const treeData = () => (props.treeData !== undefined ? props.treeData : childNodes());
 
   const isMulti = () => Boolean(props.multiple || props.treeCheckable);
   const strategy = (): CheckedStrategy => props.showCheckedStrategy ?? SHOW_CHILD;
@@ -205,10 +268,27 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
   });
 
   const hovered = signal(false);
+  const focused = signal(false);
   const clearHovered = signal(false);
+  const contentWidth = signal(0);
   let suppressNextPress = false;
   const triggerWidth = signal(220);
   let triggerRef: ViewRef | null = null;
+  let didAutoExpand = false;
+
+  effect(() => {
+    const td = treeData();
+    if (
+      !didAutoExpand &&
+      props.treeDefaultExpandAll &&
+      !props.treeDefaultExpandedKeys &&
+      props.treeExpandedKeys === undefined &&
+      td.length > 0
+    ) {
+      didAutoExpand = true;
+      setExpandedKeys(collectAllTreeKeys(td, fn()));
+    }
+  });
 
   const setOpen = (next: boolean) => {
     if (mergedDisabled() && next) return;
@@ -291,11 +371,26 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
     return flattenVisibleTree(filteredResult().filtered, effExpanded, fn());
   });
 
-  const labelsForKeys = (keys: TreeKey[]): JSX.Element[] =>
-    keys.map((k) => {
-      const node = treeMap().get(k);
-      return node ? getNodeTitle(node.data, fn()) : String(k);
-    });
+  const customLabelMap = computed<Map<TreeKey, JSX.Element>>(() => {
+    const map = new Map<TreeKey, JSX.Element>();
+    const v = mergedValue();
+    const list = Array.isArray(v) ? v : v !== undefined && v !== null ? [v] : [];
+    for (const item of list) {
+      if (typeof item === "object" && item !== null && "value" in item && item.label !== undefined) {
+        map.set(item.value, item.label);
+      }
+    }
+    return map;
+  });
+
+  const labelForKey = (k: TreeKey): JSX.Element => {
+    const custom = customLabelMap().get(k);
+    if (custom !== undefined) return custom;
+    const node = treeMap().get(k);
+    return node ? getNodeTitle(node.data, fn()) : String(k);
+  };
+
+  const labelsForKeys = (keys: TreeKey[]): JSX.Element[] => keys.map(labelForKey);
 
   const commitChange = (nextVal: TreeSelectValue, keys: TreeKey[], checked?: boolean, triggerValue?: TreeKey) => {
     if (!isFormBound()) setMergedValue(nextVal);
@@ -326,6 +421,9 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
           return { value: k, label: n ? getNodeTitle(n.data, fn()) : String(k) };
         });
         commitChange(nextVal, nextKeys, willCheck, key);
+        if (props.autoClearSearchValue !== false && props.searchValue === undefined && searchText().length > 0) {
+          setSearchText("");
+        }
         if (willCheck) props.onSelect?.(key, node);
         else props.onDeselect?.(key, node);
         return;
@@ -341,7 +439,13 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
         treeMap(),
       );
       const nextDisplay = getDisplayCheckedKeys(treeData(), res.checkedKeys, strategy(), fn(), treeMap());
-      commitChange(nextDisplay, nextDisplay, willCheck, key);
+      const outVal: TreeSelectValue = props.labelInValue
+        ? nextDisplay.map((k) => ({ value: k, label: labelForKey(k) }))
+        : nextDisplay;
+      commitChange(outVal, nextDisplay, willCheck, key);
+      if (props.autoClearSearchValue !== false && props.searchValue === undefined && searchText().length > 0) {
+        setSearchText("");
+      }
       if (willCheck) props.onSelect?.(key, node);
       else props.onDeselect?.(key, node);
       return;
@@ -358,13 +462,25 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
       if (willSelect) cur.add(key);
       else cur.delete(key);
       const nextKeys = Array.from(cur);
-      commitChange(nextKeys, nextKeys, willSelect, key);
+      const nextVal: TreeSelectValue = props.labelInValue
+        ? nextKeys.map((k) => {
+            const n = treeMap().get(k);
+            return { value: k, label: n ? getNodeTitle(n.data, fn()) : String(k) };
+          })
+        : nextKeys;
+      commitChange(nextVal, nextKeys, willSelect, key);
+      if (props.autoClearSearchValue !== false && props.searchValue === undefined && searchText().length > 0) {
+        setSearchText("");
+      }
       if (willSelect) props.onSelect?.(key, node);
       else props.onDeselect?.(key, node);
       return;
     }
 
-    commitChange(key, [key], true, key);
+    const singleOut: TreeSelectValue = props.labelInValue
+      ? { value: key, label: getNodeTitle(node, fn()) }
+      : key;
+    commitChange(singleOut, [key], true, key);
     props.onSelect?.(key, node);
     setOpen(false);
   };
@@ -379,16 +495,16 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
     if (props.treeCheckable && !props.treeCheckStrictly) {
       const res = computeCascadeCheck(treeData(), Array.from(cascadeInfo().checked), key, false, fn(), treeMap());
       const nextDisplay = getDisplayCheckedKeys(treeData(), res.checkedKeys, strategy(), fn(), treeMap());
-      commitChange(nextDisplay, nextDisplay, false, key);
+      const outVal: TreeSelectValue = props.labelInValue
+        ? nextDisplay.map((k) => ({ value: k, label: labelForKey(k) }))
+        : nextDisplay;
+      commitChange(outVal, nextDisplay, false, key);
       if (node) props.onDeselect?.(key, node);
       return;
     }
     const nextKeys = selectedKeys().filter((k) => k !== key);
-    const nextVal = props.treeCheckStrictly
-      ? nextKeys.map((k) => {
-          const n = treeMap().get(k);
-          return { value: k, label: n ? getNodeTitle(n.data, fn()) : String(k) };
-        })
+    const nextVal = props.treeCheckStrictly || props.labelInValue
+      ? nextKeys.map((k) => ({ value: k, label: labelForKey(k) }))
       : nextKeys;
     commitChange(nextVal, nextKeys, false, key);
     if (node) props.onDeselect?.(key, node);
@@ -405,20 +521,34 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
 
   const visibleTags = computed(() => {
     const all = displayKeys();
+    if (props.maxTagCount === "responsive") {
+      const avail = contentWidth();
+      if (avail <= 0 || all.length <= 1) return { shown: all, omitted: [] as TreeKey[] };
+      const reserve = 52;
+      let used = 0;
+      let fit = 0;
+      for (const k of all) {
+        const lbl = labelForKey(k);
+        const s = typeof lbl === "string" || typeof lbl === "number" ? String(lbl) : String(k);
+        let px = 0;
+        for (const ch of s) px += ch.charCodeAt(0) > 127 ? 12 : 7;
+        const w = Math.max(38, px + 30) + 4;
+        if (fit > 0 && used + w > avail - reserve) break;
+        used += w;
+        fit += 1;
+      }
+      const limit = Math.max(1, fit);
+      return { shown: all.slice(0, limit), omitted: all.slice(limit) };
+    }
     const max = typeof props.maxTagCount === "number" ? props.maxTagCount : all.length;
     return {
       shown: all.slice(0, max),
-      omitted: Math.max(0, all.length - max),
+      omitted: all.slice(max),
     };
   });
 
   const controlRadius = () => resolveControlRadius(mergedSize(), mergedVariant(), token());
-  const tagHeight = () => {
-    const s = mergedSize();
-    if (s === "small") return 16;
-    if (s === "large") return 32;
-    return 24;
-  };
+  const tagHeight = () => Math.max(14, controlHeight() - 8);
 
   const popupWidth = () => {
     if (typeof props.popupMatchSelectWidth === "number") return props.popupMatchSelectWidth;
@@ -456,6 +586,8 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
                 paddingHorizontal: 8,
                 fontSize: token().fontSize,
                 color: token().colorText,
+                placeholderColor: token().colorTextPlaceholder,
+                caretColor: token().colorPrimary,
                 backgroundColor: token().colorBgContainer,
                 borderWidth: 1,
                 borderStyle: "solid",
@@ -489,6 +621,7 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
                 const isChecked = () => cascadeInfo().checked.has(row().key);
                 const isHalf = () => cascadeInfo().half.has(row().key);
                 const isSelectedSingle = () => !isMulti() && selectedKeySet().has(row().key);
+                const isRowSelected = () => isSelectedSingle() || (!props.treeCheckable && isChecked());
                 const showCheckbox = () => Boolean(props.treeCheckable && row().data.checkable !== false);
                 const isRowDisabled = () => Boolean(mergedDisabled() || row().disabled);
                 let innerPressHandled = false;
@@ -502,32 +635,42 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
                       }
                       handleToggleNode(row().data, row().key, row().disabled);
                     }}
-                    hoverStyle={isRowDisabled() ? undefined : { backgroundColor: token().controlItemBgHover }}
+                    hoverStyle={
+                      isRowDisabled()
+                        ? undefined
+                        : {
+                            backgroundColor: isRowSelected()
+                              ? token().controlItemBgActiveHover
+                              : token().controlItemBgHover,
+                          }
+                    }
                     style={{
                       flexDirection: "row",
                       alignItems: "center",
                       minHeight: 24,
                       marginBottom: 4,
-                      paddingRight: 8,
-                      paddingLeft: 4 + row().level * 24,
+                      ...(isRtl()
+                        ? { paddingLeft: 8, paddingRight: 4 + row().level * 24 }
+                        : { paddingRight: 8, paddingLeft: 4 + row().level * 24 }),
                       borderRadius: token().borderRadius,
-                      backgroundColor:
-                        isSelectedSingle() || (!props.treeCheckable && isChecked())
-                          ? isRowDisabled()
-                            ? token().colorFillTertiary
-                            : token().controlItemBgActive
-                          : "transparent",
+                      backgroundColor: isRowSelected()
+                        ? isRowDisabled()
+                          ? token().colorFillTertiary
+                          : token().controlItemBgActive
+                        : "transparent",
                       cursor: isRowDisabled() ? "not-allowed" : "pointer",
                       position: "relative",
-                      transitionProperty: "all",
-                      transitionDuration: 200,
+                      transitionProperty: "background-color, color",
+                      transitionDuration: motionDuration(token(), 200),
                     }}
                   >
                     <If when={props.treeLine && row().level > 0}>
                       <View
                         style={{
                           position: "absolute",
-                          left: 4 + (row().level - 1) * 24 + 12,
+                          ...(isRtl()
+                            ? { right: 4 + (row().level - 1) * 24 + 12 }
+                            : { left: 4 + (row().level - 1) * 24 + 12 }),
                           top: 0,
                           bottom: 0,
                           width: 1,
@@ -553,13 +696,15 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
                           });
                           toggleExpand(row().key);
                         }}
-                        style={{ width: 24, height: 24, alignItems: "center", justifyContent: "center", flexShrink: 0, cursor: "pointer", transitionProperty: "all", transitionDuration: 300 }}
+                        style={{ width: 24, height: 24, alignItems: "center", justifyContent: "center", flexShrink: 0, cursor: "pointer" }}
                       >
-                        {props.switcherIcon ?? (
-                          <CaretDown
-                            size={10}
-                            color={token().colorTextSecondary}
-                            rotate={isExpanded() ? 0 : -90}
+                        {props.switcherIcon ? (
+                          renderTintedNode(props.switcherIcon, () => token().colorTextSecondary)
+                        ) : (
+                          <TreeSelectCaret
+                            expanded={isExpanded}
+                            color={() => token().colorTextSecondary}
+                            motion={() => token().motion !== false}
                           />
                         )}
                       </View>
@@ -608,6 +753,25 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
       ref={(r) => {
         triggerRef = r;
       }}
+      role="combobox"
+      focusable={!mergedDisabled()}
+      accessibilityState={{ expanded: open(), disabled: mergedDisabled() }}
+      onFocus={() => focused.set(true)}
+      onBlur={() => {
+        focused.set(false);
+        formCtx.onFieldBlur?.();
+      }}
+      onKeyDown={
+        mergedDisabled()
+          ? undefined
+          : (e) => {
+              if (e.key === "ArrowDown") {
+                if (!open()) setOpen(true);
+              } else if (e.key === "Escape" && open()) {
+                setOpen(false);
+              }
+            }
+      }
       class={cx(props.rootClass, props.class, semantic().classes.root)}
       onLayout={(e) => {
         if (e.bounds.size.width > 0) triggerWidth.set(e.bounds.size.width);
@@ -631,22 +795,30 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
           cursor: mergedDisabled() ? "not-allowed" : "pointer",
           minWidth: 160,
           gap: 4,
-          transitionProperty: "all",
-          transitionDuration: 200,
+          transitionProperty: "colors",
+          transitionDuration: motionDuration(token(), 200),
         },
-        getControlFrameStyle(token(), mergedVariant(), mergedStatus(), open(), hovered(), mergedDisabled(), controlRadius()),
+        getControlFrameStyle(token(), mergedVariant(), mergedStatus(), open() || focused(), hovered(), mergedDisabled(), controlRadius()),
         props.style,
         semantic().styles.root,
       )}
     >
+      <If when={props.treeData === undefined && props.children !== undefined}>
+        <TreeSelectCollectionContext.Provider value={nodeCollector}>
+          <View style={{ display: "none" }}>{props.children}</View>
+        </TreeSelectCollectionContext.Provider>
+      </If>
       <If when={props.prefix !== undefined}>
         <View class={semantic().classes.prefix} style={mergeStyles({ flexShrink: 0 }, semantic().styles.prefix)}>
-          {renderNode(props.prefix, { fontSize: fontSize(), color: token().colorTextSecondary })}
+          {renderTintedNode(props.prefix, () => token().colorTextSecondary, { fontSize: fontSize(), color: token().colorTextSecondary })}
         </View>
       </If>
 
       <View
         class={semantic().classes.content}
+        onLayout={(e) => {
+          if (e.bounds.size.width > 0) contentWidth.set(e.bounds.size.width);
+        }}
         style={mergeStyles(
           { flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4, overflow: "hidden" },
           semantic().styles.content,
@@ -664,9 +836,7 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
         <If when={!isMulti() && hasValue()}>
           {() => {
             const k = displayKeys()[0];
-            const node = treeMap().get(k)?.data;
-            const title = node ? getNodeTitle(node, fn()) : String(k);
-            return renderNode(title, {
+            return renderNode(labelForKey(k), {
               fontSize: fontSize(),
               color: mergedDisabled() ? token().colorTextDisabled : token().colorText,
             });
@@ -676,10 +846,7 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
         <If when={isMulti() && hasValue()}>
           <Each of={visibleTags().shown} key={(k) => String(k)}>
             {(k) => {
-              const title = () => {
-                const node = treeMap().get(k())?.data;
-                return node ? getNodeTitle(node, fn()) : String(k());
-              };
+              const title = () => labelForKey(k());
               const isItemDisabled = () => Boolean(mergedDisabled() || treeMap().get(k())?.disabled);
 
               return props.tagRender ? (
@@ -714,6 +881,8 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
                   })}
                   <If when={!isItemDisabled()}>
                     <View
+                      role="button"
+                      accessibilityLabel={`Remove ${String(title())}`}
                       class={semantic().classes.itemRemove}
                       onPress={() => handleRemoveTag(k())}
                       style={mergeStyles({ padding: 1, cursor: "pointer" }, semantic().styles.itemRemove)}
@@ -725,7 +894,7 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
               );
             }}
           </Each>
-          <If when={visibleTags().omitted > 0}>
+          <If when={visibleTags().omitted.length > 0}>
             <View
               style={{
                 backgroundColor: token().colorFillSecondary,
@@ -735,13 +904,28 @@ function TreeSelectComponent(props: TreeSelectProps): JSX.Element {
                 justifyContent: "center",
               }}
             >
-              <Text style={{ fontSize: token().fontSizeSM, color: token().colorText }}>
-                {`+${visibleTags().omitted}...`}
-              </Text>
+              {props.maxTagPlaceholder !== undefined
+                ? renderNode(
+                    typeof props.maxTagPlaceholder === "function"
+                      ? props.maxTagPlaceholder(visibleTags().omitted)
+                      : props.maxTagPlaceholder,
+                    { fontSize: token().fontSizeSM, color: token().colorText },
+                  )
+                : (
+                  <Text style={{ fontSize: token().fontSizeSM, color: token().colorText }}>
+                    {`+${visibleTags().omitted.length}...`}
+                  </Text>
+                )}
             </View>
           </If>
         </If>
       </View>
+
+      <If when={formCtx.hasFeedback() && formCtx.status() !== "" && Boolean(formCtx.feedbackIcon)}>
+        <View style={{ flexShrink: 0, alignItems: "center", justifyContent: "center" }}>
+          {() => formCtx.feedbackIcon!()}
+        </View>
+      </If>
 
       <If
         when={canClear() && (hovered() || open())}

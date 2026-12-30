@@ -38,6 +38,8 @@ export interface RadioGroupContextValue {
   registerButton: (id: string) => () => void;
   getButtonPos: (id: string) => { isFirst: boolean; isLast: boolean } | null;
   hasButtons: () => boolean;
+  registerOption?: (id: string, getValue: () => unknown, getDisabled: () => boolean) => () => void;
+  onArrowKey?: (key: string) => void;
 }
 
 export type RadioSemanticName = "root" | "icon" | "label";
@@ -45,6 +47,7 @@ export type RadioSemanticName = "root" | "icon" | "label";
 export interface RadioProps {
   checked?: boolean;
   defaultChecked?: boolean;
+  autoFocus?: boolean;
   disabled?: boolean;
   value?: unknown;
   name?: string;

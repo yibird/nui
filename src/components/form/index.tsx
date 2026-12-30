@@ -74,7 +74,8 @@ function FormComponent<Values = Record<string, unknown>>(props: FormProps<Values
       onFinishFailed: (errInfo) => {
         props.onFinishFailed?.(errInfo);
         if (props.scrollToFirstError && errInfo.errorFields[0]) {
-          formInstance.scrollToField(errInfo.errorFields[0].name);
+          const opts = typeof props.scrollToFirstError === "object" ? props.scrollToFirstError : undefined;
+          formInstance.scrollToField(errInfo.errorFields[0].name, opts);
         }
       },
       onValidate: props.onValidate,
@@ -102,6 +103,7 @@ function FormComponent<Values = Record<string, unknown>>(props: FormProps<Values
     labelWrap: () => Boolean(props.labelWrap),
     colon: () => props.colon ?? true,
     requiredMark: () => props.requiredMark ?? true,
+    preserve: () => props.preserve ?? true,
     disabled: () => Boolean(props.disabled ?? config.componentDisabled()),
     size: () => props.size ?? config.componentSize(),
     variant: () => props.variant ?? config.variant(),

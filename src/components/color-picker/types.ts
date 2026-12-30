@@ -42,6 +42,11 @@ export interface ColorPickerProps {
   style?: StyleProp<ViewStyle>;
   classes?: SemanticClassNamesType<ColorPickerProps, ColorPickerSemanticName>;
   styles?: SemanticStylesType<ColorPickerProps, ColorPickerSemanticName, ViewStyle>;
+  panelRender?: (
+    panel: JSX.Element,
+    info: { components: { Picker: () => JSX.Element; Presets: () => JSX.Element } },
+  ) => JSX.Element;
+  children?: JSX.Element;
   onChange?: (value: AggregationColor, css: string) => void;
   onChangeComplete?: (value: AggregationColor) => void;
   onFormatChange?: (format: ColorFormatType) => void;

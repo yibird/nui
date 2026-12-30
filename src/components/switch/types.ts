@@ -20,6 +20,8 @@ export interface SwitchProps {
   disabled?: boolean;
   loading?: boolean;
   autoFocus?: boolean;
+  testID?: string;
+  accessibilityLabel?: string;
   class?: string;
   rootClass?: string;
   style?: StyleProp<ViewStyle>;
@@ -27,4 +29,6 @@ export interface SwitchProps {
   styles?: SemanticStylesType<SwitchProps, SwitchSemanticName, ViewStyle & TextStyle>;
   onChange?: (checked: SwitchCheckedValueType) => void;
   onClick?: (checked: SwitchCheckedValueType) => void;
+  onFocus?: () => void;
+  onBlur?: () => void;
 }

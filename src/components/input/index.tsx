@@ -1,14 +1,14 @@
-import { cleanup, computed, signal, Text, View } from "nsh";
+import { cleanup, computed, effect, signal, Text, View } from "nsh";
 import type { InputRef, InputStyle, JSX, KeyboardType, ViewStyle } from "nsh";
 import { Input as BaseInput } from "nsh/base";
 import { useMergedState } from "../_hooks";
-import { getFieldBoxStyle, resolveControlStatus, resolveControlVariant } from "../_internal";
+import { getFieldBoxStyle, motionDuration, resolveControlStatus, resolveControlVariant, useWave } from "../_internal";
 import { genUid, renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
 import { cx, mergeStyles } from "../_utils/style";
 import { normalizeSize, useConfig, type VariantType } from "../config-provider";
 import { useFormItemInputContext } from "../form/context";
-import { CloseCircleFilled, Eye, EyeInvisible, Loading, Search } from "../_icons";
+import { CloseCircleFilled, Eye, EyeInvisible, Loading, renderTintedNode, Search } from "../_icons";
 import { getCompactRadiusStyle, SpaceCompactContext, useCompactItem, type SpaceCompactPosition } from "../space/context";
 import { useToken } from "../../theme";
 import type { InputStatus, InputChangeEvent, InputCountConfig, InputProps, TextAreaProps, InputPasswordProps, InputSearchProps, InputOTPProps, InputGroupProps } from "./types";
@@ -77,6 +77,7 @@ function InputComponent(props: InputProps): JSX.Element {
   }
   const focused = signal(false);
   const hovered = signal(false);
+  const clearHovered = signal(false);
   let inputRef: InputRef | null = null;
 
   const isFormBound = () => formCtx.isFormItemInput() && Boolean(formCtx.name?.());
@@ -112,17 +113,20 @@ function InputComponent(props: InputProps): JSX.Element {
     effectiveVariant() === "borderless" || effectiveVariant() === "underlined" ? 0 : token().lineWidth;
   const compactRadiusStyle = (): ViewStyle | undefined => {
     const p = compactPos();
-    return p ? getCompactRadiusStyle(metrics().borderRadius, p, compact?.compactDirection() === "vertical") : undefined;
+    return p ? getCompactRadiusStyle(metrics().borderRadius, p, compact?.compactDirection() === "vertical", 0, cfg.direction() === "rtl") : undefined;
   };
   const compactOverlapStyle = (): ViewStyle | undefined => {
     const p = compactPos();
     if (!p) return undefined;
     const bw = compactBorderWidth();
-    const zIndex = focused() ? 2 : hovered() ? 1 : undefined;
-    if (compact?.compactDirection() === "vertical") {
-      return { marginTop: p.isFirst ? 0 : -bw, zIndex };
-    }
-    return { marginLeft: p.isFirst ? 0 : -bw, zIndex };
+    const z = focused() ? 2 : hovered() ? 1 : undefined;
+    const base: ViewStyle = compact?.compactDirection() === "vertical"
+      ? { marginTop: p.isFirst ? 0 : -bw }
+      : cfg.direction() === "rtl"
+        ? { marginRight: p.isFirst ? 0 : -bw }
+        : { marginLeft: p.isFirst ? 0 : -bw };
+    if (z !== undefined) base.zIndex = z;
+    return base;
   };
 
   const countLength = () => toCountLength(val(), props.count);
@@ -154,6 +158,7 @@ function InputComponent(props: InputProps): JSX.Element {
 
   const attachRef = (node: InputRef) => {
     inputRef = node;
+    formCtx.registerInputRef?.(node);
     if (typeof props.ref === "function") props.ref(node);
   };
 
@@ -201,15 +206,16 @@ function InputComponent(props: InputProps): JSX.Element {
       paddingHorizontal: 11,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: v === "borderless" ? "transparent" : t.colorFillAlter,
-      borderWidth: v === "borderless" ? 0 : t.lineWidth,
-      borderColor: t.colorBorder,
-      borderRightWidth: side === "before" ? 0 : v === "borderless" ? 0 : t.lineWidth,
-      borderLeftWidth: side === "after" ? 0 : v === "borderless" ? 0 : t.lineWidth,
-      borderTopLeftRadius: side === "before" ? leftR : 0,
-      borderBottomLeftRadius: side === "before" ? (p && isVert ? (p.isLast ? m.borderRadius : 0) : leftR) : 0,
-      borderTopRightRadius: side === "after" ? (p && isVert ? (p.isFirst ? m.borderRadius : 0) : rightR) : 0,
-      borderBottomRightRadius: side === "after" ? rightR : 0,
+      backgroundColor: v === "borderless" || v === "underlined" ? "transparent" : v === "filled" ? t.colorFillTertiary : t.colorFillAlter,
+      borderWidth: v === "borderless" || v === "underlined" ? 0 : t.lineWidth,
+      borderBottomWidth: v === "borderless" ? 0 : t.lineWidth,
+      borderColor: v === "filled" ? "transparent" : t.colorBorder,
+      borderRightWidth: side === "before" ? 0 : v === "borderless" || v === "underlined" ? 0 : t.lineWidth,
+      borderLeftWidth: side === "after" ? 0 : v === "borderless" || v === "underlined" ? 0 : t.lineWidth,
+      borderTopLeftRadius: side === "before" && v !== "underlined" ? leftR : 0,
+      borderBottomLeftRadius: side === "before" && v !== "underlined" ? (p && isVert ? (p.isLast ? m.borderRadius : 0) : leftR) : 0,
+      borderTopRightRadius: side === "after" && v !== "underlined" ? (p && isVert ? (p.isFirst ? m.borderRadius : 0) : rightR) : 0,
+      borderBottomRightRadius: side === "after" && v !== "underlined" ? rightR : 0,
       flexShrink: 0,
     };
   };
@@ -221,14 +227,15 @@ function InputComponent(props: InputProps): JSX.Element {
       onMouseLeave={() => hovered.set(false)}
       style={mergeStyles(
         {
+          display: !hasAddon() && props.hidden ? "none" : "flex",
           flexDirection: "row",
           alignItems: "center",
           height: metrics().height,
           paddingHorizontal: metrics().paddingHorizontal,
           gap: 4,
           flex: hasAddon() ? 1 : undefined,
-          transitionProperty: "all",
-          transitionDuration: 200,
+          transitionProperty: "colors",
+          transitionDuration: motionDuration(token(), 200),
         },
         getFieldBoxStyle(
           effectiveVariant(),
@@ -249,7 +256,7 @@ function InputComponent(props: InputProps): JSX.Element {
     >
       <If when={props.prefix !== undefined}>
         <View class={sem().classes.prefix} style={mergeStyles({ flexShrink: 0, alignItems: "center", justifyContent: "center" }, sem().styles.prefix)}>
-          {renderNode(props.prefix, { fontSize: metrics().fontSize, color: affixColor() })}
+          {renderTintedNode(props.prefix, affixColor, { fontSize: metrics().fontSize, color: affixColor() })}
         </View>
       </If>
 
@@ -307,6 +314,8 @@ function InputComponent(props: InputProps): JSX.Element {
           class={sem().classes.clear}
           accessibilityLabel="Clear"
           role="button"
+          onMouseEnter={() => clearHovered.set(true)}
+          onMouseLeave={() => clearHovered.set(false)}
           onPress={handleClear}
           style={mergeStyles(
             {
@@ -319,8 +328,8 @@ function InputComponent(props: InputProps): JSX.Element {
           )}
         >
           {typeof props.allowClear === "object" && props.allowClear?.clearIcon !== undefined
-            ? renderNode(props.allowClear.clearIcon, { fontSize: 12, color: token().colorTextQuaternary })
-            : <CloseCircleFilled size={12} color={token().colorTextQuaternary} />}
+            ? renderTintedNode(props.allowClear.clearIcon, () => (clearHovered() ? token().colorTextTertiary : token().colorTextQuaternary), { fontSize: 12, color: clearHovered() ? token().colorTextTertiary : token().colorTextQuaternary })
+            : <CloseCircleFilled size={12} color={clearHovered() ? token().colorTextTertiary : token().colorTextQuaternary} />}
         </View>
       </If>
 
@@ -332,21 +341,26 @@ function InputComponent(props: InputProps): JSX.Element {
 
       <If when={props.suffix !== undefined}>
         <View class={sem().classes.suffix} style={mergeStyles({ flexShrink: 0, alignItems: "center", justifyContent: "center" }, sem().styles.suffix)}>
-          {renderNode(props.suffix, { fontSize: metrics().fontSize, color: affixColor() })}
+          {renderTintedNode(props.suffix, affixColor, { fontSize: metrics().fontSize, color: affixColor() })}
         </View>
       </If>
     </View>
   );
 
-  if (props.hidden) {
-    return <View style={{ display: "none" }} />;
-  }
-
   return (
     <If when={hasAddon()} else={fieldBox}>
       <View
         class={props.class ?? props.rootClass}
-        style={mergeStyles({ flexDirection: "row", alignItems: "stretch", width: "100%" }, compactOverlapStyle(), props.style)}
+        style={mergeStyles(
+          {
+            display: props.hidden ? "none" : "flex",
+            flexDirection: "row",
+            alignItems: "stretch",
+            width: "100%",
+          },
+          compactOverlapStyle(),
+          props.style,
+        )}
       >
         <If when={props.addonBefore !== undefined}>
           <View style={addonStyle("before")}>
@@ -378,6 +392,7 @@ export function TextArea(props: TextAreaProps): JSX.Element {
   }
   const focused = signal(false);
   const hovered = signal(false);
+  const clearHovered = signal(false);
   const measuredHeight = signal<number | null>(null);
   let areaRef: InputRef | null = null;
 
@@ -419,9 +434,10 @@ export function TextArea(props: TextAreaProps): JSX.Element {
     if (!auto) return Math.max(m.height, baseRows * rowH + padV);
     const minRows = typeof auto === "object" && auto.minRows ? auto.minRows : (props.rows ?? 1);
     const maxRows = typeof auto === "object" && auto.maxRows ? auto.maxRows : undefined;
-    const minH = minRows * rowH + padV;
-    const maxH = maxRows !== undefined ? maxRows * rowH + padV : undefined;
-    const rawH = measuredHeight() !== null ? measuredHeight()! + padV : minH;
+    const borderExtra = token().lineWidth * 2;
+    const minH = minRows * rowH + padV + borderExtra;
+    const maxH = maxRows !== undefined ? maxRows * rowH + padV + borderExtra : undefined;
+    const rawH = measuredHeight() !== null ? measuredHeight()! + padV + borderExtra : minH;
     const clamped = Math.max(minH, rawH);
     return maxH !== undefined ? Math.min(maxH, clamped) : clamped;
   };
@@ -459,11 +475,16 @@ export function TextArea(props: TextAreaProps): JSX.Element {
             position: "relative",
             paddingHorizontal: metrics().paddingHorizontal,
             paddingVertical: metrics().paddingVertical,
-            paddingRight: props.allowClear ? 24 : metrics().paddingHorizontal,
+            paddingRight:
+              props.allowClear && formCtx.hasFeedback() && formCtx.status() !== ""
+                ? 44
+                : props.allowClear || (formCtx.hasFeedback() && formCtx.status() !== "")
+                  ? 28
+                  : metrics().paddingHorizontal,
             minHeight: computedHeight(),
             height: computedHeight(),
-            transitionProperty: "all",
-            transitionDuration: 300,
+            transitionProperty: "colors",
+            transitionDuration: motionDuration(token(), 300),
           },
           getFieldBoxStyle(
             effectiveVariant(),
@@ -479,6 +500,7 @@ export function TextArea(props: TextAreaProps): JSX.Element {
         <BaseInput
           ref={(n) => {
             areaRef = n;
+            formCtx.registerInputRef?.(n);
             if (typeof props.ref === "function") props.ref(n);
           }}
           class={sem().classes.textarea}
@@ -491,6 +513,11 @@ export function TextArea(props: TextAreaProps): JSX.Element {
           autoFocus={props.autoFocus}
           submitBehavior="newline"
           onChange={(e) => emitChange(e.value)}
+          onKeyPress={(e) => {
+            if (e.key === "Enter") {
+              props.onPressEnter?.({ value: val(), text: val() });
+            }
+          }}
           onSubmit={(e) => props.onPressEnter?.({ value: e.text, text: e.text })}
           onFocus={() => {
             focused.set(true);
@@ -526,6 +553,8 @@ export function TextArea(props: TextAreaProps): JSX.Element {
           <View
             accessibilityLabel="Clear"
             role="button"
+            onMouseEnter={() => clearHovered.set(true)}
+            onMouseLeave={() => clearHovered.set(false)}
             onPress={() => {
               emitChange("");
               props.onClear?.();
@@ -534,13 +563,13 @@ export function TextArea(props: TextAreaProps): JSX.Element {
             style={{
               position: "absolute",
               top: 8,
-              right: 11,
+              right: formCtx.hasFeedback() && formCtx.status() !== "" && Boolean(formCtx.feedbackIcon) ? 28 : 11,
               cursor: "pointer",
             }}
           >
             {typeof props.allowClear === "object" && props.allowClear?.clearIcon !== undefined
-              ? renderNode(props.allowClear.clearIcon, { fontSize: 12, color: token().colorTextQuaternary })
-              : <CloseCircleFilled size={12} color={token().colorTextQuaternary} />}
+              ? renderTintedNode(props.allowClear.clearIcon, () => (clearHovered() ? token().colorTextTertiary : token().colorTextQuaternary), { fontSize: 12, color: clearHovered() ? token().colorTextTertiary : token().colorTextQuaternary })
+              : <CloseCircleFilled size={12} color={clearHovered() ? token().colorTextTertiary : token().colorTextQuaternary} />}
           </View>
         </If>
         <If when={formCtx.hasFeedback() && formCtx.status() !== "" && Boolean(formCtx.feedbackIcon)}>
@@ -548,7 +577,7 @@ export function TextArea(props: TextAreaProps): JSX.Element {
             style={{
               position: "absolute",
               top: metrics().paddingVertical + 2,
-              right: Boolean(props.allowClear) && !effectiveDisabled() && !effectiveReadonly() && val().length > 0 ? 28 : 8,
+              right: 8,
               pointerEvents: "none",
             }}
           >
@@ -598,6 +627,7 @@ export function TextArea(props: TextAreaProps): JSX.Element {
 
 export function InputPassword(props: InputPasswordProps): JSX.Element {
   const { token } = useToken();
+  const cfg = useConfig();
   const [innerVisible, setInnerVisible] = useMergedState<boolean>(false, {
     value: () => {
       if (props.iconVisible !== undefined) return props.iconVisible;
@@ -613,26 +643,39 @@ export function InputPassword(props: InputPasswordProps): JSX.Element {
 
   const canToggle = () => props.visibilityToggle !== false;
   const toggleAction = () => props.action ?? "click";
+  const isDisabled = () => Boolean(props.disabled ?? cfg.componentDisabled());
 
   const toggleSuffix = () => {
     if (!canToggle()) return props.suffix;
     const icon = props.iconRender
       ? props.iconRender({ visible: innerVisible() })
       : innerVisible()
-        ? <Eye size={14} color={token().colorIcon} />
-        : <EyeInvisible size={14} color={token().colorIcon} />;
+        ? <Eye size={14} color={isDisabled() ? token().colorTextDisabled : token().colorIcon} />
+        : <EyeInvisible size={14} color={isDisabled() ? token().colorTextDisabled : token().colorIcon} />;
     return (
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
         {props.suffix !== undefined ? renderNode(props.suffix) : null}
         <View
           role="button"
+          focusable={!isDisabled()}
+          focusVisibleStyle={{
+            outlineWidth: 2,
+            outlineOffset: 1,
+            outlineColor: token().colorPrimaryBorder,
+            outlineStyle: "solid",
+          }}
           accessibilityLabel={innerVisible() ? "Hide password" : "Show password"}
-          onPress={toggleAction() === "click" ? () => setInnerVisible(!innerVisible()) : undefined}
-          onMouseEnter={toggleAction() === "hover" ? () => setInnerVisible(true) : undefined}
-          onMouseLeave={toggleAction() === "hover" ? () => setInnerVisible(false) : undefined}
-          style={{ cursor: "pointer", alignItems: "center", justifyContent: "center" }}
+          accessibilityState={{ disabled: isDisabled() }}
+          onPress={
+            !isDisabled() && toggleAction() === "click"
+              ? () => setInnerVisible(!innerVisible())
+              : undefined
+          }
+          onMouseEnter={!isDisabled() && toggleAction() === "hover" ? () => setInnerVisible(true) : undefined}
+          onMouseLeave={!isDisabled() && toggleAction() === "hover" ? () => setInnerVisible(false) : undefined}
+          style={{ cursor: isDisabled() ? "not-allowed" : "pointer", alignItems: "center", justifyContent: "center" }}
         >
-          {renderNode(icon)}
+          {renderTintedNode(icon, () => (isDisabled() ? token().colorTextDisabled : token().colorIcon))}
         </View>
       </View>
     );
@@ -709,6 +752,7 @@ export function InputSearch(props: InputSearchProps): JSX.Element {
     };
   });
   const btnHover = signal(false);
+  const searchWave = useWave();
   const isFormBound = () => formCtx.isFormItemInput() && Boolean(formCtx.name?.());
   const [val, setVal] = useMergedState<string>("", {
     value: () => {
@@ -736,7 +780,9 @@ export function InputSearch(props: InputSearchProps): JSX.Element {
     if (compact?.compactDirection() === "vertical") {
       return { marginTop: p.isFirst ? 0 : -bw };
     }
-    return { marginLeft: p.isFirst ? 0 : -bw };
+    return cfg.direction() === "rtl"
+      ? { marginRight: p.isFirst ? 0 : -bw }
+      : { marginLeft: p.isFirst ? 0 : -bw };
   };
   const inputCompactRadiusStyle = (): ViewStyle | undefined => {
     const p = compactPos();
@@ -785,19 +831,25 @@ export function InputSearch(props: InputSearchProps): JSX.Element {
 
   const buttonContent = (): JSX.Element => {
     const t = token();
-    if (props.loading) {
-      return <Loading spin size={14} color={t.colorTextLightSolid} />;
-    }
+    const fg = effectiveDisabled() ? t.colorTextDisabled : t.colorTextLightSolid;
     if (props.enterButton === true) {
+      if (props.loading) return <Loading spin size={14} color={fg} />;
       return props.searchIcon
-        ? renderNode(props.searchIcon, { color: t.colorTextLightSolid, fontSize: metrics().fontSize })
-        : <Search size={14} color={t.colorTextLightSolid} />;
+        ? renderNode(props.searchIcon, { color: fg, fontSize: metrics().fontSize })
+        : <Search size={14} color={fg} />;
     }
-    return renderNode(props.enterButton, {
-      color: t.colorTextLightSolid,
-      fontSize: metrics().fontSize,
-      fontWeight: 500,
-    });
+    return (
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <If when={Boolean(props.loading)}>
+          <Loading spin size={14} color={fg} />
+        </If>
+        {renderNode(props.enterButton, {
+          color: fg,
+          fontSize: metrics().fontSize,
+          fontWeight: 500,
+        })}
+      </View>
+    );
   };
 
   const inlineSuffix = () => {
@@ -814,8 +866,8 @@ export function InputSearch(props: InputSearchProps): JSX.Element {
           {props.loading
             ? <Loading spin size={14} color={token().colorPrimary} />
             : props.searchIcon
-              ? renderNode(props.searchIcon, { color: token().colorIcon })
-              : <Search size={14} color={token().colorIcon} />}
+              ? renderTintedNode(props.searchIcon, () => (effectiveDisabled() ? token().colorTextDisabled : token().colorIcon), { color: effectiveDisabled() ? token().colorTextDisabled : token().colorIcon })
+              : <Search size={14} color={effectiveDisabled() ? token().colorTextDisabled : token().colorIcon} />}
         </View>
       </View>
     );
@@ -883,13 +935,24 @@ export function InputSearch(props: InputSearchProps): JSX.Element {
         </SpaceCompactContext.Provider>
         <View
           role="button"
+          focusable={!effectiveDisabled()}
+          focusVisibleStyle={{
+            outlineWidth: 2,
+            outlineOffset: 1,
+            outlineColor: token().colorPrimaryBorder,
+            outlineStyle: "solid",
+          }}
           accessibilityLabel="Search"
           accessibilityState={{ disabled: effectiveDisabled() }}
           onMouseEnter={() => { if (!effectiveDisabled()) btnHover.set(true); }}
           onMouseLeave={() => btnHover.set(false)}
-          onPress={() => triggerSearch("input")}
+          onPress={() => {
+            if (!effectiveDisabled() && !props.loading) searchWave.trigger(token().colorPrimary);
+            triggerSearch("input");
+          }}
           style={mergeStyles(
             {
+              position: "relative",
               width: props.enterButton === true ? metrics().height : undefined,
               height: metrics().height,
               paddingHorizontal: props.enterButton === true ? 0 : 15,
@@ -898,16 +961,28 @@ export function InputSearch(props: InputSearchProps): JSX.Element {
                 : btnHover()
                   ? token().colorPrimaryHover
                   : token().colorPrimary,
+              borderWidth: effectiveDisabled() ? token().lineWidth : 0,
+              borderColor: effectiveDisabled() ? token().colorBorderDisabled : "transparent",
               alignItems: "center",
               justifyContent: "center",
               cursor: effectiveDisabled() ? "not-allowed" : "pointer",
               flexShrink: 0,
               opacity: props.loading ? 0.85 : 1,
+              transitionProperty: "background-color, border-color, color",
+              transitionDuration: motionDuration(token(), 200),
             },
             buttonCompactRadiusStyle(),
           )}
         >
           {buttonContent()}
+          {searchWave.view({
+            borderRadii: [
+              0,
+              buttonCompactRadiusStyle().borderTopRightRadius ?? metrics().borderRadius,
+              buttonCompactRadiusStyle().borderBottomRightRadius ?? metrics().borderRadius,
+              0,
+            ],
+          })}
         </View>
       </View>
     </If>
@@ -952,25 +1027,29 @@ export function InputOTP(props: InputOTPProps): JSX.Element {
 
   const cellWidth = () => (effectiveSize() === "small" ? 28 : effectiveSize() === "large" ? 44 : 36);
   const indices = computed(() => Array.from({ length: len() }, (_, i) => i));
+  const hoveredIdx = signal(-1);
+  const isControlledOtp = () => props.value !== undefined || isFormBound();
 
   const slotState = signal<string[]>(Array.from({ length: len() }, (_, i) => val()[i] ?? ""));
-  let lastEmittedOtp = val();
+
+  effect(() => {
+    const raw = val();
+    const n = len();
+    const curJoined = slotState().join("");
+    if (raw !== curJoined || slotState().length !== n) {
+      slotState.set(Array.from({ length: n }, (_, i) => raw[i] ?? ""));
+    }
+  });
 
   const cellsArray = (): string[] => {
-    const raw = val();
-    if (raw !== lastEmittedOtp) {
-      lastEmittedOtp = raw;
-      slotState.set(Array.from({ length: len() }, (_, i) => raw[i] ?? ""));
-    }
     const cur = slotState();
     return cur.length === len() ? cur : Array.from({ length: len() }, (_, i) => cur[i] ?? "");
   };
 
   const commitCells = (nextCells: string[]) => {
-    const trimmed = nextCells.slice(0, len()).map((c) => (props.formatter ? props.formatter(c) : c));
+    const trimmed = nextCells.slice(0, len());
     slotState.set(trimmed);
     const joined = trimmed.join("");
-    lastEmittedOtp = joined;
     props.onInput?.(trimmed);
     setVal(joined);
   };
@@ -1049,18 +1128,22 @@ export function InputOTP(props: InputOTPProps): JSX.Element {
           return (
             <View style={{ flexDirection: "row", alignItems: "center", gap: effectiveSize() === "small" ? 4 : 8 }}>
               <View
+                onMouseEnter={() => hoveredIdx.set(idx())}
+                onMouseLeave={() => { if (hoveredIdx() === idx()) hoveredIdx.set(-1); }}
                 style={mergeStyles(
                   {
                     width: cellWidth(),
                     height: metrics().height,
                     alignItems: "center",
                     justifyContent: "center",
+                    transitionProperty: "colors",
+                    transitionDuration: motionDuration(token(), 200),
                   },
                   getFieldBoxStyle(
                     effectiveVariant(),
                     effectiveStatus(),
                     focusedIdx() === idx(),
-                    false,
+                    hoveredIdx() === idx(),
                     effectiveDisabled(),
                     metrics().borderRadius,
                     token(),
@@ -1073,11 +1156,23 @@ export function InputOTP(props: InputOTPProps): JSX.Element {
                   value={display()}
                   disabled={effectiveDisabled()}
                   masked={useMasked()}
+                  selectTextOnFocus
+                  pasteBehavior="report"
                   autoFocus={props.autoFocus && idx() === 0}
                   onChange={(e) => handleCellChange(idx(), e.value)}
+                  onPaste={(e) => handleCellChange(idx(), e.text)}
                   onKeyPress={(e) => {
                     if (e.key === "Backspace" && !ch() && idx() > 0) {
+                      const next = cellsArray().slice();
+                      next[idx() - 1] = "";
+                      commitCells(next);
                       refs[idx() - 1]?.focus();
+                    } else if (e.key === "ArrowLeft") {
+                      const nextIdx = cfg.direction() === "rtl" ? idx() + 1 : idx() - 1;
+                      if (nextIdx >= 0 && nextIdx < len()) refs[nextIdx]?.focus();
+                    } else if (e.key === "ArrowRight") {
+                      const nextIdx = cfg.direction() === "rtl" ? idx() - 1 : idx() + 1;
+                      if (nextIdx >= 0 && nextIdx < len()) refs[nextIdx]?.focus();
                     }
                   }}
                   onFocus={() => {
@@ -1099,7 +1194,7 @@ export function InputOTP(props: InputOTPProps): JSX.Element {
                       textAlign: "center",
                       fontSize: metrics().fontSize,
                       color: effectiveDisabled() ? token().colorTextDisabled : token().colorText,
-                      caretColor: token().colorPrimary,
+                      caretColor: effectiveStatus() === "error" ? token().colorError : token().colorPrimary,
                     },
                     sem().styles.input,
                   )}

@@ -58,6 +58,7 @@ export interface TransferProps<RecordType extends TransferItem = TransferItem> {
   showSearch?: boolean | TransferSearchOption;
   filterOption?: (inputValue: string, item: RecordType, direction: TransferDirection) => boolean;
   showSelectAll?: boolean;
+  selectAllLabels?: Array<JSX.Element | ((info: { selectedCount: number; totalCount: number }) => JSX.Element)>;
   oneWay?: boolean;
   pagination?: TransferPaginationType;
   disabled?: boolean;

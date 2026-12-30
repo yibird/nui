@@ -1,7 +1,7 @@
 import { batch, Canvas, cleanup, Text, View, computed, effect, signal } from "nsh";
 import type { JSX, ViewRef } from "nsh";
 import { useMergedState } from "../_hooks";
-import { PopupOverlay } from "../_internal";
+import { motionDuration, PopupOverlay } from "../_internal";
 import { AggregationColor, type GradientColorStop } from "../_utils/color";
 import { renderNode } from "../_utils/render";
 import { resolveSemantic } from "../_utils/semantic";
@@ -102,7 +102,7 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
       }
       sat.set(hsb.s);
       bri.set(hsb.b);
-      alpha.set(hsb.a);
+      alpha.set(props.disabledAlpha ? 1 : hsb.a);
       hexDraft.set(c.toHex());
     });
   };
@@ -111,6 +111,17 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
     const c = activeColor();
     if (!draggingBoard() && !draggingHue() && !draggingAlpha()) {
       syncFromColor(c);
+      if (allowedModes().includes("gradient") && c.isGradient()) {
+        if (activeMode() !== "gradient") activeMode.set("gradient");
+        const nextStops = c.getColors();
+        const curStops = stops();
+        const same =
+          curStops.length === nextStops.length &&
+          curStops.every((st, i) => st.color === nextStops[i]?.color && st.percent === nextStops[i]?.percent);
+        if (!same) stops.set(nextStops);
+      } else if (allowedModes().includes("single") && !c.isGradient()) {
+        if (activeMode() !== "single") activeMode.set("single");
+      }
     }
   });
 
@@ -125,8 +136,8 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
     const nextH = clamp(h, 0, 360);
     const nextS = clamp(s, 0, 1);
     const nextV = clamp(v, 0, 1);
-    const nextA = clamp(a, 0, 1);
-    const solid = AggregationColor.fromHsb(nextH, nextS, nextV, props.disabledAlpha ? 1 : nextA);
+    const nextA = props.disabledAlpha ? 1 : clamp(a, 0, 1);
+    const solid = AggregationColor.fromHsb(nextH, nextS, nextV, nextA);
     batch(() => {
       hue.set(nextH);
       sat.set(nextS);
@@ -159,7 +170,7 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
     if (s === "large") return token().controlHeightLG;
     return token().controlHeight;
   };
-  const swatchSize = () => (mergedSize() === "small" ? 16 : mergedSize() === "large" ? 32 : 24);
+  const swatchSize = () => Math.max(12, triggerHeight() - 8);
 
   const triggerRadius = () => {
     const s = mergedSize();
@@ -181,21 +192,35 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
     if (!next) formCtx.onFieldBlur?.();
   };
 
-  const handleHexCommit = (raw: string) => {
+  const HEX_RE = /^([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+
+  const handleHexCommit = (raw: string, complete = false) => {
     const cleaned = raw.trim().replace(/^#/, "");
     hexDraft.set(cleaned);
-    if (/^[0-9a-fA-F]{6}$/.test(cleaned) || /^[0-9a-fA-F]{3}$/.test(cleaned) || /^[0-9a-fA-F]{8}$/.test(cleaned)) {
-      const c = new AggregationColor(`#${cleaned}`);
+    if (HEX_RE.test(cleaned)) {
+      const parsed = new AggregationColor(`#${cleaned}`);
+      const c = cleaned.length <= 6
+        ? new AggregationColor({ ...parsed.toRgb(), a: alpha() })
+        : parsed;
       syncFromColor(c);
       if (activeMode() === "gradient") {
         const nextStops = stops().map((st, idx) =>
           idx === activeStopIdx() ? { ...st, color: c.toCssString() } : st,
         );
         stops.set(nextStops);
-        emitColor(new AggregationColor(nextStops), true);
+        emitColor(new AggregationColor(nextStops), complete);
       } else {
-        emitColor(c, true);
+        emitColor(c, complete);
       }
+    }
+  };
+
+  const handleHexBlur = () => {
+    const cleaned = hexDraft().trim().replace(/^#/, "");
+    if (HEX_RE.test(cleaned)) {
+      handleHexCommit(cleaned, true);
+    } else {
+      hexDraft.set(activeColor().toHex());
     }
   };
 
@@ -221,11 +246,197 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
 
   const rgbNow = computed(() => hsvToRgb({ h: hue(), s: sat(), v: bri() }));
 
+  const PickerSection = () => (
+    <View style={{ gap: 12 }}>
+      <If when={allowedModes().length > 1 || props.allowClear}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <If when={allowedModes().length > 1} else={<View />}>
+            <View
+              style={{
+                flexDirection: "row",
+                backgroundColor: token().colorFillTertiary,
+                borderRadius: token().borderRadiusSM,
+                padding: 2,
+                gap: 2,
+              }}
+            >
+              <Each of={allowedModes()} key={(m) => m}>
+                {(m) => {
+                  const active = () => activeMode() === m();
+                  return (
+                    <View
+                      onPress={() => handleSwitchMode(m())}
+                      style={{
+                        paddingHorizontal: 8,
+                        paddingVertical: 3,
+                        borderRadius: token().borderRadiusSM,
+                        backgroundColor: active() ? token().colorBgElevated : "transparent",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Text style={{ fontSize: token().fontSizeSM, color: active() ? token().colorText : token().colorTextSecondary }}>
+                        {m() === "gradient" ? locale().ColorPicker.gradientColor : locale().ColorPicker.singleColor}
+                      </Text>
+                    </View>
+                  );
+                }}
+              </Each>
+            </View>
+          </If>
+          <If when={props.allowClear}>
+            <View
+              onPress={() => {
+                const cleared = activeColor().setAlpha(0);
+                alpha.set(0);
+                activeMode.set("single");
+                emitColor(cleared, true);
+                props.onClear?.();
+              }}
+              style={{
+                width: 22,
+                height: 22,
+                borderRadius: token().borderRadiusSM,
+                borderWidth: 1,
+                borderStyle: "solid",
+                borderColor: token().colorBorder,
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+              }}
+            >
+              <View style={{ width: 18, height: 2, backgroundColor: token().colorError, transform: [{ rotate: "-45deg" }] }} />
+            </View>
+          </If>
+        </View>
+      </If>
+
+      <If when={activeMode() === "gradient"}>
+        <GradientStopsBar
+          stops={stops}
+          activeStopIdx={activeStopIdx}
+          onAddStop={() => {
+            const next = [...stops(), { color: AggregationColor.fromHsb(hue(), sat(), bri(), alpha()).toHexString(), percent: 50 }];
+            stops.set(next);
+            activeStopIdx.set(next.length - 1);
+            emitColor(new AggregationColor(next), true);
+          }}
+          onSelectStop={(idx, st) => {
+            activeStopIdx.set(idx);
+            syncFromColor(new AggregationColor(st.color));
+          }}
+          onRemoveStop={(idx) => {
+            const next = stops().filter((_, i) => i !== idx);
+            stops.set(next);
+            activeStopIdx.set(0);
+            emitColor(new AggregationColor(next), true);
+          }}
+        />
+      </If>
+
+      <ColorBoard
+        hue={hue}
+        sat={sat}
+        bri={bri}
+        alpha={alpha}
+        rgbNow={rgbNow}
+        disabledAlpha={props.disabledAlpha}
+        draggingBoard={draggingBoard}
+        setDraggingBoard={(v) => draggingBoard.set(v)}
+        draggingHue={draggingHue}
+        setDraggingHue={(v) => draggingHue.set(v)}
+        draggingAlpha={draggingAlpha}
+        setDraggingAlpha={(v) => draggingAlpha.set(v)}
+        onBoardChange={(x, y, complete) => applyHsvChange(hue(), clamp(x / BOARD_W, 0, 1), clamp(1 - y / BOARD_H, 0, 1), alpha(), complete)}
+        onHueChange={(x, complete) => applyHsvChange(clamp(x / BAR_W, 0, 1) * 360, sat(), bri(), alpha(), complete)}
+        onAlphaChange={(x, complete) => applyHsvChange(hue(), sat(), bri(), clamp(x / BAR_W, 0, 1), complete)}
+      />
+
+      <ColorValueInputs
+        format={format}
+        disabledFormat={props.disabledFormat}
+        disabledAlpha={props.disabledAlpha}
+        hexDraft={hexDraft}
+        rgbNow={rgbNow}
+        hue={hue}
+        sat={sat}
+        bri={bri}
+        alpha={alpha}
+        onCycleFormat={() => {
+          if (props.disabledFormat) return;
+          const order: ColorFormatType[] = ["hex", "rgb", "hsb"];
+          setFormat(order[(order.indexOf(format()) + 1) % order.length]);
+        }}
+        onHexChange={(raw) => handleHexCommit(raw, false)}
+        onHexBlur={handleHexBlur}
+        onHexSubmit={handleHexBlur}
+        onRgbCommit={(c) => {
+          syncFromColor(c);
+          if (activeMode() === "gradient") {
+            const nextStops = stops().map((st, idx) =>
+              idx === activeStopIdx() ? { ...st, color: c.toCssString() } : st,
+            );
+            stops.set(nextStops);
+            emitColor(new AggregationColor(nextStops), true);
+          } else {
+            emitColor(c, true);
+          }
+        }}
+        onHsvChange={applyHsvChange}
+      />
+    </View>
+  );
+
+  const PresetsSection = () =>
+    props.presets && props.presets.length > 0 ? (
+      <ColorPresets
+        presets={() => props.presets ?? []}
+        activeColor={activeColor}
+        isExpanded={presetExpanded}
+        onToggle={togglePreset}
+        onPickColor={(next) => {
+          syncFromColor(next);
+          if (next.isGradient()) {
+            activeMode.set("gradient");
+            stops.set(next.getColors());
+          } else {
+            activeMode.set("single");
+          }
+          emitColor(next, true);
+        }}
+      />
+    ) : null;
+
+  const panelBody = () => {
+    const defaultPanel = (
+      <View style={{ gap: 12 }}>
+        <PickerSection />
+        <PresetsSection />
+      </View>
+    );
+    return props.panelRender
+      ? props.panelRender(defaultPanel, { components: { Picker: PickerSection, Presets: PresetsSection } })
+      : defaultPanel;
+  };
+
+  const focused = signal(false);
+
   return (
     <View
       ref={(r) => {
         triggerRef = r;
       }}
+      role="button"
+      focusable={!mergedDisabled()}
+      accessibilityState={{ expanded: open(), disabled: mergedDisabled() }}
+      onFocus={() => focused.set(true)}
+      onBlur={() => focused.set(false)}
+      onKeyDown={
+        mergedDisabled()
+          ? undefined
+          : (e) => {
+              if (e.key === "Escape" && open()) setOpen(false);
+            }
+      }
       class={cx(props.rootClass, props.class, semantic().classes.root)}
       onMouseEnter={() => {
         hovered.set(true);
@@ -244,88 +455,116 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
         if ((props.trigger ?? "click") === "click") setOpen(!open());
       }}
       style={mergeStyles(
-        {
-          flexDirection: "row",
-          alignItems: "center",
-          height: triggerHeight(),
-          paddingHorizontal: 3,
-          paddingVertical: 3,
-          gap: 8,
-          borderRadius: triggerRadius(),
-          borderWidth: 1,
-          borderStyle: "solid",
-          borderColor: open()
-            ? token().colorPrimary
-            : hovered() && !mergedDisabled()
-              ? token().colorPrimaryHover
-              : token().colorBorder,
-          backgroundColor: mergedDisabled() ? token().colorBgContainerDisabled : token().colorBgElevated,
-          boxShadow: open() && !mergedDisabled() && token().focusOutline ? `0 0 0 ${token().controlOutlineWidth}px ${token().controlOutline}` : undefined,
-          cursor: mergedDisabled() ? "not-allowed" : "pointer",
-          width: "fit-content",
-          transitionProperty: "all",
-          transitionDuration: 200,
-        },
+        props.children !== undefined
+          ? {
+              width: "fit-content",
+              cursor: mergedDisabled() ? "not-allowed" : "pointer",
+            }
+          : {
+              flexDirection: "row",
+              alignItems: "center",
+              height: triggerHeight(),
+              paddingHorizontal: 3,
+              paddingVertical: 3,
+              gap: 8,
+              borderRadius: triggerRadius(),
+              borderWidth: 1,
+              borderStyle: "solid",
+              borderColor:
+                formCtx.status() === "error"
+                  ? token().colorError
+                  : formCtx.status() === "warning"
+                    ? token().colorWarning
+                    : open() || focused()
+                      ? token().colorPrimary
+                      : hovered() && !mergedDisabled()
+                        ? token().colorPrimaryHover
+                        : token().colorBorder,
+              backgroundColor: mergedDisabled() ? token().colorBgContainerDisabled : token().colorBgContainer,
+              boxShadow:
+                (open() || focused()) && !mergedDisabled() && token().focusOutline
+                  ? `0 0 0 ${token().controlOutlineWidth}px ${
+                      formCtx.status() === "error"
+                        ? token().colorErrorOutline
+                        : formCtx.status() === "warning"
+                          ? token().colorWarningOutline
+                          : token().controlOutline
+                    }`
+                  : undefined,
+              cursor: mergedDisabled() ? "not-allowed" : "pointer",
+              width: "fit-content",
+              transitionProperty: "colors",
+              transitionDuration: motionDuration(token(), 200),
+            },
         props.style,
         semantic().styles.root,
       )}
     >
-      {/* Trigger Swatch */}
-      <View
-        style={{
-          width: swatchSize(),
-          height: swatchSize(),
-          borderRadius: swatchRadius(),
-          borderWidth: 1,
-          borderStyle: "solid",
-          borderColor: token().colorBorderSecondary,
-          overflow: "hidden",
-          position: "relative",
-        }}
-      >
-        <Canvas
-          style={{ width: swatchSize(), height: swatchSize() }}
-          draw={(cx, size) => {
-            drawCheckerboard(cx, size.width, size.height, 5);
-            if (activeColor().isGradient()) {
-              const grad = cx.createLinearGradient(0, 0, size.width, 0);
-              for (const st of activeColor().getColors()) {
-                grad.addColorStop(clamp(st.percent / 100, 0, 1), st.color);
-              }
-              cx.fillStyle = grad;
-              cx.fillRect(0, 0, size.width, size.height);
-            } else if (!isCleared()) {
-              cx.fillStyle = swatchColor();
-              cx.fillRect(0, 0, size.width, size.height);
-            } else {
-              cx.strokeStyle = "#f5222d";
-              cx.lineWidth = 2;
-              cx.beginPath();
-              cx.moveTo(size.width, 0);
-              cx.lineTo(0, size.height);
-              cx.stroke();
-            }
-          }}
-        />
-      </View>
+      <If
+        when={props.children !== undefined}
+        else={
+          <>
+            {/* Trigger Swatch */}
+            <View
+              style={{
+                width: swatchSize(),
+                height: swatchSize(),
+                borderRadius: swatchRadius(),
+                borderWidth: 1,
+                borderStyle: "solid",
+                borderColor: token().colorBorderSecondary,
+                overflow: "hidden",
+                position: "relative",
+              }}
+            >
+              <Canvas
+                style={{ width: swatchSize(), height: swatchSize() }}
+                draw={(cx, size) => {
+                  drawCheckerboard(cx, size.width, size.height, 5, token().isDark);
+                  if (activeColor().isGradient()) {
+                    const grad = cx.createLinearGradient(0, 0, size.width, 0);
+                    for (const st of activeColor().getColors()) {
+                      grad.addColorStop(clamp(st.percent / 100, 0, 1), st.color);
+                    }
+                    cx.fillStyle = grad;
+                    cx.fillRect(0, 0, size.width, size.height);
+                  } else if (!isCleared()) {
+                    cx.fillStyle = swatchColor();
+                    cx.fillRect(0, 0, size.width, size.height);
+                  } else {
+                    cx.strokeStyle = token().colorError;
+                    cx.lineWidth = 2;
+                    cx.beginPath();
+                    cx.moveTo(size.width, 0);
+                    cx.lineTo(0, size.height);
+                    cx.stroke();
+                  }
+                }}
+              />
+            </View>
 
-      <If when={props.showText}>
-        <View style={{ paddingRight: 5 }}>
-          {typeof props.showText === "function" ? (
-            renderNode(props.showText({ color: activeColor() }), {
-              fontSize: triggerTextSize(),
-              color: mergedDisabled() ? token().colorTextDisabled : token().colorText,
-            })
-          ) : (
-            <Text style={{ fontSize: triggerTextSize(), color: mergedDisabled() ? token().colorTextDisabled : token().colorText }}>
-              {isCleared()
-                ? locale().ColorPicker.transparent
-                : activeColor().isGradient()
-                  ? locale().ColorPicker.gradientColor
-                  : formatColorText(activeColor(), format())}
-            </Text>
-          )}
-        </View>
+            <If when={props.showText}>
+              <View style={{ paddingRight: 5 }}>
+                {typeof props.showText === "function" ? (
+                  renderNode(props.showText({ color: activeColor() }), {
+                    fontSize: triggerTextSize(),
+                    color: mergedDisabled() ? token().colorTextDisabled : token().colorText,
+                  })
+                ) : (
+                  <Text style={{ fontSize: triggerTextSize(), color: mergedDisabled() ? token().colorTextDisabled : token().colorText }}>
+                    {isCleared()
+                      ? locale().ColorPicker.transparent
+                      : activeColor().isGradient()
+                        ? locale().ColorPicker.gradientColor
+                        : formatColorText(activeColor(), format())}
+                  </Text>
+                )}
+              </View>
+            </If>
+          </>
+        }
+      >
+        {props.children}
       </If>
 
       <PopupOverlay
@@ -354,7 +593,6 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
             {
               width: BOARD_W + 24,
               padding: 12,
-              gap: 12,
               backgroundColor: token().colorBgElevated,
               borderRadius: token().borderRadiusLG,
               boxShadow: token().boxShadowSecondary,
@@ -362,152 +600,7 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
             semantic().styles.body,
           )}
         >
-          {/* Mode Toggle (single / gradient) & Clear */}
-          <If when={allowedModes().length > 1 || props.allowClear}>
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-              <If when={allowedModes().length > 1} else={<View />}>
-                <View
-                  style={{
-                    flexDirection: "row",
-                    backgroundColor: token().colorFillTertiary,
-                    borderRadius: token().borderRadiusSM,
-                    padding: 2,
-                    gap: 2,
-                  }}
-                >
-                  <Each of={allowedModes()} key={(m) => m}>
-                    {(m) => {
-                      const active = () => activeMode() === m();
-                      return (
-                        <View
-                          onPress={() => handleSwitchMode(m())}
-                          style={{
-                            paddingHorizontal: 8,
-                            paddingVertical: 3,
-                            borderRadius: token().borderRadiusSM,
-                            backgroundColor: active() ? token().colorBgElevated : "transparent",
-                            cursor: "pointer",
-                          }}
-                        >
-                          <Text style={{ fontSize: token().fontSizeSM, color: active() ? token().colorText : token().colorTextSecondary }}>
-                            {m() === "gradient" ? locale().ColorPicker.gradientColor : locale().ColorPicker.singleColor}
-                          </Text>
-                        </View>
-                      );
-                    }}
-                  </Each>
-                </View>
-              </If>
-              <If when={props.allowClear}>
-                <View
-                  onPress={() => {
-                    const cleared = activeColor().setAlpha(0);
-                    alpha.set(0);
-                    activeMode.set("single");
-                    emitColor(cleared, true);
-                    props.onClear?.();
-                  }}
-                  style={{
-                    width: 22,
-                    height: 22,
-                    borderRadius: token().borderRadiusSM,
-                    borderWidth: 1,
-                    borderStyle: "solid",
-                    borderColor: token().colorBorder,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    cursor: "pointer",
-                  }}
-                >
-                  <View style={{ width: 18, height: 2, backgroundColor: "#f5222d", transform: [{ rotate: "-45deg" }] }} />
-                </View>
-              </If>
-            </View>
-          </If>
-
-          {/* Gradient Stops Bar */}
-          <If when={activeMode() === "gradient"}>
-            <GradientStopsBar
-              stops={stops}
-              activeStopIdx={activeStopIdx}
-              onAddStop={() => {
-                const next = [...stops(), { color: AggregationColor.fromHsb(hue(), sat(), bri(), alpha()).toHexString(), percent: 50 }];
-                stops.set(next);
-                activeStopIdx.set(next.length - 1);
-                emitColor(new AggregationColor(next), true);
-              }}
-              onSelectStop={(idx, st) => {
-                activeStopIdx.set(idx);
-                syncFromColor(new AggregationColor(st.color));
-              }}
-              onRemoveStop={(idx) => {
-                const next = stops().filter((_, i) => i !== idx);
-                stops.set(next);
-                activeStopIdx.set(0);
-                emitColor(new AggregationColor(next), true);
-              }}
-            />
-          </If>
-
-          <ColorBoard
-            hue={hue}
-            sat={sat}
-            bri={bri}
-            alpha={alpha}
-            rgbNow={rgbNow}
-            disabledAlpha={props.disabledAlpha}
-            draggingBoard={draggingBoard}
-            setDraggingBoard={(v) => draggingBoard.set(v)}
-            draggingHue={draggingHue}
-            setDraggingHue={(v) => draggingHue.set(v)}
-            draggingAlpha={draggingAlpha}
-            setDraggingAlpha={(v) => draggingAlpha.set(v)}
-            onBoardChange={(x, y, complete) => applyHsvChange(hue(), clamp(x / BOARD_W, 0, 1), clamp(1 - y / BOARD_H, 0, 1), alpha(), complete)}
-            onHueChange={(x, complete) => applyHsvChange(clamp(x / BAR_W, 0, 1) * 360, sat(), bri(), alpha(), complete)}
-            onAlphaChange={(x, complete) => applyHsvChange(hue(), sat(), bri(), clamp(x / BAR_W, 0, 1), complete)}
-          />
-
-          <ColorValueInputs
-            format={format}
-            disabledFormat={props.disabledFormat}
-            disabledAlpha={props.disabledAlpha}
-            hexDraft={hexDraft}
-            rgbNow={rgbNow}
-            hue={hue}
-            sat={sat}
-            bri={bri}
-            alpha={alpha}
-            onCycleFormat={() => {
-              if (props.disabledFormat) return;
-              const order: ColorFormatType[] = ["hex", "rgb", "hsb"];
-              setFormat(order[(order.indexOf(format()) + 1) % order.length]);
-            }}
-            onHexChange={handleHexCommit}
-            onRgbCommit={(c) => {
-              syncFromColor(c);
-              emitColor(c, true);
-            }}
-            onHsvChange={applyHsvChange}
-          />
-
-          <If when={props.presets && props.presets.length > 0}>
-            <ColorPresets
-              presets={() => props.presets ?? []}
-              activeColor={activeColor}
-              isExpanded={presetExpanded}
-              onToggle={togglePreset}
-              onPickColor={(next) => {
-                syncFromColor(next);
-                if (next.isGradient()) {
-                  activeMode.set("gradient");
-                  stops.set(next.getColors());
-                } else {
-                  activeMode.set("single");
-                }
-                emitColor(next, true);
-              }}
-            />
-          </If>
+          {panelBody}
         </View>
       </PopupOverlay>
     </View>

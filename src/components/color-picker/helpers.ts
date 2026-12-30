@@ -21,10 +21,10 @@ export function formatColorText(c: AggregationColor, fmt: ColorFormatType): stri
   return c.toHexString().toUpperCase();
 }
 
-export function drawCheckerboard(cx: CanvasRenderingContext2D, w: number, h: number, cell = 6) {
-  cx.fillStyle = "#ffffff";
+export function drawCheckerboard(cx: CanvasRenderingContext2D, w: number, h: number, cell = 6, isDark = false) {
+  cx.fillStyle = isDark ? "#1f1f1f" : "#ffffff";
   cx.fillRect(0, 0, w, h);
-  cx.fillStyle = "rgba(0,0,0,0.08)";
+  cx.fillStyle = isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.08)";
   for (let y = 0; y < h; y += cell) {
     for (let x = 0; x < w; x += cell) {
       if ((Math.floor(x / cell) + Math.floor(y / cell)) % 2 === 1) {

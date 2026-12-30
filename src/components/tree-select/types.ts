@@ -47,10 +47,12 @@ export interface TreeSelectProps {
   value?: TreeSelectValue;
   defaultValue?: TreeSelectValue;
   multiple?: boolean;
+  labelInValue?: boolean;
   treeCheckable?: boolean;
   treeCheckStrictly?: boolean;
   showCheckedStrategy?: CheckedStrategy;
   showSearch?: boolean;
+  autoClearSearchValue?: boolean;
   searchValue?: string;
   filterTreeNode?: boolean | ((inputValue: string, treeNode: TreeSelectDataNode) => boolean);
   treeNodeFilterProp?: string;
@@ -67,6 +69,7 @@ export interface TreeSelectProps {
   status?: "" | "error" | "warning" | ValidateStatus;
   placeholder?: string;
   maxTagCount?: number | "responsive";
+  maxTagPlaceholder?: JSX.Element | ((omittedValues: TreeKey[]) => JSX.Element);
   placement?: AntdPlacement;
   open?: boolean;
   defaultOpen?: boolean;
